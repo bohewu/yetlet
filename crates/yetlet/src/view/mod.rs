@@ -4,7 +4,8 @@
 //! strings; dynamic text and attribute values become owned strings. Construction
 //! does not sanitize content or select a renderer. See the
 //! [View guide](https://github.com/bohewu/yetlet/blob/master/docs/VIEW-COMPONENTS.md)
-//! for application composition. This API remains Experimental.
+//! for application composition. The documented View API follows the SDK 1.0
+//! compatibility scope on Linux x86-64 and Wasm in Chrome on Linux.
 
 /// Validated renderer-neutral identity, key, and dynamic-slot vocabulary.
 pub mod binding;

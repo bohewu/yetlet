@@ -1,7 +1,10 @@
 //! Opt-in Linux OCI configuration only. No process execution or source export.
 use crate::{framework, platform::fs, scaffold};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 use toml::Value;
 
 mod delivery;
@@ -59,14 +62,25 @@ pub(crate) struct Snapshot {
     pub(crate) manifest: Value,
     pub(crate) lock: Vec<u8>,
     main: Vec<u8>,
-    minimal_workspace: String,
-    framework_files: BTreeMap<String, Vec<u8>>,
+    pub(crate) sdk: DeliverySdk,
     pub(crate) runtime_settings: bool,
     pub(crate) with_assets: bool,
     with_public_settings: bool,
     selected_frontend: Option<String>,
     app_files: BTreeMap<String, Vec<u8>>,
     inspected_inputs: BTreeMap<String, Vec<u8>>,
+}
+
+#[derive(PartialEq)]
+pub(crate) enum DeliverySdk {
+    Workspace {
+        manifest: String,
+        files: BTreeMap<String, Vec<u8>>,
+    },
+    Registry {
+        version: String,
+        checksum: String,
+    },
 }
 
 fn parse(bytes: &[u8]) -> Result<Value, String> {
@@ -99,25 +113,7 @@ fn inspect(app: &fs::App) -> Result<Snapshot, String> {
     let dependency = dependencies
         .get("yetlet")
         .ok_or("generated framework dependency is required")?;
-    let path = dependency
-        .get("path")
-        .and_then(Value::as_str)
-        .ok_or("generated framework path is required")?;
-    let path = Path::new(path);
-    if !path.is_absolute() {
-        return Err("generated framework dependency must be absolute".into());
-    }
-    let path = framework::absolute(path).map_err(|_| "unsafe framework dependency path")?;
-    if path.file_name() != Some("yetlet".as_ref())
-        || path.parent().and_then(Path::file_name) != Some("crates".as_ref())
-    {
-        return Err("unsupported framework dependency layout".into());
-    }
-    let roots = [path
-        .parent()
-        .and_then(Path::parent)
-        .ok_or("missing framework root")?
-        .to_owned()];
+    let framework_root = dependency.get("path").map(framework_root).transpose()?;
     let runtime_settings = dependency
         .get("features")
         .and_then(Value::as_array)
@@ -129,6 +125,20 @@ fn inspect(app: &fs::App) -> Result<Snapshot, String> {
             .is_some()
     } else {
         false
+    };
+    let registry_version = if framework_root.is_none() {
+        if !selected || with_assets || runtime_settings {
+            return Err("registry delivery requires the plain generated Web/HTML service".into());
+        }
+        let version = dependency
+            .get("version")
+            .and_then(Value::as_str)
+            .and_then(|pin| pin.strip_prefix('='))
+            .ok_or("registry delivery requires an exact SDK pin")?;
+        crate::sdk_version::exact(version)?;
+        Some(version)
+    } else {
+        None
     };
     let frontend = if selected {
         // Inspect the application's public files only; never read backend secrets
@@ -166,38 +176,31 @@ fn inspect(app: &fs::App) -> Result<Snapshot, String> {
     } else {
         false
     };
-    let mut expected = if selected {
+    let mut expected = if let Some(version) = registry_version {
+        let mut files = scaffold::selected_files_version(name, true, false, false, false, version)?;
+        crate::sdk_api::SdkApi::FeatureModules.apply_to_template(&mut files, false)?;
+        files
+    } else if selected {
         scaffold::selected_files(name, true, runtime_settings, plugin, with_assets)?
-    } else if with_assets {
-        scaffold::vite_files(name, &roots[0], true, runtime_settings, plugin)?
-    } else if runtime_settings {
-        scaffold::config_files(name, &roots[0], true)?
     } else {
-        scaffold::files(name, &roots[0], true)?
+        let root = framework_root
+            .as_deref()
+            .ok_or("generated framework path is required")?;
+        if with_assets {
+            scaffold::vite_files(name, root, true, runtime_settings, plugin)?
+        } else if runtime_settings {
+            scaffold::config_files(name, root, true)?
+        } else {
+            scaffold::files(name, root, true)?
+        }
     };
     let mut expected_manifest = parse(expected[0].1.as_bytes())?;
-    if selected {
-        // Only normal explicit path overrides of the pinned declarations qualify.
-        // Every other manifest key, version, feature and dependency stays exact.
-        let package = "yetlet";
-        if expected_manifest["dependencies"].get(package).is_some() {
-            let path = dependencies
-                .get(package)
-                .and_then(|d| d.get("path"))
-                .and_then(Value::as_str)
-                .ok_or("generated framework path dependency is required")?;
-            if !Path::new(path).is_absolute()
-                || framework::absolute(Path::new(path))
-                    .map_err(|_| "unsafe framework dependency path")?
-                    != roots[0].join("crates").join(package)
-            {
-                return Err("framework dependency must match the qualified workspace".into());
-            }
-            expected_manifest["dependencies"][package]
-                .as_table_mut()
-                .unwrap()
-                .insert("path".into(), Value::String(path.into()));
-        }
+    if selected && framework_root.is_some() {
+        // The qualified local workspace path is the only permitted override.
+        expected_manifest["dependencies"]["yetlet"]
+            .as_table_mut()
+            .unwrap()
+            .insert("path".into(), dependency["path"].clone());
     }
     if manifest != expected_manifest {
         return Err("manifest must match an exact generated cloud profile; edited dependencies, features and layouts are unsupported".into());
@@ -261,13 +264,46 @@ fn inspect(app: &fs::App) -> Result<Snapshot, String> {
     }
     let lock = fs::read_app_file(app, "Cargo.lock")?;
     crate::app::validate_lock(&parse(&lock)?)?;
-    let (minimal_workspace, framework_files) = inspect_framework(&roots[0])?;
+    let sdk = if let Some(root) = framework_root {
+        let (manifest, files) = inspect_framework(&root)?;
+        DeliverySdk::Workspace { manifest, files }
+    } else {
+        let version = registry_version.ok_or("missing registry SDK version")?;
+        let receipt_path = ".yetlet/sdk-resolution.json";
+        let bytes = fs::read_app_file(app, receipt_path)?;
+        let receipt: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|_| "invalid SDK resolution receipt")?;
+        let sdk = &receipt["sdk"];
+        let package = sdk["packages"]
+            .as_array()
+            .filter(|packages| packages.len() == 1)
+            .and_then(|packages| packages.first())
+            .ok_or("expected one resolved registry SDK")?;
+        if receipt["schema"] != 1
+            || receipt["startup_profile"] != "web-service"
+            || receipt["cargo_lock_sha256"] != digest(&lock)
+            || sdk["registry"] != crate::sdk_version::REGISTRY
+            || sdk["template"] != "native"
+            || sdk["version"] != version
+            || package["name"] != "yetlet"
+        {
+            return Err("generated Web service, SDK receipt and Cargo.lock must agree".into());
+        }
+        let checksum = package["checksum"]
+            .as_str()
+            .ok_or("missing resolved SDK checksum")?
+            .to_owned();
+        inspected_inputs.insert(receipt_path.into(), bytes);
+        DeliverySdk::Registry {
+            version: version.into(),
+            checksum,
+        }
+    };
     Ok(Snapshot {
         manifest,
         lock,
         main,
-        minimal_workspace,
-        framework_files,
+        sdk,
         runtime_settings,
         with_assets,
         with_public_settings: runtime_settings || selected,
@@ -297,6 +333,20 @@ fn normalize(bytes: &[u8]) -> Result<String, String> {
     std::str::from_utf8(bytes)
         .map(|s| s.replace("\r\n", "\n"))
         .map_err(|_| "generated source must be UTF-8".into())
+}
+
+fn framework_root(value: &Value) -> Result<PathBuf, String> {
+    let path = Path::new(value.as_str().ok_or("invalid framework path")?);
+    if !path.is_absolute() {
+        return Err("generated framework dependency must be absolute".into());
+    }
+    let path = framework::absolute(path).map_err(|_| "unsafe framework dependency path")?;
+    let parent = path.parent().ok_or("missing framework root")?;
+    if path.file_name() != Some("yetlet".as_ref()) || parent.file_name() != Some("crates".as_ref())
+    {
+        return Err("unsupported framework dependency layout".into());
+    }
+    Ok(parent.parent().ok_or("missing framework root")?.to_owned())
 }
 
 fn read_framework(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
@@ -369,16 +419,15 @@ fn render(snapshot: &Snapshot) -> Result<Files, String> {
         crate::compose::validate_lock(snapshot)?;
     }
     let mut overlay = snapshot.manifest.clone();
-    for name in delivery::dependencies(snapshot) {
-        overlay["dependencies"][name]["path"] =
-            Value::String(format!("/work/yetlet/crates/{name}"));
+    if matches!(snapshot.sdk, DeliverySdk::Workspace { .. }) {
+        overlay["dependencies"]["yetlet"]["path"] = "/work/yetlet/crates/yetlet".into();
     }
     let overlay = toml::to_string(&overlay).map_err(|_| "cannot render app overlay")?;
-    // Prove reconstruction changes exactly the two permitted paths.
+    // Verify that serialization preserved everything except the qualified workspace path.
     let mut roundtrip: Value = overlay.parse().map_err(|_| "cannot parse app overlay")?;
-    for name in delivery::dependencies(snapshot) {
-        roundtrip["dependencies"][name]["path"] =
-            snapshot.manifest["dependencies"][name]["path"].clone();
+    if matches!(snapshot.sdk, DeliverySdk::Workspace { .. }) {
+        roundtrip["dependencies"]["yetlet"]["path"] =
+            snapshot.manifest["dependencies"]["yetlet"]["path"].clone();
     }
     if roundtrip != snapshot.manifest {
         return Err("app overlay changed unsupported semantics".into());
@@ -390,15 +439,8 @@ fn render(snapshot: &Snapshot) -> Result<Files, String> {
         ("src/main.rs".into(), snapshot.main.clone()),
     ]);
     app.extend(snapshot.app_files.clone());
-    let mut framework = snapshot.framework_files.clone();
-    framework.insert(
-        "Cargo.toml".into(),
-        snapshot.minimal_workspace.as_bytes().to_vec(),
-    );
     let app_ignore = export_ignore(app.keys().cloned());
-    let framework_ignore = export_ignore(framework.keys().cloned());
     app.insert(".dockerignore".into(), app_ignore.as_bytes().to_vec());
-    framework.insert(".dockerignore".into(), framework_ignore.as_bytes().to_vec());
     let mut files = vec![
         ("Dockerfile", dockerfile),
         (
@@ -406,23 +448,36 @@ fn render(snapshot: &Snapshot) -> Result<Files, String> {
             "**\n!Dockerfile\n!cargo-overlay/\n!cargo-overlay/Cargo.toml\n".into(),
         ),
         ("cargo-overlay/Cargo.toml", overlay),
-        (
-            "framework-workspace.toml",
-            snapshot.minimal_workspace.clone(),
-        ),
-        ("app-src.dockerignore", app_ignore),
-        ("yetlet-src.dockerignore", framework_ignore),
-        (
-            "README.md",
-            if snapshot.selected_frontend.is_some() {
-                include_str!("../templates/docker/SELECTED-DELIVERY.md").replace("@NAME@", name)
-            } else if snapshot.runtime_settings || snapshot.with_assets {
-                include_str!("../templates/docker/DELIVERY.md").replace("@NAME@", name)
-            } else {
-                include_str!("../templates/docker/README.md").replace("@NAME@", name)
-            },
-        ),
     ];
+    let framework_inventory = if let DeliverySdk::Workspace {
+        manifest,
+        files: sources,
+    } = &snapshot.sdk
+    {
+        let mut framework = sources.clone();
+        framework.insert("Cargo.toml".into(), manifest.as_bytes().to_vec());
+        let ignore = export_ignore(framework.keys().cloned());
+        framework.insert(".dockerignore".into(), ignore.as_bytes().to_vec());
+        files.push(("framework-workspace.toml", manifest.clone()));
+        files.push(("app-src.dockerignore", app_ignore));
+        files.push(("yetlet-src.dockerignore", ignore));
+        Some(inventory(&framework))
+    } else {
+        files.push(("app-src.dockerignore", app_ignore));
+        None
+    };
+    files.push((
+        "README.md",
+        if matches!(snapshot.sdk, DeliverySdk::Registry { .. }) {
+            include_str!("../templates/docker/REGISTRY-SERVICE.md").replace("@NAME@", name)
+        } else if snapshot.selected_frontend.is_some() {
+            include_str!("../templates/docker/SELECTED-DELIVERY.md").replace("@NAME@", name)
+        } else if snapshot.runtime_settings || snapshot.with_assets {
+            include_str!("../templates/docker/DELIVERY.md").replace("@NAME@", name)
+        } else {
+            include_str!("../templates/docker/README.md").replace("@NAME@", name)
+        },
+    ));
     let generated: BTreeMap<String, Vec<u8>> = files
         .iter()
         .map(|(p, v)| ((*p).into(), v.as_bytes().to_vec()))
@@ -435,9 +490,12 @@ fn render(snapshot: &Snapshot) -> Result<Files, String> {
             ("cargo-overlay/Cargo.toml".into(), generated["cargo-overlay/Cargo.toml"].clone()),
             (".dockerignore".into(), generated[".dockerignore"].clone()),
         ])),
-        "app-src": inventory(&app), "yetlet-src": inventory(&framework),
+        "app-src": inventory(&app),
         "generated_files_except_inventory": inventory(&generated),
     });
+    if let Some(framework) = framework_inventory {
+        contexts["yetlet-src"] = framework;
+    }
     if let Some(frontend) = &snapshot.selected_frontend {
         let source_paths: BTreeMap<_, _> = app
             .keys()

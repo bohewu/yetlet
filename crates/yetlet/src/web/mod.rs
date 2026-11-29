@@ -73,6 +73,8 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
 };
+#[cfg(feature = "html")]
+use std::{error::Error, fmt};
 
 /// Strict by default; browser island assets may be loaded from our own origin.
 pub const DEFAULT_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -80,6 +82,20 @@ pub const DEFAULT_CSP: &str = "default-src 'none'; script-src 'self'; style-src 
 #[cfg(feature = "html")]
 #[derive(Debug)]
 pub struct HtmlPageError(pub RenderError);
+
+#[cfg(feature = "html")]
+impl fmt::Display for HtmlPageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+#[cfg(feature = "html")]
+impl Error for HtmlPageError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&self.0)
+    }
+}
 
 #[cfg(feature = "html")]
 impl From<RenderError> for HtmlPageError {
@@ -94,6 +110,7 @@ impl IntoResponse for HtmlPageError {
         // A rendered error should not leak application or template details.
         (
             StatusCode::INTERNAL_SERVER_ERROR,
+            [(header::CONTENT_SECURITY_POLICY, DEFAULT_CSP)],
             "Unable to render the page",
         )
             .into_response()
@@ -114,11 +131,62 @@ pub fn render_document_with_metadata(
     metadata: &DocumentMetadata,
     view: &View,
 ) -> Result<String, RenderError> {
+    render_document_with_assets(metadata, view, &[])
+}
+
+#[cfg(feature = "html")]
+#[derive(Debug)]
+enum PageAsset {
+    Stylesheet(String),
+    DeferredScript(String),
+}
+
+#[cfg(feature = "html")]
+impl PageAsset {
+    fn write_to(&self, html: &mut String) -> Result<(), RenderError> {
+        let (path, attribute, prefix, suffix) = match self {
+            Self::Stylesheet(path) => (path, "href", "<link rel=\"stylesheet\" href=\"", "\">"),
+            Self::DeferredScript(path) => (path, "src", "<script src=\"", "\" defer></script>"),
+        };
+        if !valid_asset_path(path) {
+            return Err(RenderError::UnsafeUrl(attribute.to_owned()));
+        }
+        html.push_str(prefix);
+        html.push_str(path);
+        html.push_str(suffix);
+        Ok(())
+    }
+}
+
+#[cfg(feature = "html")]
+fn valid_asset_path(path: &str) -> bool {
+    let Some(relative) = path.strip_prefix('/') else {
+        return false;
+    };
+    path.len() <= 1024
+        && relative.split('/').all(|segment| {
+            !matches!(segment, "" | "." | "..")
+                && segment.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~')
+                })
+        })
+}
+
+#[cfg(feature = "html")]
+fn render_document_with_assets(
+    metadata: &DocumentMetadata,
+    view: &View,
+    assets: &[PageAsset],
+) -> Result<String, RenderError> {
     let mut html = String::from("<!doctype html><html lang=\"");
     html.push_str(metadata.language().as_str());
     html.push_str("\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>");
     html.push_str(&escape_text(metadata.title()));
-    html.push_str("</title></head><body>");
+    html.push_str("</title>");
+    for asset in assets {
+        asset.write_to(&mut html)?;
+    }
+    html.push_str("</head><body>");
     let body = render_to_string(view)?;
     let suffix = "</body></html>";
     html.reserve_exact(body.len() + suffix.len());
@@ -140,7 +208,16 @@ pub fn render_page_with_metadata(
     metadata: &DocumentMetadata,
     view: &View,
 ) -> Result<Response, HtmlPageError> {
-    let body = render_document_with_metadata(metadata, view)?;
+    render_page_with_assets(metadata, view, &[])
+}
+
+#[cfg(feature = "html")]
+fn render_page_with_assets(
+    metadata: &DocumentMetadata,
+    view: &View,
+    assets: &[PageAsset],
+) -> Result<Response, HtmlPageError> {
+    let body = render_document_with_assets(metadata, view, assets)?;
     let mut response = Html(body).into_response();
     response.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,

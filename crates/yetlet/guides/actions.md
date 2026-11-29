@@ -66,7 +66,9 @@ for domain and rendering failures, while remote requests keep HTTP errors.
 Construction and `endpoint()` are available natively, but execution is
 implemented only on wasm32. The executor's associated `Error` is
 `yetlet::actions_http::ActionError`. Execution requires serde input and a
-deserializable response, sends a JSON POST, and decodes the result.
+deserializable response, sends a JSON POST, and decodes the result. The path is
+resolved against the document's origin regardless of its base URL. Fetch follows
+same-origin redirects and rejects cross-origin redirects.
 
 The [browser dispatch caller](https://github.com/bohewu/yetlet/blob/master/examples/todo-browser/src/lib.rs)
 demonstrates local and HTTP execution. Follow
@@ -87,7 +89,7 @@ Invalid HTTP endpoints fail with `ActionError::InvalidEndpoint`. Query/fragment
 syntax, protocol-relative URLs, backslashes and ASCII controls are rejected.
 Fetch/decoding failures report `Network` or `InvalidResponse`; non-2xx results
 report `Remote { status, code }`, using the typed error envelope when decodable
-and `remote_error` otherwise. These transport policies are unchanged.
+and `remote_error` otherwise. A cross-origin redirect reports `Network`.
 
 The shared wire shape remains:
 

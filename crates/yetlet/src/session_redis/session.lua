@@ -51,11 +51,12 @@ if kind ~= 'create' and kind ~= 'update' and kind ~= 'rotate'
 local deadline, ttl = tonumber(ARGV[6]), tonumber(ARGV[7])
 local operation_ttl, tombstone_ttl, cap = tonumber(ARGV[8]), tonumber(ARGV[9]), tonumber(ARGV[11])
 local expected = tonumber(ARGV[3])
+local max_revision = 1000000
 if not deadline or not ttl or not operation_ttl or not tombstone_ttl or not cap
     or not limit or not expected or ttl < 1 or ttl > 2592000000 or operation_ttl < 2000
     or operation_ttl > 60000 or tombstone_ttl < 1 or tombstone_ttl > 60000
     or limit < 1 or limit > 4096 or cap < 1 or cap > 128
-    or expected < 0 or expected > 1000000 or #ARGV[4] > limit then return {'invalid', '0'} end
+    or expected < 0 or expected > max_revision or #ARGV[4] > limit then return {'invalid', '0'} end
 if now > deadline or deadline > now + 1000 then return {'deadline', '0'} end
 if keytype(KEYS[2]) ~= 'none' then return result() end
 local index_type = keytype(KEYS[4])
@@ -97,7 +98,7 @@ local r = record()
 if r[1] ~= 'ok' then return finish(r[1], tonumber(r[2])) end
 local revision = tonumber(r[2])
 if revision ~= expected then return finish('conflict', revision) end
-if revision >= 1000000 then return finish('invalid', revision) end
+if revision >= max_revision and kind ~= 'revoke' then return finish('invalid', revision) end
 if kind == 'update' then
     redis.call('HSET', KEYS[1], 'state', ARGV[4], 'revision', revision + 1)
     return finish('ok', revision + 1)
@@ -111,9 +112,11 @@ if kind == 'rotate' or kind == 'replace' then
     activate(KEYS[3], 0, tonumber(r[6]) + 1, state, ARGV[5], now + ttl, issuance)
 end
 -- Tombstones contain neither state/CSRF nor the replacement identity.
+-- A terminal revoke at the ceiling can retire the identity without advancing its revision.
+local retired_revision = math.min(revision + 1, max_revision)
 redis.call('DEL', KEYS[1])
-redis.call('HSET', KEYS[1], 'schema', '2', 'revision', revision + 1, 'issuance', r[7],
+redis.call('HSET', KEYS[1], 'schema', '2', 'revision', retired_revision, 'issuance', r[7],
     'generation', r[6], 'expires', now + tombstone_ttl,
     'status', kind == 'revoke' and 'revoked' or 'rotated')
 redis.call('PEXPIRE', KEYS[1], tombstone_ttl)
-return finish('ok', revision + 1)
+return finish('ok', retired_revision)

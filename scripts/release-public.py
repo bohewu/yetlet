@@ -121,6 +121,19 @@ def names():
         'PROVENANCE-UNSIGNED.json', s.MANIFEST, 'provenance.sigstore.json', 'SIGNING-APPROVAL.json'}
 
 
+def stable_sdk():
+    # bind_record has validated the closed cohort and canonical SemVer.
+    version = s.RECORD['version']
+    return s.RECORD['schema'] == 2 and '-' not in version and not version.startswith('0.')
+
+
+def combined_destination():
+    if stable_sdk():
+        return {'scope': 'SDK source packages',
+                'publication': 'GitHub pre-release + crates.io + stable Latest after registry consumer'}
+    return {'scope': 'Experimental source packages', 'publication': 'GitHub pre-release + crates.io'}
+
+
 def plan(value):
     fields = {'schema', 'record_sha256', 'release_id', 'name', 'notes_sha256', 'assets',
               'verification_sha256', 'approval_sha256'}
@@ -171,7 +184,7 @@ def public_inputs(p, directory, notes, verification):
         'accepted': True, 'scope': 'Experimental source packages', 'publication': 'GitHub pre-release',
         'registry_upload': False}
     if p['schema'] == 2:
-        expected_approval.update({'schema': 2, 'publication': 'GitHub pre-release + crates.io',
+        expected_approval.update({'schema': 2, **combined_destination(),
             'registry_upload': True, 'registry_plan_sha256': p['registry_plan_sha256'],
             'publication_request_sha256': p['publication_request_sha256']})
     s.require(approval == expected_approval)
@@ -198,11 +211,11 @@ def tag(authenticated=True):
               'url': 'https://api.github.com/repos/bohewu/yetlet/git/commits/' + s.C})
 
 
-def release(p, draft, authenticated=True):
+def release(p, draft, authenticated=True, *, prerelease=True):
     tag(authenticated)
     r = api('/releases/' + str(s.RELEASE_ID), authenticated)
     s.require(r['id'] == s.RELEASE_ID and r['tag_name'] == s.TAG and r['target_commitish'] == s.C)
-    s.require(r['draft'] is draft and r['prerelease'] is True and r['name'] == p['name'])
+    s.require(r['draft'] is draft and r['prerelease'] is prerelease and r['name'] == p['name'])
     s.require(s.sha(r['body'].encode('utf-8')) == p['notes_sha256'])
     return r
 

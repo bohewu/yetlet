@@ -1,5 +1,20 @@
 # Yetlet Roadmap — Evidence-Gated Milestones
 
+## SDK 1.0 stabilization
+
+The [stabilization backlog](BACKLOG.md#sdk-10-stabilization-and-follow-ups)
+records the completed public API audit (YT-297) against the published RC.
+The SSR response and error consistency fix (YT-298) passed focused native tests
+and review. Compatibility guidance (YT-303) was corrected against the published
+RC archives and keyed DOM evidence. Reactive error chains (YT-302) now expose
+the original callback error and passed native tests and a Wasm compile check.
+Page asset support (YT-301) passed SDK tests, browser verification and independent
+review. Stable candidate requalification (YT-299) accepted the local Core and
+Browser 1.0.0 pair from tree `734b4dab` on Linux and Chrome. The stable API
+baseline passed review. Selecting a release commit and publishing the pair are
+separate gates. Deployment generation for Web service scaffolds (YT-300) passed
+focused verification and review on its independent CLI release track.
+
 ## M28 — Composable Application and Multi-Host Research
 
 **The original M28 research preceded the released feature-first SDK.** The

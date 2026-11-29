@@ -157,16 +157,20 @@ to style a form and add a live preview.
 ## Add your first CSS and JavaScript
 
 Stop the running First App and keep the generated app directory and shell
-variables above. From a local copy of the Yetlet repository containing the
-[example source](../examples/first-web-assets/README.md), set
-`yetlet_source` to the absolute path of that repository. Copy the three files
-into the generated app. This replaces its starter `src/main.rs`.
+variables above. Set `yetlet_source` to the absolute path of a local Yetlet
+clone containing the [pinned example source](https://github.com/bohewu/yetlet/tree/45ee6b3d7990ba106f03a74a5be7cbf90e6668f3/examples/first-web-assets/src).
+Copy that revision's three files for the published SDK. This replaces the
+generated app's starter `src/main.rs`.
 
 ```sh
-yetlet_example="$yetlet_source/examples/first-web-assets/src"
-cp "$yetlet_example/main.rs" "$yetlet_example/app.css" "$yetlet_example/app.js" "$yetlet_app/src/"
-cd "$yetlet_app"
 (
+    set -e
+    yetlet_example_rev=45ee6b3d7990ba106f03a74a5be7cbf90e6668f3
+    git -C "$yetlet_source" cat-file -e "$yetlet_example_rev:examples/first-web-assets/src"
+    for file in main.rs app.css app.js; do
+        git -C "$yetlet_source" show "$yetlet_example_rev:examples/first-web-assets/src/$file" > "$yetlet_app/src/$file"
+    done
+    cd "$yetlet_app"
     export PATH="$yetlet_rust_bin:$PATH"
     cargo fetch --locked
     yetlet build

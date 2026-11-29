@@ -58,14 +58,20 @@ impl SdkApi {
 const MODULE_EXPORT_GUIDANCE: &str = r#"
 ## Deployment configuration generation
 
-The Docker, Compose and Kubernetes generators currently accept only the retained
-legacy `server-axum` source and lock representation. This project's `web`/`html`
-SDK profile is not supported by those generators, including with `--service`.
-Changing Cargo path overrides or regenerating the lock does not add support.
+An unedited native `yetlet new --service` with the `web` and `html` features
+supports local Docker, Compose and Kubernetes configuration generation. Keep
+the generated exact crates.io dependency, Cargo.lock and SDK resolution receipt.
+This registry delivery profile covers the plain service without Settings, Vite,
+Tailwind or Style. In a qualifying project, run:
 
-The `--service` option still selects bind configuration, health routes and
-graceful shutdown. Prepare deployment configuration separately for this SDK
-profile. Generating configuration for it requires separate exporter support.
+```text
+yetlet generate docker --output /work/out/docker
+yetlet generate compose --output /work/out/compose --image localhost:5000/team/app:v1
+yetlet generate k8s --output /work/out/k8s --image localhost:5000/team/app:v1
+```
+
+Choose new directories under a protected parent. Follow the generated Docker
+README to prepare the inventoried app context and build the locked image.
 "#;
 
 fn module_export_guidance(readme: &mut String) -> Result<(), String> {
@@ -231,7 +237,10 @@ mod tests {
                 let (new_prefix, new_suffix) = content
                     .split_once("## Deployment configuration generation\n")
                     .unwrap();
-                let new_suffix = new_suffix.split_once("exporter support.\n").unwrap().1;
+                let new_suffix = new_suffix
+                    .split_once("build the locked image.\n")
+                    .unwrap()
+                    .1;
                 assert_eq!(new_prefix, old_prefix);
                 assert_eq!(new_suffix, old_suffix);
             } else if matches!(*path, "src/main.rs" | "src/tailwind.rs") {

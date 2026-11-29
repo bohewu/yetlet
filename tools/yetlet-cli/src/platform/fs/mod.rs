@@ -49,6 +49,7 @@ pub(crate) fn open_app(manifest: &Path) -> Result<App, String> {
 fn app_input(name: &str) -> Result<(&str, &str), String> {
     match name {
         "src/main.rs" | "src/config.rs" | "src/vite.rs" => Ok(("src", &name[4..])),
+        ".yetlet/sdk-resolution.json" => Ok((".yetlet", "sdk-resolution.json")),
         "dist/.vite/manifest.json" => Ok(("dist/.vite", "manifest.json")),
         "dist/index.html" => Ok(("dist", "index.html")),
         "Cargo.toml"
@@ -92,7 +93,7 @@ fn app_input(name: &str) -> Result<(&str, &str), String> {
 }
 
 fn app_directory(name: &str) -> Result<(), String> {
-    if ["", "src", "dist", "dist/.vite", "dist/assets"].contains(&name) {
+    if ["", ".yetlet", "src", "dist", "dist/.vite", "dist/assets"].contains(&name) {
         Ok(())
     } else {
         Err("unsupported app directory".into())

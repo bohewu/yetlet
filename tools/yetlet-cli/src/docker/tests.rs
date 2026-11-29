@@ -963,3 +963,133 @@ fn current_selected_profiles_refuse_edited_sources_dependencies_and_runtime_publ
         );
     }
 }
+
+#[test]
+fn registry_web_service_binds_the_receipt_and_exports_only_the_locked_app() {
+    const VERSION: &str = "1.0.0-rc.1";
+    let fixture = Fixture::new();
+    let name = "http";
+    let mut files =
+        scaffold::selected_files_version(name, true, false, false, false, VERSION).unwrap();
+    crate::sdk_api::SdkApi::FeatureModules
+        .apply_to_template(&mut files, false)
+        .unwrap();
+
+    let mut lock: Value = crate::cloud_fixture::lock().parse().unwrap();
+    // Cargo version-qualifies references when a registry dependency shares the app name.
+    let packages = lock["package"].as_array_mut().unwrap();
+    let http = packages
+        .iter()
+        .find(|p| p["name"].as_str() == Some(name))
+        .unwrap();
+    let http_id = format!("{name} {}", http["version"].as_str().unwrap());
+    for package in packages.iter_mut() {
+        if package["name"].as_str() == Some("composeapp") {
+            package["name"] = name.into();
+        }
+        if let Some(deps) = package
+            .get_mut("dependencies")
+            .and_then(Value::as_array_mut)
+        {
+            for dep in deps.iter_mut().filter(|d| d.as_str() == Some(name)) {
+                *dep = http_id.as_str().into();
+            }
+        }
+    }
+    let sdk = lock["package"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|package| package["name"].as_str() == Some("yetlet"))
+        .unwrap();
+    let checksum = "a".repeat(64);
+    let sdk = sdk.as_table_mut().unwrap();
+    sdk.insert("source".into(), crate::sdk_version::CARGO_REGISTRY.into());
+    sdk.insert("checksum".into(), checksum.as_str().into());
+    sdk.insert("version".into(), VERSION.into());
+    let lock_text = toml::to_string(&lock).unwrap();
+    let mut receipt = serde_json::json!({
+        "schema": 1, "startup_profile": "web-service", "cargo_lock_sha256": digest(lock_text.as_bytes()),
+        "sdk": {"version": VERSION, "template": "native", "registry": crate::sdk_version::REGISTRY,
+                "packages": [{"name": "yetlet", "checksum": checksum}]}
+    });
+    files.push(("Cargo.lock", lock_text.clone()));
+    files.push((".yetlet/sdk-resolution.json", receipt.to_string()));
+    fs::create_project(&fixture.output_parent, name, &files).unwrap();
+    let app = fixture.output_parent.join(name);
+    let manifest = app.join("Cargo.toml");
+    let docker = fixture.output_parent.join("registry-docker");
+    generate(&manifest, &docker).unwrap();
+    let image = "localhost/team/service:registry";
+    crate::compose::generate(
+        &manifest,
+        &fixture.output_parent.join("registry-compose"),
+        image,
+    )
+    .unwrap();
+    crate::k8s::generate(
+        &manifest,
+        &fixture.output_parent.join("registry-k8s"),
+        image,
+        1,
+    )
+    .unwrap();
+    let inventory: serde_json::Value =
+        serde_json::from_slice(&disk::read(docker.join("build-context-inventory.json")).unwrap())
+            .unwrap();
+    assert!(inventory.get("yetlet-src").is_none());
+    assert!(
+        inventory["app-src"]
+            .get(".yetlet/sdk-resolution.json")
+            .is_none()
+    );
+    assert_eq!(
+        inventory["app-src"]["Cargo.lock"]["sha256"],
+        digest(lock_text.as_bytes())
+    );
+    let overlay = disk::read(docker.join("cargo-overlay/Cargo.toml")).unwrap();
+    assert_eq!(
+        parse(&overlay).unwrap(),
+        parse(&disk::read(&manifest).unwrap()).unwrap()
+    );
+    let dockerfile = disk::read_to_string(docker.join("Dockerfile")).unwrap();
+    assert!(!dockerfile.contains("yetlet-src"));
+    assert!(dockerfile.contains("cargo build --locked --release"));
+
+    let rejected = fixture.output_parent.join("refused");
+    let receipt_path = app.join(".yetlet/sdk-resolution.json");
+    let check_refused = || {
+        assert!(generate(&manifest, &rejected).is_err());
+        assert!(!rejected.exists());
+    };
+    // An edit to the retained app lock breaks the receipt, even if TOML semantics match.
+    disk::write(app.join("Cargo.lock"), format!("{lock_text}\n")).unwrap();
+    check_refused();
+    disk::write(app.join("Cargo.lock"), &lock_text).unwrap();
+    receipt["sdk"]["packages"][0]["checksum"] = "b".repeat(64).into();
+    disk::write(&receipt_path, receipt.to_string()).unwrap();
+    check_refused();
+    receipt["sdk"]["packages"][0]["checksum"] = checksum.into();
+    // A qualified edge must select the registry dependency, never the local root.
+    let wrong_edge = lock_text.replace(&format!("\"{http_id}\""), "\"http 0.1.0\"");
+    assert_ne!(wrong_edge, lock_text);
+    receipt["cargo_lock_sha256"] = digest(wrong_edge.as_bytes()).into();
+    disk::write(app.join("Cargo.lock"), wrong_edge).unwrap();
+    disk::write(&receipt_path, receipt.to_string()).unwrap();
+    check_refused();
+    // Even a matching receipt digest cannot turn a path package into a registry package.
+    let packages = lock["package"].as_array_mut().unwrap();
+    let extra = packages
+        .iter_mut()
+        .find(|p| p["name"].as_str() == Some("libc"))
+        .unwrap()
+        .as_table_mut()
+        .unwrap();
+    extra.remove("source");
+    extra.remove("checksum");
+    let unsupported_lock = toml::to_string(&lock).unwrap();
+    receipt["cargo_lock_sha256"] = digest(unsupported_lock.as_bytes()).into();
+    disk::write(app.join("Cargo.lock"), unsupported_lock).unwrap();
+    disk::write(receipt_path, receipt.to_string()).unwrap();
+    check_refused();
+}

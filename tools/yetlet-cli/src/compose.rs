@@ -57,10 +57,15 @@ pub(crate) fn validate_lock(snapshot: &docker::Snapshot) -> Result<(), String> {
         .get("package")
         .and_then(Value::as_array)
         .ok_or_else(invalid)?;
-    let one = |name: &str| -> Result<&Value, String> {
+    // A generated binary can share its name with a registry dependency.
+    let app_name = snapshot.manifest["package"]["name"].as_str().unwrap();
+    let is_app = |p: &Value| {
+        p.get("source").is_none() && p.get("name").and_then(Value::as_str) == Some(app_name)
+    };
+    let named = |name: &str, root: bool| -> Result<&Value, String> {
         let mut matches = packages
             .iter()
-            .filter(|p| p.get("name").and_then(Value::as_str) == Some(name));
+            .filter(|p| p.get("name").and_then(Value::as_str) == Some(name) && is_app(p) == root);
         let package = matches.next().ok_or_else(invalid)?;
         if matches.next().is_some() {
             return Err(invalid());
@@ -86,12 +91,12 @@ pub(crate) fn validate_lock(snapshot: &docker::Snapshot) -> Result<(), String> {
     }
     app_dependencies.sort();
     app_dependencies.dedup();
-    let app = one(snapshot.manifest["package"]["name"].as_str().unwrap())?;
+    let app = named(app_name, true)?;
+    let one = |name: &str| named(name, false);
     if app.get("version").and_then(Value::as_str)
         != snapshot.manifest["package"]
             .get("version")
             .and_then(Value::as_str)
-        || app.get("source").is_some()
         || app.get("checksum").is_some()
     {
         return Err(invalid());
@@ -113,10 +118,17 @@ pub(crate) fn validate_lock(snapshot: &docker::Snapshot) -> Result<(), String> {
         return Err(invalid());
     }
     let sdk = one("yetlet")?;
-    if sdk.get("version").and_then(Value::as_str)
-        != Some(crate::framework::package_version().as_str())
-        || sdk.get("source").is_some()
-        || sdk.get("checksum").is_some()
+    let (version, source, checksum) = match &snapshot.sdk {
+        docker::DeliverySdk::Registry { version, checksum } => (
+            version.clone(),
+            Some(crate::sdk_version::CARGO_REGISTRY),
+            Some(checksum.as_str()),
+        ),
+        docker::DeliverySdk::Workspace { .. } => (crate::framework::package_version(), None, None),
+    };
+    if sdk.get("version").and_then(Value::as_str) != Some(version.as_str())
+        || sdk.get("source") != source.map(Value::from).as_ref()
+        || sdk.get("checksum") != checksum.map(Value::from).as_ref()
         || dependency_names(sdk)?
             .into_iter()
             .collect::<std::collections::BTreeSet<_>>()
@@ -183,7 +195,9 @@ pub(crate) fn validate_lock(snapshot: &docker::Snapshot) -> Result<(), String> {
         {
             return Err(invalid());
         }
-        if (snapshot.with_assets || snapshot.runtime_settings)
+        if (snapshot.with_assets
+            || snapshot.runtime_settings
+            || matches!(snapshot.sdk, docker::DeliverySdk::Registry { .. }))
             && package.get("source").is_none()
             && ![
                 snapshot.manifest["package"]["name"].as_str().unwrap(),
@@ -214,17 +228,12 @@ pub(crate) fn validate_lock(snapshot: &docker::Snapshot) -> Result<(), String> {
                     .ok_or_else(invalid)?
                     .split(' ')
                     .collect::<Vec<_>>();
-                if parts.is_empty()
-                    || parts.len() > 2
-                    || packages
-                        .iter()
-                        .filter(|p| {
-                            p.get("name").and_then(Value::as_str) == Some(parts[0])
-                                && (parts.len() == 1
-                                    || p.get("version").and_then(Value::as_str) == Some(parts[1]))
-                        })
-                        .count()
-                        != 1
+                let mut matches = packages.iter().filter(|p| {
+                    p.get("name").and_then(Value::as_str) == Some(parts[0])
+                        && (parts.len() == 1
+                            || p.get("version").and_then(Value::as_str) == Some(parts[1]))
+                });
+                if parts.len() > 2 || matches.next().is_none_or(is_app) || matches.next().is_some()
                 {
                     return Err(invalid());
                 }

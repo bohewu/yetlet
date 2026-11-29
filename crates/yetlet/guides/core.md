@@ -1,6 +1,6 @@
 # yetlet::view
 
-**Experimental SDK module.** Requires Rust 1.99 or newer. This package requires `view`.
+Requires Rust 1.99 or newer. This package requires `view`.
 The `html` feature and the Browser `dom` and `dom-keyed` features select it
 transitively. SDK alpha.8 exposed View by default.
 
@@ -14,7 +14,7 @@ For a View-only dependency on this checkout:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.1", path = "/absolute/yetlet/crates/yetlet", default-features = false, features = ["view"] }
+yetlet = { version = "=1.0.0", path = "/absolute/yetlet/crates/yetlet", default-features = false, features = ["view"] }
 ```
 
 For a first-app continuation covering typed data, reusable functions, lists and
@@ -56,4 +56,4 @@ The `binding` module supplies `ComponentIdentity`, `BindingKey`, `SlotName`, `In
 
 ## License and compatibility
 
-Dual-licensed under [MIT](https://github.com/bohewu/yetlet/blob/master/LICENSE-MIT) or [Apache-2.0](https://github.com/bohewu/yetlet/blob/master/LICENSE-APACHE). APIs remain Experimental; publication does not establish production qualification or API stability. See [compatibility](https://github.com/bohewu/yetlet/blob/master/docs/COMPATIBILITY.md), [API classifications](https://github.com/bohewu/yetlet/blob/master/docs/API-CONTRACTS.md) and [developer guides](https://github.com/bohewu/yetlet/blob/master/docs/README.md). Links to companion packages and records assume this checkout; they do not imply public hosting or distribution.
+Dual-licensed under [MIT](https://github.com/bohewu/yetlet/blob/master/LICENSE-MIT) or [Apache-2.0](https://github.com/bohewu/yetlet/blob/master/LICENSE-APACHE). The documented API follows the [1.0 compatibility scope](https://github.com/bohewu/yetlet/blob/master/docs/RELEASE-READINESS.md#approved-10-compatibility-scope). See [compatibility](https://github.com/bohewu/yetlet/blob/master/docs/COMPATIBILITY.md), [API classifications](https://github.com/bohewu/yetlet/blob/master/docs/API-CONTRACTS.md) and [developer guides](https://github.com/bohewu/yetlet/blob/master/docs/README.md). Links to companion packages and records assume this checkout; they do not imply public hosting or distribution.

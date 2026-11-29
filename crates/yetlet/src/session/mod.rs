@@ -5,7 +5,7 @@
 //! No dependency or middleware is enabled by Yetlet core.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fmt,
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -28,6 +28,7 @@ const TOKEN_HEX_LEN: usize = TOKEN_BYTES * 2;
 const MAX_TOKEN_ATTEMPTS: usize = 8;
 const MAX_TTL_SECONDS: u64 = 30 * 24 * 60 * 60;
 const MAX_SESSION_CAPACITY: usize = 1_000_000;
+const MAX_EXPIRED_PER_OPEN: usize = 16;
 
 /// A configuration rejected before creating a Memory Session manager.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,6 +223,35 @@ struct Record<T> {
 #[derive(Default)]
 struct Store<T> {
     records: HashMap<String, Record<T>>,
+    expirations: BTreeSet<(u64, String)>,
+}
+
+impl<T> Store<T> {
+    fn insert(&mut self, id: String, record: Record<T>) {
+        self.expirations.insert((record.expires_at, id.clone()));
+        self.records.insert(id, record);
+    }
+
+    fn remove(&mut self, id: &str) -> Option<Record<T>> {
+        let (id, record) = self.records.remove_entry(id)?;
+        self.expirations.remove(&(record.expires_at, id));
+        Some(record)
+    }
+
+    fn reclaim_expired(&mut self, now: u64) {
+        for _ in 0..MAX_EXPIRED_PER_OPEN {
+            if self
+                .expirations
+                .first()
+                .is_some_and(|(expiry, _)| *expiry <= now)
+                && let Some((_, id)) = self.expirations.pop_first()
+            {
+                self.records.remove(&id);
+            } else {
+                break;
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -311,17 +341,20 @@ where
         let now = self.now_seconds().map_err(|_| OpenError::Session)?;
         let supplied = session_cookie(headers, &self.inner.config.cookie_name)?;
         let mut store = self.store().map_err(|_| OpenError::Session)?;
-        store.records.retain(|_, record| record.expires_at > now);
+        store.reclaim_expired(now);
 
         if let Some(id) = supplied
             && let Some(record) = store.records.get(&id)
         {
-            return Ok(Session::new(
-                self.clone(),
-                id,
-                record.csrf_token.clone(),
-                CookieDirective::None,
-            ));
+            if record.expires_at > now {
+                return Ok(Session::new(
+                    self.clone(),
+                    id,
+                    record.csrf_token.clone(),
+                    CookieDirective::None,
+                ));
+            }
+            store.remove(&id);
         }
 
         if store.records.len() >= self.inner.config.max_sessions {
@@ -332,7 +365,7 @@ where
             .ok_or(OpenError::Session)?;
         let id = unique_token(&store.records).map_err(|_| OpenError::Entropy)?;
         let csrf_token = random_token().map_err(|_| OpenError::Entropy)?;
-        store.records.insert(
+        store.insert(
             id.clone(),
             Record {
                 value: T::default(),
@@ -443,7 +476,7 @@ where
             }
         };
         if expired {
-            store.records.remove(&id);
+            store.remove(&id);
             request.id = None;
             request.csrf_token = None;
             request.cookie_directive = CookieDirective::None;
@@ -514,7 +547,7 @@ where
             }
         };
         if record.expires_at <= now {
-            store.records.remove(&old_id);
+            store.remove(&old_id);
             request.id = None;
             request.csrf_token = None;
             request.cookie_directive = CookieDirective::None;
@@ -525,8 +558,8 @@ where
         // or observes that the old identity has been retired.
         let value = replacement.unwrap_or_else(|| record.value.clone());
         let new_id = unique_token(&store.records).map_err(|_| SessionError::Unavailable)?;
-        store.records.remove(&old_id);
-        store.records.insert(
+        store.remove(&old_id);
+        store.insert(
             new_id.clone(),
             Record {
                 value,
@@ -542,7 +575,7 @@ where
     pub fn destroy(&self) -> Result<(), SessionError> {
         let mut request = self.request.lock().map_err(|_| SessionError::Unavailable)?;
         let id = request.id.clone().ok_or(SessionError::Destroyed)?;
-        let removed = self.manager.store()?.records.remove(&id).is_some();
+        let removed = self.manager.store()?.remove(&id).is_some();
         request.id = None;
         request.csrf_token = None;
         if removed {
@@ -850,6 +883,93 @@ mod tests {
         .await;
         assert_eq!(body, "0");
         assert_ne!(cookie_pair(&headers), old_cookie);
+    }
+
+    #[test]
+    fn open_bounds_expiry_cleanup_and_checks_the_requested_session() {
+        let expired_count = 3 * MAX_EXPIRED_PER_OPEN;
+        let live_count = 2 * MAX_EXPIRED_PER_OPEN;
+        let capacity = expired_count + live_count + 1;
+        let clock = Arc::new(ManualClock::new(100));
+        let manager = SessionManager::<u32>::with_clock(config(capacity), clock.clone());
+        let empty_headers = HeaderMap::new();
+        for _ in 0..expired_count {
+            manager.open(&empty_headers).unwrap();
+        }
+
+        clock.set(101);
+        let requested = manager.open(&empty_headers).unwrap();
+        requested
+            .try_update(|value| {
+                *value = 9;
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        let requested_cookie = cookie_for_session(&manager, &requested);
+
+        clock.set(102);
+        let live = manager.open(&empty_headers).unwrap();
+        live.try_update(|value| {
+            *value = 7;
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        let live_headers = headers_with_cookie(&cookie_for_session(&manager, &live));
+        for _ in 1..live_count {
+            manager.open(&empty_headers).unwrap();
+        }
+
+        assert_eq!(manager.open(&live_headers).unwrap().read().unwrap(), 7);
+        assert!(matches!(
+            manager.open(&empty_headers),
+            Err(OpenError::Capacity)
+        ));
+        assert_eq!(manager.store().unwrap().records.len(), capacity);
+
+        // This credential expires after the earlier batch and is still directly rejected.
+        clock.set(161);
+        let replacement = manager
+            .open(&headers_with_cookie(&requested_cookie))
+            .unwrap();
+        assert_ne!(cookie_for_session(&manager, &replacement), requested_cookie);
+        assert_eq!(requested.read(), Err(SessionError::Destroyed));
+        assert_eq!(replacement.read().unwrap(), 0);
+        assert_eq!(
+            manager.store().unwrap().records.len(),
+            capacity - MAX_EXPIRED_PER_OPEN
+        );
+
+        assert_eq!(manager.open(&live_headers).unwrap().read().unwrap(), 7);
+        assert_eq!(
+            manager.store().unwrap().records.len(),
+            capacity - 2 * MAX_EXPIRED_PER_OPEN
+        );
+        assert_eq!(manager.open(&empty_headers).unwrap().read().unwrap(), 0);
+        assert_eq!(manager.store().unwrap().records.len(), live_count + 2);
+    }
+
+    #[test]
+    fn expiry_index_tracks_rotation_revocation_and_expired_handles() {
+        let clock = Arc::new(ManualClock::new(100));
+        let manager = SessionManager::<u32>::with_clock(config(3), clock.clone());
+        let headers = HeaderMap::new();
+        let rotating = manager.open(&headers).unwrap();
+        let reading = manager.open(&headers).unwrap();
+        let expiring = manager.open(&headers).unwrap();
+
+        clock.set(110);
+        rotating.rotate().unwrap();
+        rotating.replace_and_rotate(7).unwrap();
+        assert_eq!(manager.store().unwrap().expirations.len(), 3);
+        assert_eq!(rotating.read().unwrap(), 7);
+
+        clock.set(160);
+        assert_eq!(reading.read(), Err(SessionError::Expired));
+        assert_eq!(expiring.rotate(), Err(SessionError::Expired));
+        assert_eq!(rotating.destroy(), Ok(()));
+        let store = manager.store().unwrap();
+        assert!(store.records.is_empty());
+        assert!(store.expirations.is_empty());
     }
 
     #[tokio::test]

@@ -57,7 +57,20 @@ impl<Error: fmt::Display> fmt::Display for ReactiveError<Error> {
     }
 }
 
-impl<Error> std::error::Error for ReactiveError<Error> where Error: std::error::Error + 'static {}
+impl<Error> std::error::Error for ReactiveError<Error>
+where
+    Error: std::error::Error + 'static,
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Reducer(error) | Self::Commit(error) => Some(error),
+            Self::Disposed
+            | Self::Faulted
+            | Self::ObserverIdExhausted
+            | Self::ReentrantLimit { .. } => None,
+        }
+    }
+}
 
 struct Inner<State, Message, Error> {
     state: Option<Rc<State>>,
@@ -830,6 +843,38 @@ mod tests {
         assert!(graph.dispose());
         assert_eq!(graph.snapshot(), Err(ReactiveError::Disposed));
         assert_eq!(handle.snapshot(), Err(ReactiveError::Disposed));
+    }
+
+    #[test]
+    fn callback_failures_expose_the_original_error_source() {
+        use std::{error::Error, io};
+
+        let graph = LocalGraph::new(
+            (),
+            |_, reject| {
+                if reject {
+                    Err(io::Error::from(io::ErrorKind::InvalidInput))
+                } else {
+                    Ok(())
+                }
+            },
+            |_| Err(io::Error::from(io::ErrorKind::TimedOut)),
+        );
+        let handle = graph.handle();
+        let reducer_error = handle.dispatch(true).unwrap_err();
+        let commit_error = handle.dispatch(false).unwrap_err();
+
+        for (error, expected_kind) in [
+            (reducer_error, io::ErrorKind::InvalidInput),
+            (commit_error, io::ErrorKind::TimedOut),
+        ] {
+            let source = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+            assert_eq!(source.kind(), expected_kind);
+        }
+
+        let faulted = handle.dispatch(false).unwrap_err();
+        assert!(matches!(faulted, ReactiveError::Faulted));
+        assert!(faulted.source().is_none());
     }
 
     type CleanupHandle = GraphHandle<i32, CleanupMessage, &'static str>;

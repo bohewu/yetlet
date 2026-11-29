@@ -1,9 +1,6 @@
 # syntax=docker/dockerfile:1.7
-# All three contexts MUST be sanitized and hash-verified before invoking BuildKit.
+# @CONTEXTS@ MUST be sanitized and hash-verified before invoking BuildKit.
 FROM --platform=linux/amd64 rust:1.99.0-bookworm AS builder
-WORKDIR /work/yetlet
-COPY --from=yetlet-src /Cargo.toml ./Cargo.toml
-COPY --from=yetlet-src /crates/ ./crates/
 WORKDIR /work/app
 COPY --from=app-src /Cargo.lock ./Cargo.lock
 COPY --from=app-src /src/main.rs ./src/main.rs

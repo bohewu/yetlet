@@ -1,7 +1,7 @@
 # Yetlet
 
 A small, composable Rust application framework. This guide covers version
-`1.0.0-rc.1`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
+`1.0.0`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 
 Core provides application lifetimes. Select View, HTML, Web, native windows, UDP,
@@ -13,14 +13,14 @@ Use Rust 1.99+ and this exact registry dependency for HTML rendering:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.1", default-features = false, features = ["html"] }
+yetlet = { version = "=1.0.0", default-features = false, features = ["html"] }
 ```
 
 For the current checkout, enable the same HTML capability explicitly:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.1", default-features = false, features = ["html"] }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0", default-features = false, features = ["html"] }
 ```
 
 ```rust
@@ -43,7 +43,7 @@ For Core lifetimes alone, select the package without optional features:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.1", default-features = false }
+yetlet = { version = "=1.0.0", default-features = false }
 ```
 
 `HostGroup` coordinates startup, observed readiness, admission, original
@@ -120,6 +120,7 @@ and their networking/storage/crypto dependencies are absent on wasm32, even with
 all features selected; shared serialization may still compile. No provider,
 subscriber, cache, DI container or automatic retry is installed by importing it.
 
-APIs remain Experimental; this release does not establish production qualification
-or stable API compatibility. Ordinary CSS is application-owned; there is no public
+The 1.0 compatibility scope covers the documented Core, View, HTML, Web
+and Reactive APIs and behavior on the selected targets. Other opt-ins and
+production qualification remain Experimental. See the [1.0 compatibility scope](https://github.com/bohewu/yetlet/blob/master/docs/RELEASE-READINESS.md#approved-10-compatibility-scope). Ordinary CSS is application-owned; there is no public
 Style crate or required CSS generator.

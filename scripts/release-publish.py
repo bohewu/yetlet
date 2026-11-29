@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -102,11 +103,12 @@ def distribution(r, work):
         s.read(original / 'PROVENANCE-UNSIGNED.json'))['subject']}
     reg, bodies = registry.prepare(s.RECORD, original, subjects)
     s.require(s.records.digest(reg) == r['registry_plan_sha256'])
+    if pub.stable_sdk():
+        s.require([row['name'] for row in reg['packages']] == ['yetlet', 'yetlet-browser'])
     approval = {'schema': 2, 'record_sha256': s.records.digest(s.RECORD), 'source': s.C,
         'signer_commit': s.RECORD['signer_commit'], 'verification_sha256': r['verification_sha256'],
         'manifest_sha256': proof['manifest_sha256'], 'provenance_bundle_sha256': proof['provenance_bundle_sha256'],
-        'accepted': True, 'scope': 'Experimental source packages',
-        'publication': 'GitHub pre-release + crates.io', 'registry_upload': True,
+        'accepted': True, **pub.combined_destination(), 'registry_upload': True,
         'registry_plan_sha256': r['registry_plan_sha256'], 'publication_request_sha256': s.records.digest(r)}
     # This is a private preflight calculation. Only the approved job may publish it.
     directory = work / 'public'
@@ -351,6 +353,21 @@ def consumer(version, output):
                 'path_patches': False, 'credentials_forwarded': False}
 
 
+def verify_stable_consumer(reg, result, output):
+    """Join both registry readbacks and the fresh locked consumer to the frozen archive pair."""
+    s.require(result['plan_sha256'] == s.records.digest(reg) and result['consumer']['status'] == 'PASS')
+    lock = s.read(output / 'REGISTRY-CONSUMER.lock')
+    s.require(s.sha(lock) == result['consumer']['lock_sha256'])
+    packages = [p for p in tomllib.loads(lock.decode())['package'] if p['name'] in s.PACKAGES]
+    s.require(len(packages) == len(result['packages']) == len(reg['packages']) == 2)
+    for row, confirmed in zip(reg['packages'], result['packages']):
+        s.require(confirmed['name'] == row['name'] and confirmed['status'] == 'verified'
+                  and confirmed['sha256'] == confirmed['index_sha256'] == confirmed['download_sha256'] == row['sha256'])
+        s.require(any(p['name'] == row['name'] and p['version'] == reg['version']
+                      and p['source'] == 'registry+https://github.com/rust-lang/crates.io-index'
+                      and p['checksum'] == row['sha256'] for p in packages))
+
+
 def main():
     s.require(sys.argv[1:] in (['preflight'], ['publish']))
     r = request()
@@ -360,6 +377,9 @@ def main():
     receipt = {'schema': 1, 'record_sha256': s.records.digest(s.RECORD),
         'publication_request_sha256': s.records.digest(r), 'status': 'not_attempted',
         'github': 'not_attempted', 'registry': 'not_attempted', 'automatic_retry': False}
+    stable = pub.stable_sdk()
+    if stable:
+        receipt['latest'] = 'not_attempted'
     phase = 'gate'
     cli_continuation = 'continuation' in r and s.RECORD['schema'] == 3
     try:
@@ -405,6 +425,9 @@ def main():
                         'publish only the selected fifteen packages. '
                         'Wait 11 minutes before every unique PUT (165 minutes total); job bound 210 minutes. '
                         'Recheck source/owner approval/release after each wait; stop on any error including429.\n')
+                elif stable:
+                    destination = ('Destinations: GitHub pre-release without Latest, then crates.io (2 packages). '
+                        'Promote this release to stable Latest only after both archive readbacks and the locked consumer pass.\n')
                 else:
                     destination = 'Destinations: GitHub pre-release, then crates.io (' + str(len(s.PACKAGES)) + ' packages).\n'
                 with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
@@ -457,12 +480,38 @@ def main():
             receipt['registry'] = 'published_and_verified'
             registry.save(output / 'PUBLICATION-RESULT.json', receipt)
             phase = 'registry-consumer'
+            if stable:
+                reg_result.update(status='consumer_in_progress', consumer='attempted')
+                registry.save(output / 'REGISTRY-RESULT.json', reg_result)
             reg_result['consumer'] = consumer(s.RECORD['version'], output)
+            if stable:
+                verify_stable_consumer(reg, reg_result, output)
             reg_result['status'] = 'complete'
             registry.save(output / 'REGISTRY-RESULT.json', reg_result)
+            if stable:
+                phase = 'latest-recheck'
+                gate(r, True)
+                current = pub.published_assets(p)
+                s.require({a['name']: a['id'] for a in current} == {a['name']: a['id'] for a in gh['assets']})
+                # Bind the reason for moving Latest to the completed readbacks and consumer lock.
+                receipt['registry_result_sha256'] = s.records.digest(reg_result)
+                receipt['latest'] = 'attempted'
+                registry.save(output / 'PUBLICATION-RESULT.json', receipt)
+                phase = 'latest-publish'
+                pub.http(pub.API + '/releases/' + str(s.RELEASE_ID), 'PATCH',
+                         s.records.canonical({'prerelease': False, 'make_latest': 'true'}))
+                phase = 'latest-readback'
+                pub.release(p, False, prerelease=False)
+                latest = pub.api('/releases/latest', False)
+                s.require(latest is not None and latest['id'] == s.RELEASE_ID and latest['tag_name'] == s.TAG
+                          and latest['target_commitish'] == s.C and latest['prerelease'] is False and latest['draft'] is False)
+                receipt['latest'] = 'verified'
             receipt['status'] = 'complete'
     except Exception as error:
         receipt['status'] = 'incomplete'
+        if stable and phase == 'registry-consumer':
+            reg_result.update(status='incomplete', consumer='failed')
+            registry.save(output / 'REGISTRY-RESULT.json', reg_result)
         detail = pub.failure_details(error)
         if isinstance(error, registry.RegistryError):
             detail = {'operation': 'registry',

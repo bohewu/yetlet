@@ -5,8 +5,6 @@
 
 #[cfg(feature = "html")]
 use crate::view::View;
-#[cfg(feature = "html")]
-use axum::http::{HeaderValue, header};
 pub use axum::{
     Json,
     response::{IntoResponse, Redirect, Response},
@@ -15,7 +13,7 @@ pub use axum::{
 use std::borrow::Cow;
 
 #[cfg(feature = "html")]
-use crate::web::{DEFAULT_CSP, DocumentMetadata, render_page_with_metadata};
+use crate::web::{DocumentMetadata, PageAsset, render_page_with_assets};
 
 /// An owned SSR page rendered only when converted into an HTTP response.
 ///
@@ -37,6 +35,7 @@ use crate::web::{DEFAULT_CSP, DocumentMetadata, render_page_with_metadata};
 pub struct Page {
     metadata: DocumentMetadata,
     view: View,
+    assets: Vec<PageAsset>,
 }
 
 #[cfg(feature = "html")]
@@ -52,19 +51,33 @@ impl Page {
         Self {
             metadata,
             view: view.into(),
+            assets: Vec::new(),
         }
+    }
+
+    /// Append a same-origin stylesheet link to the head, in declaration order.
+    ///
+    /// Asset paths start with `/` and contain up to 1024 bytes total. Each
+    /// segment uses ASCII letters, digits, `-`, `.`, `_` or `~`. Empty
+    /// segments and the segments `.` and `..` are invalid. An invalid path
+    /// produces the generic render-error response. The app serves the asset.
+    pub fn stylesheet(mut self, path: impl Into<String>) -> Self {
+        self.assets.push(PageAsset::Stylesheet(path.into()));
+        self
+    }
+
+    /// Append an external classic script with `defer` to the head.
+    /// Paths and errors follow [`Page::stylesheet`].
+    pub fn deferred_script(mut self, path: impl Into<String>) -> Self {
+        self.assets.push(PageAsset::DeferredScript(path.into()));
+        self
     }
 }
 
 #[cfg(feature = "html")]
 impl IntoResponse for Page {
     fn into_response(self) -> Response {
-        let mut response = render_page_with_metadata(&self.metadata, &self.view)
-            .unwrap_or_else(IntoResponse::into_response);
-        response.headers_mut().insert(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(DEFAULT_CSP),
-        );
-        response
+        render_page_with_assets(&self.metadata, &self.view, &self.assets)
+            .unwrap_or_else(IntoResponse::into_response)
     }
 }

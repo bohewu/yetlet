@@ -124,8 +124,10 @@ rather than duplicated as current compatibility status.
 
 The published SDK has one shared View type in `yetlet`; `yetlet-browser`
 depends on it with defaults disabled, with no reverse normal/build/development
-edge. Base defaults select `html`; disabling defaults exposes the view model
-without external normal dependencies. Browser defaults select `dom`.
+edge. Core has no default features (`default = []`). Select `view` for `View`,
+`Element` and `Attribute`, or `html` for HTML rendering, which also enables
+`view`. Browser defaults select `dom`. Both `dom` and `dom-keyed` enable
+`yetlet/view`.
 Portable Actions contracts/local execution and Reactive stay in the base;
 browser HTTP execution implements the shared ActionExecutor trait.
 
@@ -150,11 +152,11 @@ and [source-specific migration proof](QUALIFICATION-MATRIX.md#historical-two-pac
 
 The [YT-288 Core](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#16-yt-288--built-in-core-host-lifetimes)
 and [YT-289 feature split](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#17-yt-289--optional-view-and-browser-feature-isolation)
-give SDK alpha.9 built-in composition with default=[]. View/Element/
-Attribute, tags and binding require view; html enables view. Browser dom and
-dom-keyed each supply that feature and gate the shared reexports. Browser
-defaults still select dom; default-off actions/GPU selections do not select
-View or HTML.
+provided built-in composition and optional View in SDK `0.9.0-alpha.9`.
+The published SDK `1.0.0-rc.1` carries this feature split forward. The `view`
+feature also gates tags and binding. The Browser `dom` and `dom-keyed`
+features gate the shared reexports. With Browser defaults disabled, selecting
+only actions or GPU leaves View and HTML disabled.
 
 This is an intentional alpha.9 source break. Consumers that previously
 relied on implicit View/HTML must request their capability; HTML users can
@@ -252,9 +254,10 @@ No release schema, SDK version or CLI version changes in this source slice.
 The executable experiment uses source-derived metadata labeled synthetic 0.10.0,
 not a selected release. It captures generated files at an intentionally failed
 lock step, then separately compiles copies with only SDK dependency source fields
-changed to the checkout. It fabricates no app lock or creation receipt. YT-294
-now qualifies direct consumption of exact normal local archives across six
-independent consumer families. Browser compilation is not a browser runtime result.
+changed to the checkout. It fabricates no app lock or creation receipt. The later
+YT-294 checkpoint qualified direct consumption of exact normal local archives
+across six independent consumer families. Browser compilation is not a browser
+runtime result.
 
 The immutable old Native diagnostic lacks explicit upgrade/pin wording. Existing
 installed users can use `yetlet new my-app --template native --sdk-version 0.9.0-alpha.8`.
@@ -267,23 +270,23 @@ reader promotion.
 See the [CLI guide](CLI-GUIDE.md#published-feature-module-profiles) and
 [migration evidence](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#21-yt-293--cli-consumers-and-minimal-sdk-feature-selection).
 
-### Current checkout — exact archive identity
+### Historical alpha.8 development archive checkpoint — YT-294
 
 [YT-294 normal packaging](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#22-yt-294--normal-archives-and-external-consumer-qualification)
-verifies Core first, then Browser against that exact Core checksum. Independent
-consumers resolve the normal archives through a local Cargo directory source with
-exact SDK version/checksum locks and no SDK path/git override. The development
-manifest versions remain 0.9.0-alpha.8; these bytes differ from the published
-alpha.8 identity and are not candidates for republishing that version.
+verified Core first, then Browser against that exact Core checksum on
+2026-11-22. Independent consumers resolved those archives through a local Cargo
+directory source with exact SDK version and checksum locks and no SDK path or
+Git override. The development manifests then used `0.9.0-alpha.8`. The archive
+bytes differed from the published alpha.8 identity and were ineligible for
+republishing under that version.
 
-Actual current CLI Native and Browser commands use private metadata projected
-from the selected archives. Both reject with SDK_INCOMPATIBLE because the Core
-checksum contradicts alpha.8's historical m26_startup capability. Rejection occurs
-before lock generation or destination creation; neither a successful creation
-receipt nor a registry publication is claimed. This preserves the existing
-identity check and leaves published SDK/CLI records and reader pins unchanged.
-The earlier wording assigning successful registry creation to YT-294 is
-superseded by this explicit release/cohort disposition.
+The CLI Native and Browser commands tested at that checkpoint used private
+metadata projected from those archives. Both returned `SDK_INCOMPATIBLE` before
+lock generation or destination creation because the Core checksum contradicted
+alpha.8's historical `m26_startup` capability. The result qualified local archive
+consumption and CLI identity rejection. Successful registry creation belonged to
+the separate release gate. See the
+[RC package evidence](RELEASE-READINESS.md#hosted-rc-source-and-package-evidence).
 
 ## Historical two-package pre-publication source — 2026-10-30
 

@@ -11,19 +11,11 @@ targets Linux containers; Windows Kubernetes nodes are unsupported.
 
 Use an unedited generated native-ssr-v1 cloud app with its explicit Cargo.lock.
 Generate Docker configuration separately with `yetlet generate docker`. Follow
-its README and inventory to prepare two physically separate, sanitized,
-hash-verified named BuildKit contexts, app-src and yetlet-src. Never send the
-live app or framework checkout as a build context. The configuration directory
-is the only default context. An operator build has this explicit shape:
-
-```sh
-docker buildx build --platform linux/amd64 --load \
-  --build-context app-src=APP_EXPORT \
-  --build-context yetlet-src=FRAMEWORK_EXPORT \
-  --file DOCKER_CONFIG/Dockerfile --tag EXPLICIT_IMAGE DOCKER_CONFIG
-```
-
-All uppercase placeholders require deliberate operator replacement. Build the
+its README and inventory to prepare the physically separate, sanitized,
+hash-verified BuildKit contexts for the selected profile. Registry service
+images use the app-src named context. The legacy source profile also requires
+yetlet-src. Keep live app and framework checkouts out of all contexts. Use the
+build command in the generated Docker README to build the
 Linux/amd64 OCI image separately using the locked build, then explicitly import
 it into each eligible node or push it to an operator-controlled registry. Supply
 that exact accessible identity as --image when generating these manifests.
