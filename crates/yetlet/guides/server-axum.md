@@ -285,7 +285,7 @@ The application serves the files. Paths start with `/`, occupy at most 1024
 bytes, and use ASCII letters, digits, `-`, `.`, `_` or `~` in each segment.
 Empty segments, `.` and `..` produce the generic render-error response.
 
-Views are escaped through `yetlet::html`. In SDK `1.0.0`, successful rendered pages and the generic HTTP 500 response from `HtmlPageError` carry the strict default CSP. Rust callers can access the original `RenderError` through `HtmlPageError::source()`. Full SSR buffers the document and needs no JS/WASM. Browser assets/loaders are explicitly application-owned build outputs. Application-owned streaming and HTTP deadline research remain app-owned opt-ins, without a core streaming/suspense/deadline API.
+Views are escaped through `yetlet::html`. In SDK `1.0.0-rc.2`, successful rendered pages and the generic HTTP 500 response from `HtmlPageError` carry the strict default CSP. Rust callers can access the original `RenderError` through `HtmlPageError::source()`. Full SSR buffers the document and needs no JS/WASM. Browser assets/loaders are explicitly application-owned build outputs. Application-owned streaming and HTTP deadline research remain app-owned opt-ins, without a core streaming/suspense/deadline API.
 
 ## API reference
 

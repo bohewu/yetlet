@@ -9,5 +9,5 @@ publish = false
 resolver = "3"
 
 [dependencies]
-yetlet = { path = "../../crates/yetlet", version = "1.0.0", default-features = false, features = ["signing"] }
+yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.2", default-features = false, features = ["signing"] }
 tokio = { version = "1", features = ["macros", "rt"] }
