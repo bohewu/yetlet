@@ -1071,6 +1071,68 @@
       ],
       "notes": "Priority P1; size M; milestone M26. Source implementation and tested platform scope complete: Native Linux 196 pass/8 ignored; Windows x64 MSVC 138 distinct pass/6 ignored; generated alpha.7 Native Style and Service private-console live HTTP/CSS/health/cancel PASS. Phase C independent verification passed; Phase D independent review PASS with zero issues/followups. Production qualification remains pending SDK publication and a fresh registry consumer; later release scope remains separate.",
       "completed_at": "2026-11-12"
+    },
+    {
+      "id": "YT-303",
+      "summary": "Correct current compatibility and keyed DOM guidance",
+      "status": "done",
+      "priority": "high",
+      "related_task_ids": [
+        "YT-297"
+      ],
+      "source": "docs/BACKLOG.md",
+      "notes": "Priority P1; size S; milestone SDK 1.0. Published RC archive and DOM source plus existing Chrome evidence readback confirmed corrected compatibility and keyed DOM guidance. Scoped patch/anchor check, `cargo xtask check docs`, and independent review passed; no new Browser run.",
+      "completed_at": "2026-11-29"
+    },
+    {
+      "id": "YT-298",
+      "summary": "Align SSR error responses and Rust error traits",
+      "status": "done",
+      "priority": "high",
+      "related_task_ids": ["YT-297"],
+      "source": "docs/BACKLOG.md",
+      "notes": "Priority P1; size S; milestone SDK 1.0. HtmlPageError and DomPolicyError implement std::error::Error, preserving the SSR render error source; Page and render_page() return the same generic HTTP 500 with DEFAULT_CSP on render failure. Feature/Rust type/CSP checks passed; 8 Web/HTML tests and 21 native Browser DOM tests passed; independent review passed.",
+      "completed_at": "2026-11-29"
+    },
+    {
+      "id": "YT-302",
+      "summary": "Preserve Reactive error chains",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": ["YT-297"],
+      "source": "docs/BACKLOG.md",
+      "notes": "Priority P2; size S; milestone SDK 1.0. ReactiveError::source() returns the original reducer or commit error when it implements the standard error trait. Seventeen Reactive tests passed on Linux with Rust 1.99, including both error sources and existing rollback and faulting behavior; the Wasm library check passed.",
+      "completed_at": "2026-11-29"
+    },
+    {
+      "id": "YT-299",
+      "summary": "Requalify the stable SDK candidate after API repairs and Page assets",
+      "status": "done",
+      "priority": "high",
+      "related_task_ids": ["YT-298", "YT-302", "YT-303", "YT-301"],
+      "source": "docs/BACKLOG.md",
+      "notes": "Priority P1; size M; milestone SDK 1.0. Frozen local source 734b4dab qualified the exact Core/Browser 1.0.0 archives; release docs, six CLI 0.4.2 selections, alpha.9 and RC migrations, and Linux Chrome Wasm/keyed DOM/CSP checks passed. Native Host and SSE shutdown, both recoveries, and 14,004 valid measured responses with zero errors or drops passed. Independent review approved the stable API baseline for the local Linux and Chrome scope (2026-11-29).",
+      "completed_at": "2026-11-29"
+    },
+    {
+      "id": "YT-300",
+      "summary": "Support deployment generation for Web service scaffolds",
+      "status": "done",
+      "priority": "high",
+      "related_task_ids": ["YT-293", "YT-295"],
+      "source": "docs/BACKLOG.md",
+      "notes": "Priority P1; size M; milestone CLI deployment. Fresh RC Web/HTML service scaffolds generated Docker, Compose and Kubernetes artifacts, including same-name application and registry dependency handling. Linux Docker image build and readiness/liveness returned HTTP 200; SIGTERM exited cleanly. Compose and offline Kubernetes configuration validation passed, along with focused CLI regressions and independent review.",
+      "completed_at": "2026-11-29"
+    },
+    {
+      "id": "YT-301",
+      "summary": "Add same-origin stylesheet and script support to Page",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": ["YT-303"],
+      "source": "docs/BACKLOG.md",
+      "notes": "Priority P2; size M; milestone SDK 1.0. First Web Assets uses typed same-origin stylesheet and deferred-script Page paths. Fifty-two SDK/sample tests passed; Linux Chrome confirmed native form submission with JavaScript off and enabled-only preview with JavaScript on. Default CSP ran with zero normal violations; independent review passed.",
+      "completed_at": "2026-11-29"
     }
   ]
 }

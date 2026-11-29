@@ -44,9 +44,9 @@ let app: App = App::new().get("/api/status", status);
 Construction does not bind or start a runtime. Call `app.serve().await` from the
 application's Tokio runtime when ready to serve it.
 
-The published SDK `1.0.0-rc.1` provides `yetlet::web::DEFAULT_CSP` and its
-prelude export with `web` alone for custom responses. SDK alpha.9 required
-both `web` and `html` for these exports.
+Since SDK `1.0.0-rc.1`, `web` alone provides `yetlet::web::DEFAULT_CSP`
+and its prelude export for custom responses. SDK alpha.9 required both
+`web` and `html` for these exports.
 
 ### Start a native page and JSON API
 
@@ -277,9 +277,15 @@ Dropping its handle cannot prove completion.
 
 ### Documents and errors
 
-`Page::new`, `render_document` and `render_page` use the legacy `zh-Hant` root language. For another language, validate `LanguageTag` and select `DocumentMetadata` with `Page::with_metadata` or the metadata-aware render functions. The contract is title/language plus fixed charset/viewport; no arbitrary head DSL is installed. Language validation is conservative ASCII shape validation, not a complete BCP 47 registry.
+`Page::new`, `render_document` and `render_page` use the legacy `zh-Hant` root language. For another language, validate `LanguageTag` and select `DocumentMetadata` with `Page::with_metadata` or the metadata-aware render functions. Document metadata covers the title and language plus fixed charset and viewport; no arbitrary head DSL is installed. Language validation is conservative ASCII shape validation, not a complete BCP 47 registry.
 
-Views are escaped through `yetlet::html`. Rendering errors become a generic HTTP 500 through `Page`/`HtmlPageError`; HTML responses carry the strict default CSP. Full SSR buffers the document and needs no JS/WASM. Browser assets/loaders are explicitly application-owned build outputs. Application-owned streaming and HTTP deadline research remain app-owned opt-ins, without a core streaming/suspense/deadline API.
+With `web` and `html`, append a stylesheet or deferred classic script with
+`page.stylesheet("/assets/app.css").deferred_script("/assets/app.js")`.
+The application serves the files. Paths start with `/`, occupy at most 1024
+bytes, and use ASCII letters, digits, `-`, `.`, `_` or `~` in each segment.
+Empty segments, `.` and `..` produce the generic render-error response.
+
+Views are escaped through `yetlet::html`. In SDK `1.0.0-rc.2`, successful rendered pages and the generic HTTP 500 response from `HtmlPageError` carry the strict default CSP. Rust callers can access the original `RenderError` through `HtmlPageError::source()`. Full SSR buffers the document and needs no JS/WASM. Browser assets/loaders are explicitly application-owned build outputs. Application-owned streaming and HTTP deadline research remain app-owned opt-ins, without a core streaming/suspense/deadline API.
 
 ## API reference
 
@@ -289,8 +295,7 @@ Native upstream routing and extraction contracts remain Axum/Tower-owned.
 ### License and compatibility
 
 Dual-licensed under [MIT](https://github.com/bohewu/yetlet/blob/master/LICENSE-MIT) or [Apache-2.0](https://github.com/bohewu/yetlet/blob/master/LICENSE-APACHE).
-This guide describes the current checkout; published alpha.8 retains its
-original feature/import contract. APIs remain Experimental. Read
+The documented Web API follows the [1.0 compatibility scope](https://github.com/bohewu/yetlet/blob/master/docs/RELEASE-READINESS.md#approved-10-compatibility-scope). Published alpha.8 retains its original feature/import contract. Read
 [compatibility](https://github.com/bohewu/yetlet/blob/master/docs/COMPATIBILITY.md) and the
 [current API reference](https://github.com/bohewu/yetlet/blob/master/docs/API-REFERENCE.md) at the matching revision.
 The historical evidence below retains its original candidate and scope; it does

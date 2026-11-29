@@ -17,6 +17,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 import urllib.error
+import zipfile
 
 import release_record as records
 
@@ -43,22 +44,24 @@ def record():
         'signer_commit': 'a' * 40, 'provenance': {'sha256': 'e' * 64, 'size': 123}, 'release_id': '15'}
 
 
-def fixture(directory, consolidated=False, cli=False):
-    r = record()
+def fixture(directory, consolidated=False, cli=False, *, archive_record=None):
+    r = archive_record or record()
     if consolidated: r.update(schema=2, cohort="consolidated")
     if cli: r.update(schema=3, cohort="cli", version="0.1.0")
     subjects = []
     for name in sorted(records.packages(r)):
         name += '-' + r['version'] + '.crate'
-        raw = ('SYNTHETIC ' + name).encode()
-        (directory / name).write_bytes(raw)
+        if archive_record is None:
+            (directory / name).write_bytes(('SYNTHETIC ' + name).encode())
+        raw = (directory / name).read_bytes()
         subjects.append({'name': name, 'digest': {'sha256': s.sha(raw)}})
     statement = {'_type': 'https://in-toto.io/Statement/v1', 'predicateType': 'https://slsa.dev/provenance/v1',
         'subject': subjects, 'predicate': {'buildDefinition': {'externalParameters': {'cohort': r['cohort'],
         'workflow': {'repository': 'https://github.com/bohewu/yetlet', 'path': '.github/workflows/release.yml',
         'ref': 'refs/tags/' + records.tag(r)}}, 'resolvedDependencies': [
         {'uri': 'git+https://github.com/bohewu/yetlet', 'digest': {'gitCommit': r['source']}}]},
-        'runDetails': {'metadata': {'invocationId': 'https://github.com/bohewu/yetlet/actions/runs/11/attempts/2'}}}}
+        'runDetails': {'metadata': {'invocationId': 'https://github.com/bohewu/yetlet/actions/runs/'
+            + r['build']['run'] + '/attempts/' + r['build']['attempt']}}}}
     raw = records.canonical(statement)
     (directory / 'PROVENANCE-UNSIGNED.json').write_bytes(raw)
     r['provenance'] = {'sha256': s.sha(raw), 'size': len(raw)}
@@ -590,7 +593,7 @@ class PublicTests(unittest.TestCase):
             self.assertCountEqual(state['anonymous'], [a['browser_download_url'] for a in state['assets']])
 
     def remote(self, count=20, fail_upload=False):
-        state = {'draft': True, 'assets': [], 'writes': [], 'anonymous': [], 'uploads': 0}
+        state = {'draft': True, 'prerelease': True, 'latest': False, 'assets': [], 'writes': [], 'anonymous': [], 'uploads': 0}
         def asset(a, ident):
             download = 'https://github.com/bohewu/yetlet/releases/download/' + pub.s.TAG + '/' + a['name']
             return dict(id=ident, name=a['name'], size=a['size'], digest='sha256:' + a['sha256'],
@@ -606,14 +609,16 @@ class PublicTests(unittest.TestCase):
                 self.assertEqual(body, self.blobs[name]); state['assets'].append(asset(a, 200 + state['uploads']))
                 return state['assets'][-1]
             if method == 'PATCH':
-                value = json.loads(body); state['writes'].append((url, method, value)); state['draft'] = value['draft']
+                value = json.loads(body); state['writes'].append((url, method, value))
+                state.update({k: value[k] for k in ('draft', 'prerelease') if k in value})
+                state['latest'] = value['make_latest'] == 'true'
                 return {}
             if url.endswith('/git/ref/tags/' + pub.s.TAG):
                 return {'ref': 'refs/tags/' + pub.s.TAG, 'object': {'sha': self.r['source'], 'type': 'commit',
                     'url': pub.API + '/git/commits/' + self.r['source']}}
-            if url.endswith('/releases/15'):
+            if url.endswith('/releases/15') or url.endswith('/releases/latest') and state['latest']:
                 return {'id': 15, 'tag_name': pub.s.TAG, 'target_commitish': self.r['source'], 'draft': state['draft'],
-                    'prerelease': True, 'name': self.p['name'], 'body': self.notes.decode()}
+                    'prerelease': state['prerelease'], 'name': self.p['name'], 'body': self.notes.decode()}
             if '/assets?per_page=100' in url: return copy.deepcopy(state['assets'])
             if '/releases/assets/' in url:
                 a = next(a for a in state['assets'] if str(a['id']) == url.rsplit('/', 1)[1])
@@ -626,6 +631,146 @@ class PublicTests(unittest.TestCase):
             if url.endswith('/releases/latest'): return None
             self.fail('unexpected API path')
         return state, http
+
+    def test_stable_latest_follows_registry_readbacks_and_clean_locked_consumer(self):
+        from test_release_publication import archives, publication, registry
+
+        for fail, failure_phase, confirmed in [
+                ('first-put', 'registry-publish', 0), ('browser-put', 'registry-publish', 1),
+                ('index', 'registry-publish', 1), ('download', 'registry-publish', 1),
+                ('check', 'registry-consumer', 2), ('lock', 'registry-consumer', 2),
+                ('approval', 'latest-recheck', 2), ('patch', 'latest-publish', 2),
+                ('pointer', 'latest-readback', 2), ('', None, 2)]:
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                out = root / 'result'
+                selected, subjects = archives(root, consolidated=True, sdk_version='1.0.0')
+                self.r = fixture(root, archive_record=selected)
+                pub.s.bind_record(self.r)
+                reg, bodies = registry.prepare(self.r, root, subjects)
+                rows = reg['packages']
+                s.checksums.run('create', str(root))
+                provenance = (root / 'PROVENANCE-UNSIGNED.json').read_bytes()
+                bundle = records.canonical({'dsseEnvelope': {'payload': base64.b64encode(provenance).decode()}})
+                (root / 'provenance.sigstore.json').write_bytes(bundle)
+                proof = dict(self.v, verifier_commit='d' * 40, verifier_run='21', verifier_attempt='1',
+                    record_sha256=records.digest(self.r), source=self.r['source'], signer_commit=self.r['signer_commit'],
+                    subjects_verified=2, provenance_sha256=s.sha(provenance), provenance_bundle_sha256=s.sha(bundle))
+                verified = records.canonical(proof)
+                (root / 'RESULT-VERIFICATION.json').write_bytes(verified)
+                archive = io.BytesIO()
+                with zipfile.ZipFile(archive, 'w') as z:
+                    for path in root.iterdir(): z.write(path, path.name)
+                request = {'publication_commit': 'a' * 40, 'verifier_commit': proof['verifier_commit'],
+                    'verifier_run': '21', 'verifier_attempt': '1', 'artifact': '22',
+                    'artifact_sha256': s.sha(archive.getvalue()), 'verification_sha256': s.sha(verified),
+                    'name': 'Yetlet v1.0.0', 'notes': self.notes.decode(), 'notes_sha256': s.sha(self.notes),
+                    'registry_plan_sha256': records.digest(reg)}
+                state, remote = self.remote(0)
+                distribution = publication.distribution
+                def distribute(*args):
+                    self.p, self.blobs, plan, uploads = distribution(*args)
+                    return self.p, self.blobs, plan, uploads
+                events = []
+                def github(url, method='GET', body=None, **kwargs):
+                    if method == 'PATCH':
+                        self.assertEqual(url, pub.API + '/releases/15')
+                        payload = json.loads(body)
+                        if payload['make_latest'] == 'true':
+                            events.append('latest')
+                            self.assertEqual(payload, {'prerelease': False, 'make_latest': 'true'})
+                            if fail == 'patch': raise publication.pub.ApiError('PATCH', 403)
+                        else:
+                            events.append('publish')
+                            self.assertIs(payload['prerelease'], True)
+                            self.assertEqual(payload['make_latest'], 'false')
+                    if url.endswith('/releases/latest') and state['latest']:
+                        self.assertIs(kwargs['authenticated'], False)
+                        events.append('read-latest')
+                        if fail == 'pointer': return {'id': 16}
+                    return remote(url, method, body, **kwargs)
+
+                def crates(url, method='GET', body=None):
+                    if method == 'PUT':
+                        name = next(n for n, b in bodies.items() if b == body)
+                        events.append('put ' + name)
+                        self.assertEqual(url, registry.API)
+                        self.assertFalse(state['draft'])
+                        self.assertFalse(state['latest'])
+                        if fail == ('first-put' if name == 'yetlet' else 'browser-put'):
+                            raise registry.RegistryError('transport')
+                        return b'{}'
+                    if url.startswith('https://index.crates.io/'):
+                        name = url.rsplit('/', 1)[1]
+                        row = next(r for r in rows if r['name'] == name)
+                        events.append('index ' + name)
+                        digest = 'f' * 64 if fail == 'index' and name == 'yetlet-browser' else row['sha256']
+                        return records.canonical({'name': name, 'vers': '1.0.0', 'cksum': digest})
+                    row = next(r for r in rows if url.endswith('/' + r['filename']))
+                    events.append('download ' + row['name'])
+                    return b'changed' if fail == 'download' and row['name'] == 'yetlet-browser' else self.blobs[row['filename']]
+
+                def cargo(args, *, cwd, env, **kwargs):
+                    self.assertNotIn('CARGO_REGISTRY_TOKEN', env)
+                    self.assertEqual(tomllib.loads((cwd / 'Cargo.toml').read_text())['dependencies'],
+                                     {'yetlet': '=1.0.0', 'yetlet-browser': '=1.0.0'})
+                    if args[-1] == 'generate-lockfile':
+                        events.append('resolve')
+                        lock = ''.join('[[package]]\nname="' + row['name'] + '"\nversion="1.0.0"\n'
+                            'source="registry+https://github.com/rust-lang/crates.io-index"\nchecksum="'
+                            + ('f' * 64 if fail == 'lock' else row['sha256']) + '"\n' for row in rows)
+                        (cwd / 'Cargo.lock').write_text(lock)
+                    else:
+                        self.assertEqual(args[-2:], ['check', '--locked'])
+                        events.append('check')
+                    return subprocess.CompletedProcess(args, int(fail == 'check' and args[-1] == '--locked'), b'', b'')
+
+                def gate(request, approved):
+                    self.assertEqual(approved, publication.sys.argv[1] == 'publish')
+                    if fail == 'approval' and 'check' in events: raise ValueError('approval changed')
+
+                env = {'PUBLICATION_OUTPUT': str(out), 'RELEASE_RECORD': json.dumps(self.r),
+                       'PUBLICATION_REQUEST': json.dumps(request), 'GITHUB_STEP_SUMMARY': str(root / 'summary')}
+                with (patch.object(publication.sys, 'argv', ['release-publish.py', 'publish']),
+                      patch.dict(os.environ, env),
+                      patch.object(publication, 'gate', side_effect=gate),
+                      patch.object(publication.s, 'download', return_value=archive.getvalue()),
+                      patch.object(publication, 'distribution', side_effect=distribute),
+                      patch.object(publication.pub, 'http', side_effect=github),
+                      patch.object(registry, 'request', side_effect=crates),
+                      patch.object(publication.subprocess, 'run', side_effect=cargo)):
+                    if not fail:
+                        with (patch.object(publication.sys, 'argv', ['release-publish.py', 'preflight']),
+                              patch.dict(os.environ, {'PUBLICATION_OUTPUT': str(root / 'preflight')})):
+                            publication.main()
+                        self.assertIn('stable Latest only after', (root / 'summary').read_text())
+                        self.assertEqual(events, [])
+                        self.assertEqual(state['writes'], [])
+                    if fail:
+                        with self.assertRaises((ValueError, registry.RegistryError, publication.pub.ApiError)):
+                            publication.main()
+                    else:
+                        publication.main()
+                receipt = json.loads((out / 'PUBLICATION-RESULT.json').read_bytes())
+                proof = json.loads((out / 'REGISTRY-RESULT.json').read_bytes())
+                self.assertEqual(receipt['status'], 'incomplete' if fail else 'complete')
+                self.assertEqual(receipt.get('failure', {}).get('phase'), failure_phase)
+                self.assertEqual([p['name'] for p in proof['packages'] if p['status'] == 'verified'],
+                                 ['yetlet', 'yetlet-browser'][:confirmed])
+                if failure_phase == 'registry-consumer':
+                    self.assertEqual(proof['consumer'], 'failed')
+                if failure_phase == 'registry-publish':
+                    self.assertEqual(proof['consumer'], 'not_attempted')
+                attempted = fail in ('', 'patch', 'pointer')
+                self.assertEqual(events.count('latest'), int(attempted))
+                self.assertEqual(receipt['latest'], 'verified' if not fail else 'attempted' if attempted else 'not_attempted')
+                if attempted:
+                    self.assertEqual(events, ['publish', 'put yetlet', 'index yetlet', 'download yetlet',
+                        'put yetlet-browser', 'index yetlet-browser', 'download yetlet-browser',
+                        'resolve', 'check', 'latest'] + ([] if fail == 'patch' else ['read-latest']))
+                    self.assertEqual(receipt['registry_result_sha256'], records.digest(proof))
+                    self.assertEqual(proof['status'], 'complete')
+        publication.s.bind_record(record())
 
     def test_stage_uploads_missing_once_and_validates_actual_readback(self):
         state, http = self.remote(19)

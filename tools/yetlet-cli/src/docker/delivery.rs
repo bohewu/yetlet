@@ -6,10 +6,6 @@ use std::{
     time::SystemTime,
 };
 
-pub(super) fn dependencies(_snapshot: &Snapshot) -> Vec<&'static str> {
-    vec!["yetlet"]
-}
-
 fn safe(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 240
@@ -212,6 +208,10 @@ pub(super) fn assets(
 
 pub(super) fn dockerfile(snapshot: &Snapshot, name: &str) -> String {
     let mut text = include_str!("../../templates/docker/Dockerfile").replace("@NAME@", name);
+    if matches!(snapshot.sdk, super::DeliverySdk::Workspace { .. }) {
+        text = text.replace("@CONTEXTS@", "All three contexts").replace("WORKDIR /work/app", "WORKDIR /work/yetlet\nCOPY --from=yetlet-src /Cargo.toml ./Cargo.toml\nCOPY --from=yetlet-src /crates/ ./crates/\nWORKDIR /work/app");
+    }
+    text = text.replace("@CONTEXTS@", "All contexts");
     for source in ["config", "vite"] {
         if if source == "config" {
             snapshot.runtime_settings

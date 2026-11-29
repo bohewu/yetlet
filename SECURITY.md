@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Yetlet is currently a pre-release prototype. No version is production-supported and there is no security-fix service-level agreement. Reports about the current `master` branch and the published Experimental SDK/CLI are welcome. See [Release readiness](docs/RELEASE-READINESS.md) for distribution identity; publication does not establish production support.
+Reports about the current `master` branch, published SDK releases, and the independently released CLI are welcome. The [approved SDK compatibility scope](docs/RELEASE-READINESS.md#approved-10-compatibility-scope) covers documented SDK APIs and behavior. No version is production-supported and there is no security-fix service-level agreement. See [Release readiness](docs/RELEASE-READINESS.md) for current distribution details.
 
 The following is the historical pre-public policy checkpoint, not current distribution status. The maintainer selected [Private preparation](docs/QUALIFICATION-MATRIX.md#private-nine-package-preparation-and-verifier-fixtures--2026-10-11-and-12) for experimental `0.1.0` and the original nine library candidates. After separately approved activation, the latest `0.1.x` patch would be maintained on a best-effort basis; older patches would be upgrade targets, not separate maintained branches. This prepared policy does not mean a version has been released or create a response/remediation deadline.
 

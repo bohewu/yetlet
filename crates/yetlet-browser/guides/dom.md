@@ -3,7 +3,7 @@
 Mount a shared Rust View into an explicitly owned browser surface. This optional
 renderer replaces a subtree; native SSR works without selecting it.
 
-**Experimental SDK `1.0.0-rc.1` package contents.** `yetlet-browser`
+**SDK `1.0.0-rc.2` package contents.** `yetlet-browser`
 selects `dom` by default; actual mounting requires the WASM target and browser
 host. The commands below run checkout examples at their documented scope.
 
@@ -40,7 +40,7 @@ The Todo/Search commands below are repository examples with their own setup.
 
 ### Mount an owned surface
 
-`validate(&view)` is available on native and WASM targets and returns `Result<(), DomPolicyError>`. On WASM, `mount(&web_sys::Element, &view)` validates and constructs the replacement before clearing the old subtree; browser API failures return `JsValue`. There is no native `mount` implementation.
+`validate(&view)` is available on native and WASM targets and returns `Result<(), DomPolicyError>`. In SDK `1.0.0-rc.2`, `DomPolicyError` implements `std::error::Error`. On WASM, `mount(&web_sys::Element, &view)` validates and constructs the replacement before clearing the old subtree; browser API failures return `JsValue`. There is no native `mount` implementation.
 
 The [Search Island caller](https://github.com/bohewu/yetlet/blob/master/examples/search-island/src/lib.rs) keeps complete SSR readable and replaces only its results host after activation. Follow [Todo setup](https://github.com/bohewu/yetlet/blob/master/examples/todo-server/README.md), or run from the repository root after installing the documented WASM build prerequisites:
 
@@ -159,7 +159,7 @@ and the linked supported-vocabulary/navigation contract below.
 ### License and compatibility
 
 Dual-licensed under [MIT](https://github.com/bohewu/yetlet/blob/master/LICENSE-MIT) or [Apache-2.0](https://github.com/bohewu/yetlet/blob/master/LICENSE-APACHE).
-This guide describes SDK `1.0.0-rc.1` contents; APIs remain Experimental. Read
+The documented DOM API follows the [1.0 compatibility scope](https://github.com/bohewu/yetlet/blob/master/docs/RELEASE-READINESS.md#approved-10-compatibility-scope). Read
 [compatibility](https://github.com/bohewu/yetlet/blob/master/docs/COMPATIBILITY.md) and the
 [current API reference](https://github.com/bohewu/yetlet/blob/master/docs/API-REFERENCE.md) at the matching revision.
 The historical evidence below retains its original candidate and scope; it does

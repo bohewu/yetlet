@@ -41,13 +41,19 @@ where
     async fn execute(&self, command: C) -> Result<C::Response, Self::Error> {
         use wasm_bindgen::{JsCast, JsValue};
         use wasm_bindgen_futures::JsFuture;
-        use web_sys::{Request, RequestInit, Response};
+        use web_sys::{Request, RequestInit, RequestMode, Response, Url};
 
+        let window = web_sys::window().ok_or(ActionError::Network)?;
+        // Document markup can set a base URL on a different origin.
+        let endpoint = Url::new_with_base(&self.endpoint, &window.origin())
+            .map_err(|_| ActionError::InvalidEndpoint)?;
         let body = serde_json::to_string(&command).map_err(|_| ActionError::InvalidResponse)?;
         let init = RequestInit::new();
         init.set_method("POST");
+        // Fetch enforces the origin on the initial request and on redirects.
+        init.set_mode(RequestMode::SameOrigin);
         init.set_body(&JsValue::from_str(&body));
-        let request = Request::new_with_str_and_init(&self.endpoint, &init)
+        let request = Request::new_with_str_and_init(&endpoint.href(), &init)
             .map_err(|_| ActionError::InvalidEndpoint)?;
         request
             .headers()
@@ -57,7 +63,6 @@ where
             .headers()
             .set("Accept", "application/json")
             .map_err(|_| ActionError::Network)?;
-        let window = web_sys::window().ok_or(ActionError::Network)?;
         let response_value = JsFuture::from(window.fetch_with_request(&request))
             .await
             .map_err(|_| ActionError::Network)?;

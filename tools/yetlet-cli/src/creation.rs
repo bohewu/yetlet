@@ -532,11 +532,9 @@ mod tests {
                     let main = file(&entries, "src/main.rs");
                     assert!(main.contains("yetlet::web::"));
                     let readme = file(&entries, "README.md");
-                    assert!(readme.contains("legacy `server-axum` source and lock representation"));
-                    assert!(readme.contains("SDK profile is not supported by those generators"));
-                    assert!(readme.contains("including with `--service`"));
+                    assert!(readme.contains("plain service without Settings, Vite,"));
                     for command in ["docker", "compose", "k8s"] {
-                        assert!(!readme.contains(&format!("yetlet generate {command} --output")));
+                        assert!(readme.contains(&format!("yetlet generate {command} --output")));
                     }
                     if options.service {
                         assert!(readme.contains("## Service profile (`--service`)"));

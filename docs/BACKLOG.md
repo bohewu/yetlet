@@ -1,5 +1,27 @@
 # Yetlet Backlog
 
+## SDK 1.0 stabilization and follow-ups
+
+The [approved compatibility scope](RELEASE-READINESS.md#approved-10-compatibility-scope)
+sets the SDK boundary. Candidate requalification follows the API repairs and
+the Page asset addition. CLI deployment generation can proceed in the same
+development batch on its independent release track.
+
+| ID | Pri | Size | Milestone | Work item | Depends on | Acceptance / evidence | State |
+|---|---|---|---|---|---|---|---|
+| YT-297 | P1 | M | SDK 1.0 | Audit the documented SDK API and behavior | YT-294 | The published RC archives and master `c2f3d09` share identical SDK source and feature definitions. Reviewed paths, reexports, errors, enum exhaustiveness and defaults for Core, View/HTML, Web, Reactive and Browser DOM/keyed. Nine Linux consumers and seven Wasm checks used registry-exact RC pins. The audit found no undocumented source break and registered YT-298, YT-302 and YT-303 as repair work. | Done |
+| YT-298 | P1 | S | SDK 1.0 | Align SSR error responses and Rust error traits | YT-297 | `HtmlPageError` and `DomPolicyError` implement `std::error::Error`. The Web wrapper exposes the typed render cause. `Page`, `render_page()` and its metadata variant return the same generic 500 with the default CSP. Eight Web/HTML tests, 21 native DOM tests, a Web-only compile and independent review passed on the checkout. | Done |
+| YT-299 | P1 | M | SDK 1.0 | Requalify the stable SDK candidate after API repairs and Page assets | YT-298, YT-302, YT-303, YT-301 | Frozen local source `734b4dab` qualified the exact Core/Browser 1.0.0 archives; release docs, six CLI 0.4.2 selections, alpha.9 and RC migrations, and Linux Chrome Wasm/keyed DOM/CSP checks passed. Native Host and SSE shutdown, both recoveries, and 14,004 valid measured responses with zero errors or drops passed. Independent review approved the stable API baseline for the local Linux and Chrome scope (2026-11-29). | Done |
+| YT-300 | P1 | M | CLI deployment | Support deployment generation for Web service scaffolds | YT-293, YT-295 | Fresh RC Web/HTML service scaffolds generated Docker, Compose and Kubernetes artifacts, including same-name application and registry dependency handling. Linux Docker image build and readiness/liveness returned HTTP 200; SIGTERM exited cleanly. Compose and offline Kubernetes configuration validation, focused CLI regressions and independent review passed (2026-11-29). | Done |
+| YT-301 | P2 | M | SDK 1.0 | Add same-origin stylesheet and script support to Page | YT-303 | First Web Assets uses typed same-origin stylesheet and deferred-script Page paths. Fifty-two tests passed; Linux Chrome confirmed form submission with JavaScript off and on, enabled-only preview and default CSP with zero normal violations. Independent review passed (2026-11-29). | Done |
+| YT-302 | P2 | S | SDK 1.0 | Preserve Reactive error chains | YT-297 | `ReactiveError::source()` returns the original reducer or commit error when it implements the standard error trait. Seventeen Reactive tests passed on Linux with Rust 1.99, including both error sources and the existing rollback and faulting behavior. The Wasm library check passed. | Done |
+| YT-303 | P1 | S | SDK 1.0 | Correct current compatibility and keyed DOM guidance | YT-297 | The [compatibility guide](COMPATIBILITY.md#two-package-feature-and-target-contract) documents empty Core defaults and explicit View/HTML selection. The YT-294 alpha.8 archive result is historical. The [keyed DOM guide](../crates/yetlet-browser/guides/dom-keyed.md#bind-a-keyed-collection) records published RC `moveBefore()` behavior and fallback limits. Published archive and Chrome evidence readback, docs checks and independent review passed. | Done |
+
+If an audit repair breaks a documented RC consumer, record the migration impact
+and decide whether to qualify another RC before freezing 1.0. Use the existing
+[publication procedure](RELEASE-PUBLICATION.md#each-version) after candidate
+acceptance and separate publication approval.
+
 ## M28 — Composable Application and Multi-Host Research
 
 The [M28 research plan](https://github.com/bohewu/yetlet/blob/5d57fce472f4ec01ce9bf17b3a387a43d3e38a5e/docs/M28-COMPOSABLE-APPLICATION-PLAN.md) retains the original

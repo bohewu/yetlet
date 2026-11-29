@@ -449,6 +449,54 @@ async fn connection() -> redis::aio::MultiplexedConnection {
 }
 
 #[tokio::test]
+#[ignore = "requires the disposable Redis fixture"]
+async fn destroy_retires_live_session_at_revision_ceiling() {
+    const MAX_REVISION: u64 = 1_000_000;
+    let namespace = format!("b2_revision_ceiling_{}", std::process::id());
+    let c = RedisSessionConfig::new(&namespace, "b2", Duration::from_secs(60), 2, 1024)
+        .unwrap()
+        .insecure_for_local_http();
+    let manager = Manager::<Cart>::connect(&endpoint(), c).await.unwrap();
+    let credential = issued(&manager).await;
+    let id = credential[header::COOKIE]
+        .to_str()
+        .unwrap()
+        .split_once('=')
+        .unwrap()
+        .1;
+    let key = format!("yetlet:redis:v1:{namespace}:session:{id}");
+    let mut observer = connection().await;
+    // Seed a synthetic boundary state in the disposable fixture.
+    let _: usize = redis::cmd("HSET")
+        .arg(&key)
+        .arg("revision")
+        .arg(MAX_REVISION)
+        .query_async(&mut observer)
+        .await
+        .unwrap();
+
+    let session = manager.open(&credential).unwrap();
+    assert_eq!(session.read().await.unwrap().count, 1);
+    let update = session
+        .try_update(|cart| {
+            cart.count += 1;
+            Ok::<_, ()>(())
+        })
+        .await;
+    assert!(matches!(
+        update,
+        Err(UpdateError::Session(Error::InvalidRecord))
+    ));
+    assert_eq!(session.read().await.unwrap().count, 1);
+    session.destroy().await.unwrap();
+    assert!(matches!(
+        manager.open(&credential).unwrap().read().await,
+        Err(Error::Revoked | Error::Missing)
+    ));
+    manager.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 #[ignore = "requires isolated named-user Valkey with default disabled and TIME initially denied"]
 async fn named_acl_time_grant_unblocks_session_lifecycle() {
     let app_url =

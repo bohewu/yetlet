@@ -35,9 +35,9 @@ def record():
 
 
 def archives(directory, cycle=False, consolidated=False, cli=False, cli_version="0.1.0", cli_sdk=None,
-             readme_suffix=''):
+             readme_suffix='', sdk_version=None):
     r = record()
-    if consolidated: r.update(schema=2, cohort="consolidated")
+    if consolidated: r.update(schema=2, cohort="consolidated", version=sdk_version or r["version"])
     if cli: r.update(schema=3, cohort="cli", version=cli_version)
     subjects = {}
     for name in records.packages(r):
@@ -992,6 +992,17 @@ class ReleaseCiTests(unittest.TestCase):
                 publication.main()
             self.assertIn('crates.io (2 packages)',(root/'summary').read_text())
             mutate.assert_not_called()
+
+    def test_latest_intent_requires_a_stable_consolidated_record(self):
+        for schema, cohort, version, stable in [
+                (2, 'consolidated', '1.0.0', True), (2, 'consolidated', '2.1.0', True),
+                (2, 'consolidated', '1.0.0-rc.1', False), (2, 'consolidated', '0.9.0', False),
+                (3, 'cli', '1.0.0', False), (1, 'sixteen', '1.0.0', False)]:
+            r = dict(record(), schema=schema, cohort=cohort, version=version)
+            publication.s.bind_record(r)
+            self.assertEqual(publication.pub.stable_sdk(), stable)
+            self.assertEqual('Latest' in publication.pub.combined_destination()['publication'], stable)
+        publication.s.bind_record(record())
 
     def test_only_explicit_tools_and_docs_can_reuse_sdk_proof(self):
         self.assertTrue(release_ci.tooling_only(['scripts/release-public.py','scripts/release_ci.py',

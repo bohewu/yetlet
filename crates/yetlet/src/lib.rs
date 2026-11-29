@@ -64,8 +64,11 @@
 //! [View guide](https://github.com/bohewu/yetlet/blob/master/docs/VIEW-COMPONENTS.md)
 //! and [API map](https://github.com/bohewu/yetlet/blob/master/docs/API-REFERENCE.md)
 //! at the revision you consume. Those links follow repository development;
-//! released documentation and checkout documentation can differ. APIs remain
-//! Experimental; a successful render is not authentication or authorization.
+//! released documentation and checkout documentation can differ. The SDK 1.0
+//! compatibility scope covers the documented Core, View, HTML and Reactive APIs
+//! on Linux x86-64 and Wasm in Chrome on Linux, and Web on Linux x86-64.
+//! Other opt-ins remain Experimental. Applications own authentication and
+//! authorization separately from rendering.
 #[cfg(feature = "view")]
 pub mod view;
 #[cfg(feature = "view")]

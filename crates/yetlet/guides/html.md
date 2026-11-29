@@ -1,7 +1,7 @@
 # yetlet::html
 
-**Experimental SDK module.** Requires Rust 1.99 or newer. Included in
-`yetlet` SDK `1.0.0-rc.1`; this guide describes the selected package contents.
+Requires Rust 1.99 or newer. Included in
+`yetlet` SDK `1.0.0-rc.2`; this guide describes the selected package contents.
 Read source/rustdoc at the revision you consume; package selection does not
 establish registry availability or production qualification.
 
@@ -39,4 +39,4 @@ An application-owned incremental SSR research prototype is a separate app-owned 
 
 ## License and compatibility
 
-Dual-licensed under [MIT](https://github.com/bohewu/yetlet/blob/master/LICENSE-MIT) or [Apache-2.0](https://github.com/bohewu/yetlet/blob/master/LICENSE-APACHE). APIs remain Experimental; publication does not establish production qualification or API stability. See [compatibility](https://github.com/bohewu/yetlet/blob/master/docs/COMPATIBILITY.md), [API classifications](https://github.com/bohewu/yetlet/blob/master/docs/API-CONTRACTS.md) and [developer guides](https://github.com/bohewu/yetlet/blob/master/docs/README.md). Links to companion packages and records assume this checkout; they do not imply public hosting or distribution.
+Dual-licensed under [MIT](https://github.com/bohewu/yetlet/blob/master/LICENSE-MIT) or [Apache-2.0](https://github.com/bohewu/yetlet/blob/master/LICENSE-APACHE). The documented API follows the [1.0 compatibility scope](https://github.com/bohewu/yetlet/blob/master/docs/RELEASE-READINESS.md#approved-10-compatibility-scope). See [compatibility](https://github.com/bohewu/yetlet/blob/master/docs/COMPATIBILITY.md), [API classifications](https://github.com/bohewu/yetlet/blob/master/docs/API-CONTRACTS.md) and [developer guides](https://github.com/bohewu/yetlet/blob/master/docs/README.md). Links to companion packages and records assume this checkout; they do not imply public hosting or distribution.

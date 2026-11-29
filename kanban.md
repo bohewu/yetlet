@@ -2,7 +2,7 @@
 
 Derived from [`todo-ledger.json`](todo-ledger.json). The project backlog source is [`docs/BACKLOG.md`](docs/BACKLOG.md).
 
-**Items:** 82 — 74 Done, 1 Blocked, 7 Todo.
+**Items:** 87 — 80 Done, 1 Blocked, 6 Todo.
 
 Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing IME, repaired Firefox/Orca speech and final Chrome/Firefox PASS. The owner-amended full 62-minute mixed-load run passed with 45,000 measured requests and zero errors, followed by fresh independent review PASS. The original synchronized-burst failure remains a limitation. GPU is unactivated. See [qualification](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence), [desktop acceptance](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence) and [handoff](docs/PRODUCTION-READINESS-PHASE2.md#m11-board-acceptance-and-original-blocked-journeys).
 
@@ -28,8 +28,14 @@ Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing
 
 | ID | Priority | Work item | Depends on | Evidence |
 |---|---|---|---|---|
+| `YT-299` | high | Requalify the stable SDK candidate after API repairs and Page assets | YT-298, YT-302, YT-303, YT-301 | Frozen local `734b4dab` Core/Browser 1.0.0 archives; release docs, six CLI selections, migrations, Linux Chrome checks, Host/SSE shutdown, both recoveries, 14,004 valid measured responses with zero errors/drops; independent review approved the stable API baseline for the local Linux and Chrome scope (2026-11-29) |
 | `YT-074` | medium | Owner-amended full mixed load, IME, spoken AT, Chrome/Firefox and independent review PASS | YT-073 | [Current results and retained failures](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence) |
+| `YT-301` | medium | Same-origin stylesheet and script support to Page | YT-303 | 52 tests; Chrome form submission with JavaScript off/on, enabled preview, default CSP and zero normal violations; independent review passed |
+| `YT-300` | high | Deployment generation for Web service scaffolds | YT-293, YT-295 | Fresh RC Web/HTML service; Docker build, readiness/liveness HTTP 200 and clean SIGTERM; Compose and offline Kubernetes validation; independent review passed |
 | `YT-259` | high | CLI new scaffolds aligned with M26 startup at tested platform scope | YT-250, YT-253, YT-254 | [Contract and qualification](docs/CLI-GUIDE.md#generated-startup-profiles) |
+| `YT-303` | high | Correct current compatibility and keyed DOM guidance | YT-297 | Published RC archive/DOM and existing Chrome evidence readback; scoped checks and independent review passed |
+| `YT-298` | high | Align SSR error responses and Rust error traits | YT-297 | Source checks, 8 Web/HTML tests, 21 native Browser DOM tests and independent review passed |
+| `YT-302` | medium | Preserve Reactive error chains | YT-297 | 17 Reactive tests passed on Linux with Rust 1.99; Wasm library check and independent review passed |
 | `YT-073` | medium | Persisted Board, repaired native login and Chrome/Firefox journeys | YT-071, YT-072 | [Current evidence](docs/PRODUCTION-READINESS-PHASE2.md#m11-board-acceptance-and-original-blocked-journeys), [screenshots](docs/screenshots/m11-board/README.md) |
 | `YT-070` | medium | Native form and existing-CSS proof | YT-069 | [Native and Chrome proof](docs/ASSETS.md#m11-native-css-proof-and-retained-wrapper-decision) |
 | `YT-071` | medium | Selected native/application-owned form contract | YT-070 | [Bounded decision and limits](docs/ASSETS.md#m11-native-css-proof-and-retained-wrapper-decision) |

@@ -45,8 +45,9 @@
 //!
 //! Follow the [DOM guide](https://github.com/bohewu/yetlet/blob/master/crates/yetlet-browser/guides/dom.md)
 //! and [API map](https://github.com/bohewu/yetlet/blob/master/docs/API-REFERENCE.md)
-//! at the matching revision. These links follow repository development; the SDK
-//! remains Experimental and no new browser/GPU qualification follows from docs.
+//! at the matching revision. These links follow repository development. The
+//! SDK 1.0 compatibility scope covers the documented DOM and keyed DOM APIs
+//! on Wasm in Chrome on Linux. Action transport and GPU APIs remain Experimental.
 #[cfg(any(feature = "dom", feature = "dom-keyed"))]
 pub use yetlet::{Attribute, Element, View, view};
 #[cfg(feature = "actions")]

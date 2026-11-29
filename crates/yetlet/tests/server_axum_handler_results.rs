@@ -5,13 +5,16 @@ use axum::{
     body::{Body, to_bytes},
 };
 use serde::{Deserialize, Serialize};
+use std::error::Error;
 use tower::ServiceExt;
+use yetlet::html::RenderError;
 use yetlet::view::{Element, View};
 use yetlet::web::{
-    App, DEFAULT_CSP, Page,
+    App, DEFAULT_CSP, DocumentMetadata, HtmlPageError, LanguageTag, Page,
     extract::{Json, Path, Query, State},
     http::{Request, StatusCode, header},
-    response::{Redirect, Response},
+    render_page, render_page_with_metadata,
+    response::{IntoResponse, Redirect, Response},
 };
 
 async fn send(app: Router, path: &str) -> Response {
@@ -63,22 +66,133 @@ async fn view_handler_has_escaped_title_content_csp_and_zero_runtime() {
     assert!(text(head).await.is_empty());
 }
 
+fn invalid_view() -> View {
+    Element::new("br")
+        .child(View::text("unexpected child"))
+        .into()
+}
+
 #[tokio::test]
-async fn render_failures_keep_generic_500_and_csp() {
-    let app: Router = App::new()
-        .page("/", "Error", || async {
-            Element::new("script")
-                .child(View::text("private detail"))
-                .into()
-        })
-        .into_router();
-    let response = send(app, "/").await;
-    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+async fn asset_free_page_keeps_its_document_bytes() {
+    let response = Page::new("Title", View::text("body")).into_response();
+    assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers()[header::CONTENT_SECURITY_POLICY],
         DEFAULT_CSP
     );
-    assert_eq!(text(response).await, "Unable to render the page");
+    assert_eq!(
+        text(response).await,
+        concat!(
+            "<!doctype html><html lang=\"zh-Hant\"><head><meta charset=\"utf-8\">",
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+            "<title>Title</title></head><body>body</body></html>"
+        )
+    );
+}
+
+#[tokio::test]
+async fn page_assets_preserve_metadata_escaping_and_declaration_order() {
+    let metadata = DocumentMetadata::with_language("A & B", LanguageTag::new("en").unwrap());
+    let long_path = format!("/{}", "a".repeat(1023));
+    let response = Page::with_metadata(metadata, View::text("<ok>"))
+        .stylesheet("/assets/main-v1.2_~a.css")
+        .deferred_script("/app.js")
+        .stylesheet(&long_path)
+        .into_response();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_SECURITY_POLICY],
+        DEFAULT_CSP
+    );
+    let html = text(response).await;
+    assert!(html.starts_with("<!doctype html><html lang=\"en\">"));
+    assert!(html.ends_with(&format!(
+        "<title>A &amp; B</title><link rel=\"stylesheet\" href=\"/assets/main-v1.2_~a.css\"><script src=\"/app.js\" defer></script><link rel=\"stylesheet\" href=\"{long_path}\"></head><body>&lt;ok&gt;</body></html>"
+    )));
+}
+
+#[tokio::test]
+async fn invalid_asset_paths_fail_closed_on_both_page_builders() {
+    let too_long = format!("/{}", "a".repeat(1024));
+    for path in [
+        "",
+        "/",
+        "app.js",
+        "//example.org/app.js",
+        "https://example.org/app.js",
+        "/a\\b",
+        "/a//b",
+        "/dir/",
+        "/./b",
+        "/a/../b",
+        "/space here",
+        "/tab\there",
+        "/raw%2Fname",
+        "/a?b",
+        "/a#b",
+        "/é",
+        "/a\"b",
+        "/a&b",
+        &too_long,
+    ] {
+        for page in [
+            Page::new("Page", View::text("ok")).stylesheet(path),
+            Page::new("Page", View::text("ok")).deferred_script(path),
+        ] {
+            let response = page.into_response();
+            assert_eq!(
+                response.status(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "{path:?}"
+            );
+            assert_eq!(
+                response.headers()[header::CONTENT_SECURITY_POLICY],
+                DEFAULT_CSP
+            );
+            assert_eq!(text(response).await, "Unable to render the page");
+        }
+    }
+}
+
+#[test]
+fn html_page_error_propagates_with_typed_render_source() {
+    fn render(view: &View) -> Result<Response, Box<dyn Error>> {
+        Ok(render_page("Error", view)?)
+    }
+
+    let error = render(&invalid_view()).unwrap_err();
+    assert!(error.is::<HtmlPageError>());
+    assert_eq!(
+        error.source().unwrap().downcast_ref::<RenderError>(),
+        Some(&RenderError::VoidElementHasChildren("br".into()))
+    );
+}
+
+#[tokio::test]
+async fn render_failures_keep_generic_500_and_csp() {
+    let app: Router = App::new()
+        .page("/page", "Error", || async { invalid_view() })
+        .get("/render-page", || async {
+            render_page("Error", &invalid_view())
+        })
+        .get("/metadata", || async {
+            render_page_with_metadata(&DocumentMetadata::new("Error"), &invalid_view())
+        })
+        .into_router();
+    for path in ["/page", "/render-page", "/metadata"] {
+        let response = send(app.clone(), path).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "{path}"
+        );
+        assert_eq!(
+            response.headers()[header::CONTENT_SECURITY_POLICY],
+            DEFAULT_CSP,
+            "{path}"
+        );
+        assert_eq!(text(response).await, "Unable to render the page", "{path}");
+    }
 }
 
 #[derive(Clone)]

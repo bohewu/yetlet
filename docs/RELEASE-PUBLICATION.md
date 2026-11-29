@@ -31,6 +31,26 @@ repairs that bounded interface: install, exact version, help and scaffold pass.
 It does not replace0.1.0 or re-publish SDK; every future CLI cohort retains its
 own final owner gate.
 
+## Stable SDK Latest policy
+
+An approved schema 2 `consolidated` SDK record with major version 1 or higher
+and no SemVer prerelease identifier selects the stable path. The preflight
+summary and reduced approval identify the final GitHub Latest operation.
+The protected publisher first verifies the exact public pre-release and its
+assets with `make_latest=false`. It publishes `yetlet` before `yetlet-browser`
+and verifies each crates.io index checksum and downloaded archive against its
+frozen digest. A fresh registry-only consumer must pass `cargo check --locked`;
+both lockfile entries must match the approved crates.io versions and checksums.
+
+The publisher then rechecks owner approval, CI, source, tag and the same public
+release and assets. It journals the completed registry result digest and sends
+one PATCH to that release ID with `prerelease=false` and `make_latest=true`.
+It reads back the full release by ID and anonymously verifies the repository's
+Latest ID, tag and source. A failed write or readback leaves Latest recorded as
+attempted and the verified registry receipts available for reconciliation.
+Earlier failures leave Latest unattempted. The publisher never retries the PATCH.
+See [GitHub's immutable release policy](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+
 ## Historical cohort planning boundary — alpha.5
 
 The [two-package plan](ALPHA5-RELEASE-PLAN.md) uses schema2/`consolidated`, exactly
@@ -46,7 +66,7 @@ The owner requested that the assistant handle preparation, signing and
 verification, with human intervention only for final publication. The final
 request covers **GitHub Experimental pre-release, followed by crates.io for the
 same frozen archives in the selected closed cohort** (sixteen for schema1;
-two for schema2). Git delivery still uses explicit authority and
+two for schema2). The stable SDK policy above adds the final Latest promotion. Git delivery still uses explicit authority and
 strict/builtin Guard. This local work does not execute any hosted stage, access
 a registry token, change an Environment or publish anything.
 

@@ -2,7 +2,7 @@
 
 Opt-in DOM, action transport and GPU integrations. DOM adapters share the single
 View type from `yetlet`.
-Version `1.0.0-rc.1`; see [GitHub releases](https://github.com/bohewu/yetlet/releases)
+Version `1.0.0-rc.2`; see [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 Use Rust 1.99+, `wasm32-unknown-unknown`, and the matching wasm-bindgen toolchain
 when building actual browser assets.
@@ -13,16 +13,16 @@ Use these exact registry dependencies for the Browser DOM default:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.1", default-features = false }
-yetlet-browser = "=1.0.0-rc.1"
+yetlet = { version = "=1.0.0-rc.2", default-features = false }
+yetlet-browser = "=1.0.0-rc.2"
 ```
 
 For the current checkout, select matching source revisions for both crates:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.1", default-features = false }
-yetlet-browser = { path = "/absolute/yetlet/crates/yetlet-browser", version = "=1.0.0-rc.1" }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.2", default-features = false }
+yetlet-browser = { path = "/absolute/yetlet/crates/yetlet-browser", version = "=1.0.0-rc.2" }
 ```
 
 Both configurations select the Browser `dom` default and accept the shared View
@@ -60,6 +60,6 @@ DOM bindings, HTTP execution and the GPU backend require wasm32. Native static
 validation is separate from actual browser qualification. Linking the package
 starts no device, fetch, loop or event listener: the application owns activation,
 cleanup, errors and trusted endpoint policy. WebGPU does not accelerate DOM/CSS.
-No fresh hardware/browser qualification is claimed by this source migration.
-APIs remain Experimental; native compile checks do not establish browser, hardware
-or production qualification.
+The 1.0 compatibility scope covers the documented DOM and keyed DOM APIs
+and behavior on Wasm in Chrome on Linux. Actions, GPU integrations and
+production qualification remain Experimental. See the [1.0 compatibility scope](https://github.com/bohewu/yetlet/blob/master/docs/RELEASE-READINESS.md#approved-10-compatibility-scope).

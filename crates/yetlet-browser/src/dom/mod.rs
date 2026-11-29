@@ -42,6 +42,8 @@ impl std::fmt::Display for DomPolicyError {
     }
 }
 
+impl std::error::Error for DomPolicyError {}
+
 /// Validate before applying any changes to the DOM.
 ///
 /// Executable markup, inline handlers/styles and resource URLs remain excluded.
@@ -313,6 +315,24 @@ pub use browser::{mount, mount_with_options};
 mod tests {
     use super::{DomPolicyError, validate};
     use yetlet::view::{Element, View};
+
+    #[test]
+    fn dom_policy_error_propagates_through_boxed_error() {
+        fn validate_view(view: &View) -> Result<(), Box<dyn std::error::Error>> {
+            crate::dom::validate(view)?;
+            Ok(())
+        }
+
+        let invalid = Element::new("br")
+            .child(View::text("unexpected child"))
+            .into();
+        let error = validate_view(&invalid).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<DomPolicyError>(),
+            Some(&DomPolicyError::VoidElementHasChildren("br".into()))
+        );
+    }
+
     #[test]
     fn typed_authoring_tree_is_admitted_by_existing_dom_policy() {
         use yetlet::view::tags::{div, h1, input, textarea};

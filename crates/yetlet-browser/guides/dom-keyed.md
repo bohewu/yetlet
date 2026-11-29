@@ -1,6 +1,6 @@
 # yetlet-browser::dom_keyed
 
-**Experimental SDK `1.0.0-rc.1` package contents.** Requires Rust 1.99
+**SDK `1.0.0-rc.2` package contents.** Requires Rust 1.99
 or newer. Select the `dom-keyed` feature of `yetlet-browser` explicitly;
 actual DOM/listener operations require WASM and a browser host. Native
 `validate_keyed_order` is separate from browser execution.
@@ -17,7 +17,13 @@ On all targets, `validate_keyed_order` accepts validated `BindingKey` values and
 
 On WASM, use `KeyedEntry<State>` for an element plus caller-defined cached slots/listeners. Construct `KeyedChildren` from matching existing direct children with `from_existing`, or from an empty root with `empty`. `reconcile` takes the complete desired item list and explicit key/update/create callbacks. `ReconcileStats` reports retained, inserted, removed and moved entries.
 
-**Source checkout.** When a retained child moves within its keyed root, `reconcile` uses the browser's `moveBefore()` when available. This preserves focus and text selection inside the moved row. New children and children moved back from outside the root use `insertBefore()`. Browsers without a callable `moveBefore()` also use `insertBefore()` for reorders, which can blur the active editor.
+In published `yetlet-browser` `1.0.0-rc.1`, `reconcile` uses `moveBefore()`
+when a retained child moves within its keyed root and the method is callable.
+The published Chrome/Wasm smoke test observed preserved editor focus and text
+selection on that path. `reconcile` uses `insertBefore()` for new children,
+children returning from outside the root, and reorders without a callable
+`moveBefore()`. The fallback can blur the active editor. Focus and selection
+preservation depend on the browser and the placement path.
 
 The complete [Todo Browser binding](https://github.com/bohewu/yetlet/blob/master/examples/todo-browser/src/lib.rs) demonstrates preflight, keyed reconciliation and owned listeners. Follow [Todo setup](https://github.com/bohewu/yetlet/blob/master/examples/todo-server/README.md), or run from the repository root after installing its browser prerequisites:
 
@@ -37,8 +43,8 @@ Desired-key validation and missing-entry creation precede structural changes. Up
 ## License and compatibility
 
 Dual-licensed under [MIT](https://github.com/bohewu/yetlet/blob/master/LICENSE-MIT) or
-[Apache-2.0](https://github.com/bohewu/yetlet/blob/master/LICENSE-APACHE). This guide describes SDK `1.0.0-rc.1` package contents;
-APIs remain Experimental. Read [compatibility](https://github.com/bohewu/yetlet/blob/master/docs/COMPATIBILITY.md),
+[Apache-2.0](https://github.com/bohewu/yetlet/blob/master/LICENSE-APACHE). This guide describes SDK `1.0.0-rc.2` package contents;
+The documented keyed DOM API follows the [1.0 compatibility scope](https://github.com/bohewu/yetlet/blob/master/docs/RELEASE-READINESS.md#approved-10-compatibility-scope). Read [compatibility](https://github.com/bohewu/yetlet/blob/master/docs/COMPATIBILITY.md),
 the [current API reference](https://github.com/bohewu/yetlet/blob/master/docs/API-REFERENCE.md) and the matching
 source/rustdoc. Repository example execution and historical acceptance retain
 their own platform/feature/source limits.

@@ -1205,7 +1205,7 @@ version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
 dependencies = [
- "rustix 1.1.5",
+ "rustix 1.1.6",
  "windows-link",
 ]
 
@@ -2722,7 +2722,7 @@ dependencies = [
  "concurrent-queue",
  "hermit-abi",
  "pin-project-lite",
- "rustix 1.1.5",
+ "rustix 1.1.6",
  "windows-sys 0.61.2",
 ]
 
@@ -3225,9 +3225,9 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.5"
+version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "891efababe418670775f199f0d233d84843c227a0949a883ce15b37c78d6629d"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
 dependencies = [
  "bitflags 2.13.2",
  "errno",
@@ -3816,7 +3816,7 @@ dependencies = [
  "fastrand",
  "getrandom 0.4.3",
  "once_cell",
- "rustix 1.1.5",
+ "rustix 1.1.6",
  "windows-sys 0.61.2",
 ]
 
@@ -4734,7 +4734,7 @@ dependencies = [
  "libc",
  "libloading",
  "once_cell",
- "rustix 1.1.5",
+ "rustix 1.1.6",
  "x11rb-protocol",
 ]
 
@@ -4799,7 +4799,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "cookie",
@@ -4841,7 +4841,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-auth-notes"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "getrandom 0.3.4",
@@ -4854,7 +4854,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-batch-import"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "rusqlite",
  "tempfile",
@@ -4863,7 +4863,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-board-triage"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -4876,7 +4876,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-browser"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -4890,7 +4890,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-cart-server"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "serde",
@@ -4901,7 +4901,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-custom-action-transport"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "futures-util",
  "serde",
@@ -4913,7 +4913,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-dashboard-counter-island"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -4923,7 +4923,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-dashboard-filter-island"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -4933,7 +4933,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-file-server"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "futures-util",
@@ -4949,7 +4949,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-form-css-proof"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "serde",
@@ -4961,7 +4961,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-forms-validation"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "serde",
@@ -4972,7 +4972,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-hello-world"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "tokio",
@@ -4982,7 +4982,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-keyed-bindings"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "wasm-bindgen",
  "web-sys",
@@ -4992,7 +4992,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-lab-operations-board"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "futures-util",
@@ -5015,7 +5015,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-middleware-lab"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "futures-util",
@@ -5028,7 +5028,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-modular-shop"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "getrandom 0.3.4",
@@ -5045,7 +5045,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-multi-island-dashboard"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "serde_json",
@@ -5058,7 +5058,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-render-bench"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "js-sys",
  "serde",
@@ -5071,7 +5071,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-rest-api"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "serde",
@@ -5083,7 +5083,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-resumability-research"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -5091,7 +5091,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-search-island"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "wasm-bindgen",
  "web-sys",
@@ -5101,7 +5101,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-sfc-todo"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "serde",
@@ -5112,7 +5112,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-sqlite-crud"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "rusqlite",
@@ -5126,7 +5126,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-sse-notifications"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "futures-util",
@@ -5139,7 +5139,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-streamed-jobs"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "futures-util",
@@ -5156,7 +5156,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-streaming-ssr-research"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "futures-util",
@@ -5170,7 +5170,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-style-showcase"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "serde",
@@ -5183,7 +5183,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-style-showcase-browser"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "wasm-bindgen",
  "web-sys",
@@ -5193,7 +5193,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-todo-browser"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "serde_json",
  "wasm-bindgen",
@@ -5206,7 +5206,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-todo-server"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "axum",
  "serde",
@@ -5221,7 +5221,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-todo-ui"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -5230,7 +5230,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-webgpu-scene-research"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "pollster",
  "wgpu",
