@@ -56,6 +56,32 @@ and default Native, Service and Browser requests in an isolated offline
 registry fixture. The three default scaffolds built. The later registry results
 are recorded in the accepted publication record.
 
+### SDK 1.0.0-rc.2 hosted qualification
+
+The RC.2 source is `84753258899585618d1f18f527d12df506062685` from
+[PR #125](https://github.com/bohewu/yetlet/pull/125).
+Tag `v1.0.0-rc.2` resolves to that source. Exact-source
+[Rust CI](https://github.com/bohewu/yetlet/actions/runs/46232221061),
+[CodeQL](https://github.com/bohewu/yetlet/actions/runs/46232221103), and
+[documentation CI](https://github.com/bohewu/yetlet/actions/runs/46232221038)
+passed. The [unsigned package build](https://github.com/bohewu/yetlet/actions/runs/46234269391/attempts/1)
+produced these two archives.
+
+| Unsigned package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `yetlet-1.0.0-rc.2.crate` | 350947 | `cd77a5650ea3416975a8276cb590907908008d37858f36354447f18042132aa2` |
+| `yetlet-browser-1.0.0-rc.2.crate` | 54113 | `9aae7284797a01e0c578daccfaabe3cfb3836c629417ab3f79cb5d463ec574d1` |
+
+The merged source tree matches the independently reviewed local candidate.
+Hosted archives omit local VCS metadata and Browser's packaged lock binds the
+actual hosted Core digest. The other archive members match the local pair.
+Released CLI 0.4.2 passed six offline exact and default SDK selections across
+Native, Service, and Browser. Native and Service smoke tests and the Wasm
+production build passed on Linux x86-64. Master CI exercised Chrome.
+The [protected custody readback](https://github.com/bohewu/yetlet/actions/runs/46234560363/attempts/1)
+verified the original encrypted inventory and private manifest. The RC.2
+archives above are unsigned at this checkpoint.
+
 ### Approved 1.0 compatibility scope
 
 Apply SemVer to the documented Rust APIs and behavior below for the `yetlet`
