@@ -1,9 +1,9 @@
 # Build your first Yetlet app
 
 Create a standalone native SSR app with the published source-installed CLI and
-`yetlet` SDK `1.0.0-rc.1`. This Linux/POSIX walkthrough uses the existing
+`yetlet` SDK `1.0.0-rc.2`. This Linux/POSIX walkthrough uses the existing
 scaffold; the app needs no local SDK source or Cargo path overrides. APIs remain
-Experimental. CLI `0.4.2` and SDK `1.0.0-rc.1` have independent versions.
+Experimental. CLI `0.4.2` and SDK `1.0.0-rc.2` have independent versions.
 
 For an app whose UI and state run in the browser without a native HTTP backend,
 choose the separate [browser-only WASM walkthrough](BROWSER-APP.md).
@@ -62,7 +62,7 @@ env PATH="$yetlet_rust_bin:$PATH" yetlet doctor --json
 ```
 
 For an isolated prefix, add `--root /absolute/owned/cli-prefix` to the install
-command and invoke `/absolute/owned/cli-prefix/bin/yetlet`. The CLI version is independent of SDK `1.0.0-rc.1`. CLI 0.4.2 itself
+command and invoke `/absolute/owned/cli-prefix/bin/yetlet`. The CLI version is independent of SDK `1.0.0-rc.2`. CLI 0.4.2 itself
 builds against SDK alpha.8 and resolves the application's SDK separately.
 `--locked` allows downloading locked dependencies. A version or doctor result
 identifies a tool/environment, not application readiness. For a Rustup setup,
@@ -82,7 +82,7 @@ parent and skip its creation.
 ```sh
 yetlet_parent="$HOME/yetlet-first-apps"
 mkdir -m 700 "$yetlet_parent"
-env PATH="$yetlet_rust_bin:$PATH" yetlet new firstapp --parent "$yetlet_parent" --sdk-version 1.0.0-rc.1
+env PATH="$yetlet_rust_bin:$PATH" yetlet new firstapp --parent "$yetlet_parent" --sdk-version 1.0.0-rc.2
 yetlet_app="$yetlet_parent/firstapp"
 ```
 
@@ -92,10 +92,10 @@ Plain `new` selects the existing native template. It writes `Cargo.toml`,
 server. The app declares its own
 standalone `[workspace]`; it is not added to Yetlet's workspace.
 
-With SDK `1.0.0-rc.1`, the generated `src/main.rs` imports `yetlet::web`,
+With SDK `1.0.0-rc.2`, the generated `src/main.rs` imports `yetlet::web`,
 registers both routes and calls `.serve().await`. The receipt records
 `"startup_profile": "web-app-serve"`.
-[Application startup API](API-REFERENCE.md#published-application-startup--sdk-rc1)
+[Application startup API](API-REFERENCE.md#published-application-startup)
 
 The explicit SDK selection keeps this walkthrough on its reviewed reader
 edition as newer SDK releases arrive. Omitting it selects the latest available
@@ -109,7 +109,7 @@ the optional runtime Settings loader. This path needs no `--settings`,
 
 ### 3. Prepare the app lock/cache, then build and run
 
-The generated manifest already selects `yetlet = "=1.0.0-rc.1"` from crates.io
+The generated manifest already selects `yetlet = "=1.0.0-rc.2"` from crates.io
 with defaults disabled and features `web` and `html`. Keep that feature selection. No manifest
 editing, SDK checkout, `[patch]` or path override is required. Work in the new
 app directory, outside the Yetlet checkout:
@@ -158,14 +158,14 @@ to style a form and add a live preview.
 
 Stop the running First App and keep the generated app directory and shell
 variables above. Set `yetlet_source` to the absolute path of a local Yetlet
-clone containing the [pinned example source](https://github.com/bohewu/yetlet/tree/45ee6b3d7990ba106f03a74a5be7cbf90e6668f3/examples/first-web-assets/src).
+clone containing the [pinned example source](https://github.com/bohewu/yetlet/tree/84753258899585618d1f18f527d12df506062685/examples/first-web-assets/src).
 Copy that revision's three files for the published SDK. This replaces the
 generated app's starter `src/main.rs`.
 
 ```sh
 (
     set -e
-    yetlet_example_rev=45ee6b3d7990ba106f03a74a5be7cbf90e6668f3
+    yetlet_example_rev=84753258899585618d1f18f527d12df506062685
     git -C "$yetlet_source" cat-file -e "$yetlet_example_rev:examples/first-web-assets/src"
     for file in main.rs app.css app.js; do
         git -C "$yetlet_source" show "$yetlet_example_rev:examples/first-web-assets/src/$file" > "$yetlet_app/src/$file"
@@ -184,8 +184,9 @@ preview as you type. Choose **Submit message** to see the submitted text in
 the server-rendered result. Disable JavaScript, reload `/`, and submit again
 to see the same result through the native form.
 
-The document head links CSS and a deferred script at two same-origin paths.
-The app serves both from files embedded at build time, sends the SDK's
+The page uses `Page::stylesheet()` and `Page::deferred_script()` to link
+CSS and JavaScript at same-origin paths. The app serves both from files
+embedded at build time, sends the SDK's
 `DEFAULT_CSP`, and uses Yetlet's escaped text rendering for the result.
 The generated manifest, lock, and CLI settings carry over from First App.
 
@@ -231,7 +232,7 @@ scaffold into an exporter. There is no `yetlet new --static` option.
 
 Start with the [standalone static-site example](../examples/static-site/README.md)
 and its explicit `site-export` binary, using the same published SDK
-`1.0.0-rc.1`. Its [exporter source](../examples/static-site/src/main.rs)
+`1.0.0-rc.2`. Its [exporter source](../examples/static-site/src/main.rs)
 shows finite public pages/assets and escaped Views. After preparing that
 application's own lock/cache, run from its protected directory with the
 installed CLI and selected physical Rust toolchain:
@@ -278,7 +279,7 @@ state and private business data out of exported Views and assets.
 
 The [CLI 0.4.2 publication record](CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
 records the registry-only installation. The
-[SDK rc.1 consumer](SDK-RC1-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-11-28)
+[SDK rc.2 consumer](SDK-RC2-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-11-29)
 records Linux native SSR, Service health endpoints and Chrome/Wasm verification.
 The earlier isolated CLI 0.4.0 first-app check retains its original scope in the
 [historical CLI 0.4.0 record](CLI-040-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-12).

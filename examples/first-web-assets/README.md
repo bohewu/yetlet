@@ -1,12 +1,9 @@
 # First CSS and JavaScript
 
-This source overlay uses the checkout's `Page::stylesheet` and
-`Page::deferred_script` with the `web,html` features. To run it, copy
-the three files below into the `src/` directory of a native scaffold, set
-its `yetlet` dependency to the local `crates/yetlet` path, and run
-`cargo run` from the app directory. For the published SDK `1.0.0-rc.1`
-and CLI `0.4.2`, use the pinned overlay in
-[First App](../../docs/FIRST-APP.md#add-your-first-css-and-javascript).
+This example uses `Page::stylesheet` and `Page::deferred_script` from SDK
+`1.0.0-rc.2` with the `web,html` features. Follow
+[First App](../../docs/FIRST-APP.md#add-your-first-css-and-javascript) to copy
+these three files into a locked native scaffold and run the app.
 
 | File | Role |
 | --- | --- |
