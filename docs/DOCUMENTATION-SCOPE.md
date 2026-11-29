@@ -2,16 +2,16 @@
 
 Date: 2026-10-26 classification, updated 2026-11-28 for the published pair and selected Reader Edition.
 The published Experimental SDK is `yetlet` and `yetlet-browser`
-`1.0.0-rc.1`; the independently published CLI is `yetlet-cli` `0.4.2`.
+`1.0.0-rc.2`; the independently published CLI is `yetlet-cli` `0.4.2`.
 Use module guides and rustdoc from the version/revision you consume. The
-[SDK publication record](SDK-RC1-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-11-28) and
+[SDK publication record](SDK-RC2-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-11-29) and
 [CLI publication record](CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
 retain their actual distribution/consumer evidence. Older previews retain their
 own package layouts, partial registry results and failure histories. This documentation
 classification activates no website/Wiki or additional publication, support or
 repository-visibility change. Historical candidate decisions retain their scope.
 
-The public reader/first-app edition is the explicitly selected SDK1.0.0-rc.1/CLI0.4.2
+The public reader/first-app edition is the explicitly selected SDK1.0.0-rc.2/CLI0.4.2
 pair in [the site manifest](../site/pages.toml). Live Pages still serves the
 [previous edition](GITHUB-PAGES-PUBLICATION.md#sdk-alpha9-and-cli-042-reader-rollover--2026-11-23). The
 [browser-only walkthrough](BROWSER-APP.md) is repository guidance; it does not add

@@ -1,22 +1,22 @@
 # Yetlet Prototype Release Readiness
 
-**Current distribution (2026-11-28):** **Published SDK:** `1.0.0-rc.1` (`yetlet` / `yetlet-browser`).
+**Current distribution (2026-11-29):** **Published SDK:** `1.0.0-rc.2` (`yetlet` / `yetlet-browser`).
 **Published CLI:** `0.4.2` (`yetlet-cli`). The accepted
-[SDK publication record](SDK-RC1-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-11-28)
+[SDK publication record](SDK-RC2-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-11-29)
 and [CLI publication record](CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
 record actual GitHub/crates.io delivery, exact archives, signatures and consumer limits.
-SDK rc.1 includes empty-default Core composition, optional View/HTML and the
+SDK rc.2 includes empty-default Core composition, optional View/HTML and the
 Web namespace. CLI 0.4.2 builds against alpha.8 and resolves each app's SDK
 separately with exact pins and locks. Both published distributions passed
-their registry consumers. The Reader Edition source selects SDK `1.0.0-rc.1`
-and CLI `0.4.2`. Live Pages still serves the previously verified
-[alpha.9 edition](GITHUB-PAGES-PUBLICATION.md#sdk-alpha9-and-cli-042-reader-rollover--2026-11-23).
+their registry consumers. The Reader Edition selects SDK `1.0.0-rc.2`
+and CLI `0.4.2`. The [live guide](https://bohewu.github.io/yetlet/) labels its
+deployed SDK/CLI edition and source commit.
 The support scope remains Experimental.
 
 ## SDK 1.0 release candidate acceptance
 
-**Status:** SDK `1.0.0-rc.1` is published and its registry consumers passed.
-The source-freeze rehearsal started from
+**Status:** The published SDK `1.0.0-rc.2` passed its registry consumers.
+The RC.1 source-freeze rehearsal started from
 verified Git commit `f3920d45b0c071976163aa8fa09c5719643262dd`. The two SDK
 packages inherit `0.9.0-alpha.9` at that commit. The release source adds the SDK
 version synchronization, including the exact Browser-to-Core pin, affected
@@ -24,8 +24,8 @@ lock entries and release documentation required by the version change. The
 rehearsal record identifies the tested delta and rehearsal archive digests. The
 owner approved the 1.0 compatibility scope below and the local release commit.
 The [accepted publication record](SDK-RC1-HOSTED-RECORD.md) records the completed
-owner gate, registry delivery and public consumer results. Reader Edition
-closeout remains open through reviewed delivery and live Pages readback.
+owner gate, registry delivery and public consumer results for RC.1. The
+[RC.2 publication record](SDK-RC2-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-11-29) retains the current archive and consumer results.
 
 The published alpha.9 pair is the migration baseline. Use the independent CLI
 0.4.2 release to verify the consumer path.
@@ -80,7 +80,9 @@ Native, Service, and Browser. Native and Service smoke tests and the Wasm
 production build passed on Linux x86-64. Master CI exercised Chrome.
 The [protected custody readback](https://github.com/bohewu/yetlet/actions/runs/46234560363/attempts/1)
 verified the original encrypted inventory and private manifest. The RC.2
-archives above are unsigned at this checkpoint.
+archives above were unsigned at this checkpoint. The
+[RC.2 publication record](SDK-RC2-HOSTED-RECORD.md) links the subsequent signing,
+independent verification, and registry consumer results.
 
 ### Approved 1.0 compatibility scope
 
@@ -159,7 +161,7 @@ were unpublished then, YT-020 was Blocked and YT-096 trust gates incomplete.
 Exact local Git `42d8856b9acf5ddddab9a4b998b5bdd4c5e59210` retains that dated
 comparison, with remote reachability unverified. It selected no archives,
 registry consumer or new candidate. Current publication is the two-package
-SDK rc.1 / independent CLI 0.4.2 above. Optional app-owned Auth/Session/cache/
+SDK rc.2 / independent CLI 0.4.2 above. Optional app-owned Auth/Session/cache/
 renderer source proof and earlier signing cannot qualify another checkout,
 browser/platform or production deployment.
 [Compatibility](COMPATIBILITY.md) and [release SOP](RELEASING.md).
