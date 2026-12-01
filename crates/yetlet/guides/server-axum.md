@@ -129,6 +129,39 @@ admission gate. The optional `HttpProbe` sends plain HTTP. Combining it with
 `with_tls` returns a host validation error from `HostGroup::build()` before
 any listener binds.
 
+### Serve multiple DNS names on one HTTPS listener
+
+Use `WebTls::fixed_sni` or `WebTls::reloadable_sni` with a
+`WebTlsSniIdentity` for each name. TLS uses the client's server name (SNI)
+to choose a certificate. Each entry has an exact, case-insensitive DNS name
+without a trailing dot and a leaf-first PEM chain with its private key.
+The handshake fails when SNI is missing or names an unconfigured site.
+Applications handle HTTP authority routing and site authorization in the
+Router.
+
+```rust
+use yetlet::web::{App, WebError, WebHost, WebTls, WebTlsSniIdentity, WebTlsSniReloader};
+
+fn https_host(
+    site_a: WebTlsSniIdentity<'_>,
+    site_b: WebTlsSniIdentity<'_>,
+) -> Result<(WebHost, WebTlsSniReloader), WebError> {
+    let (tls, reloader) = WebTls::reloadable_sni(&[site_a, site_b])?;
+    let host = App::new().into_host().with_address("127.0.0.1:8443").with_tls(tls);
+    Ok((host, reloader))
+}
+```
+
+Create the entries with `WebTlsSniIdentity::new(name, chain_pem, key_pem)`.
+To replace A's certificate and retain B's, call
+`reloader.reload(&[updated_site_a, current_site_b])`. Each call supplies
+the complete map. The SDK parses the PEM material, checks names for
+duplicates, and checks that every leaf covers the configured name and
+matches its key before publishing the map. Clients verify trust and
+certificate validity during the handshake. A rejected reload preserves
+the entire previous map. The replacement applies to newly accepted TCP
+connections, and established connections continue to drain normally.
+
 ## Execution ownership
 
 `App::serve` and `serve_on` use the caller's Tokio runtime and create no dedicated

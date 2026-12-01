@@ -17,7 +17,7 @@ use axum::{
 };
 use futures::{StreamExt, channel::mpsc};
 use rcgen::{BasicConstraints, Certificate, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
-use rustls::{ClientConfig, HandshakeKind, RootCertStore, pki_types::ServerName};
+use rustls::{AlertDescription, ClientConfig, HandshakeKind, RootCertStore, pki_types::ServerName};
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     net::TcpStream,
@@ -27,11 +27,13 @@ use tokio_rustls::{TlsConnector, client::TlsStream};
 use yetlet::{
     HostGroup,
     composition::{HostBuildError, StartStatus},
-    web::{App, HttpProbe, WebDriver, WebHandle, WebHost, WebTls},
+    web::{App, HttpProbe, WebDriver, WebHandle, WebHost, WebTls, WebTlsSniIdentity},
 };
 
 const LIMIT: Duration = Duration::from_secs(5);
 const NAME: &str = "localhost";
+const NAME_A: &str = "a.example.test";
+const NAME_B: &str = "b.example.test";
 
 fn authority() -> CertifiedIssuer<'static, KeyPair> {
     let mut params = CertificateParams::default();
@@ -40,8 +42,12 @@ fn authority() -> CertifiedIssuer<'static, KeyPair> {
 }
 
 fn leaf(ca: &CertifiedIssuer<'_, KeyPair>) -> (Certificate, String) {
+    leaf_for(ca, NAME)
+}
+
+fn leaf_for(ca: &CertifiedIssuer<'_, KeyPair>, name: &str) -> (Certificate, String) {
     let key = KeyPair::generate().unwrap();
-    let cert = CertificateParams::new(vec![NAME.to_owned()])
+    let cert = CertificateParams::new(vec![name.to_owned()])
         .unwrap()
         .signed_by(&key, ca)
         .unwrap();
@@ -49,14 +55,19 @@ fn leaf(ca: &CertifiedIssuer<'_, KeyPair>) -> (Certificate, String) {
 }
 
 fn client(ca: &CertifiedIssuer<'_, KeyPair>) -> TlsConnector {
+    client_with_sni(ca, true)
+}
+
+fn client_with_sni(ca: &CertifiedIssuer<'_, KeyPair>, enable_sni: bool) -> TlsConnector {
     let mut roots = RootCertStore::empty();
     roots.add(ca.der().clone()).unwrap();
-    let config =
+    let mut config =
         ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth();
+    config.enable_sni = enable_sni;
     TlsConnector::from(Arc::new(config))
 }
 
@@ -81,9 +92,9 @@ fn assert_leaf(stream: &TlsStream<TcpStream>, expected: &Certificate) {
 
 // HTTP/1.0 provides a close-delimited SSE body, so each line read below comes
 // directly from the one original HTTP response on its verified TLS stream.
-async fn request(stream: &mut (impl AsyncWrite + Unpin), path: &str) {
+async fn request(stream: &mut (impl AsyncWrite + Unpin), path: &str, host: &str) {
     stream
-        .write_all(format!("GET {path} HTTP/1.0\r\nHost: localhost\r\n\r\n").as_bytes())
+        .write_all(format!("GET {path} HTTP/1.0\r\nHost: {host}\r\n\r\n").as_bytes())
         .await
         .unwrap();
 }
@@ -166,7 +177,7 @@ async fn one_group_serves_plain_http_and_fixed_verified_https() {
             let mut plain = TcpStream::connect(http.local_addr().unwrap())
                 .await
                 .unwrap();
-            request(&mut plain, "/").await;
+            request(&mut plain, "/", NAME).await;
             let mut plain = BufReader::new(plain);
             headers(&mut plain).await;
             let mut body = [0; 5];
@@ -177,7 +188,7 @@ async fn one_group_serves_plain_http_and_fixed_verified_https() {
             assert!(connect(&client, endpoint, "wrong.invalid").await.is_err());
             let mut secure = connect(&client, endpoint, NAME).await.unwrap();
             assert_leaf(&secure, &fixed);
-            request(&mut secure, "/").await;
+            request(&mut secure, "/", NAME).await;
             let mut secure = BufReader::new(secure);
             headers(&mut secure).await;
             secure.read_exact(&mut body).await.unwrap();
@@ -234,7 +245,7 @@ async fn rotation_preserves_the_open_sse_response_and_drains_on_shutdown() {
             let mut stalled = TcpStream::connect(addr).await.unwrap();
             let mut stream = connect(&client, addr, NAME).await.unwrap();
             assert_leaf(&stream, &first);
-            request(&mut stream, "/events").await;
+            request(&mut stream, "/events", NAME).await;
             let mut sse = BufReader::new(stream);
             events.unbounded_send("before").unwrap();
             assert!(
@@ -275,6 +286,133 @@ async fn rotation_preserves_the_open_sse_response_and_drains_on_shutdown() {
             drop(events);
             assert_eq!(line(&mut sse).await, "data: draining");
             assert_eq!(line(&mut sse).await, "");
+        };
+        let (result, ()) = tokio::join!(hosts.run_async(), exchange);
+        result.unwrap();
+    })
+    .await
+    .unwrap();
+    assert_released(&handle);
+}
+
+#[test]
+fn sni_rejects_invalid_identity_maps() {
+    let ca = authority();
+    let (a, key_a) = leaf_for(&ca, NAME_A);
+    let (_, key_b) = leaf_for(&ca, NAME_B);
+    let pem_a = a.pem();
+    let entry = WebTlsSniIdentity::new(NAME_A, pem_a.as_bytes(), key_a.as_bytes());
+    assert!(WebTls::fixed_sni(&[entry]).is_ok());
+    assert!(WebTls::fixed_sni(&[]).is_err());
+
+    let uppercase = WebTlsSniIdentity::new("A.Example.Test", pem_a.as_bytes(), key_a.as_bytes());
+    assert!(WebTls::fixed_sni(&[entry, uppercase]).is_err());
+    for name in [NAME_B, "a.example.test.", "*.example.test", "127.0.0.1"] {
+        let entry = WebTlsSniIdentity::new(name, pem_a.as_bytes(), key_a.as_bytes());
+        assert!(WebTls::fixed_sni(&[entry]).is_err(), "accepted {name}");
+    }
+
+    let mismatched = WebTlsSniIdentity::new(NAME_A, pem_a.as_bytes(), key_b.as_bytes());
+    assert!(WebTls::fixed_sni(&[mismatched]).is_err());
+}
+
+#[tokio::test]
+async fn sni_rotation_changes_one_identity_and_keeps_open_sse() {
+    let ca = authority();
+    let (a_first, a_first_key) = leaf_for(&ca, NAME_A);
+    let (a_next, a_next_key) = leaf_for(&ca, NAME_A);
+    let (b, b_key) = leaf_for(&ca, NAME_B);
+    let first_pem = a_first.pem();
+    let next_pem = a_next.pem();
+    let b_pem = b.pem();
+    let original_a = WebTlsSniIdentity::new(NAME_A, first_pem.as_bytes(), a_first_key.as_bytes());
+    let changed_a = WebTlsSniIdentity::new(NAME_A, next_pem.as_bytes(), a_next_key.as_bytes());
+    let original_b = WebTlsSniIdentity::new(NAME_B, b_pem.as_bytes(), b_key.as_bytes());
+    let (tls, reload) = WebTls::reloadable_sni(&[original_a, original_b]).unwrap();
+
+    let (events, receiver) = mpsc::unbounded::<&'static str>();
+    let receiver = Arc::new(Mutex::new(Some(receiver)));
+    let router =
+        Router::new().route("/", get(|| async { "ok" })).route(
+            "/events",
+            get(move || {
+                let events = receiver.lock().unwrap().take().expect("one SSE request");
+                async move {
+                    Sse::new(events.map(|text| Ok::<_, Infallible>(Event::default().data(text))))
+                }
+            }),
+        );
+    let web = WebHost::new(router)
+        .with_tls(tls)
+        .with_driver(WebDriver::OwnedThread)
+        .with_address("127.0.0.1:0");
+    let handle = web.handle();
+    let mut hosts = HostGroup::new().with_host(web).build().unwrap();
+    let stop = hosts.shutdown_handle();
+
+    timeout(LIMIT, async {
+        assert_eq!(
+            poll_fn(|cx| hosts.poll_start(cx)).await,
+            StartStatus::Running
+        );
+        let exchange = async {
+            let addr = handle.local_addr().unwrap();
+            let client = client(&ca);
+            let no_sni = client_with_sni(&ca, false);
+            for (connector, name) in [(&client, "unknown.example.test"), (&no_sni, NAME_A)] {
+                let error = connect(connector, addr, name).await.unwrap_err();
+                let cause = error
+                    .get_ref()
+                    .and_then(|source| source.downcast_ref::<rustls::Error>());
+                assert_eq!(
+                    cause,
+                    Some(&rustls::Error::AlertReceived(
+                        AlertDescription::AccessDenied
+                    ))
+                );
+            }
+
+            let mut a = connect(&client, addr, "A.Example.Test").await.unwrap();
+            assert_leaf(&a, &a_first);
+            let mut existing_b = connect(&client, addr, NAME_B).await.unwrap();
+            assert_leaf(&existing_b, &b);
+            request(&mut a, "/events", NAME_A).await;
+            let mut sse = BufReader::new(a);
+            events.unbounded_send("before").unwrap();
+            headers(&mut sse).await;
+            assert_eq!(line(&mut sse).await, "data: before");
+            assert!(line(&mut sse).await.is_empty());
+
+            let wrong_name =
+                WebTlsSniIdentity::new(NAME_B, next_pem.as_bytes(), a_next_key.as_bytes());
+            assert!(reload.reload(&[changed_a, wrong_name]).is_err());
+            let fresh_client = self::client(&ca);
+            assert_leaf(
+                &connect(&fresh_client, addr, NAME_A).await.unwrap(),
+                &a_first,
+            );
+            assert_leaf(&connect(&fresh_client, addr, NAME_B).await.unwrap(), &b);
+
+            reload.reload(&[changed_a, original_b]).unwrap();
+            assert_leaf(&connect(&client, addr, NAME_A).await.unwrap(), &a_next);
+            assert_leaf(&connect(&client, addr, NAME_B).await.unwrap(), &b);
+            request(&mut existing_b, "/", NAME_B).await;
+            let mut response_b = BufReader::new(existing_b);
+            headers(&mut response_b).await;
+            let mut body = String::new();
+            response_b.read_to_string(&mut body).await.unwrap();
+            assert_eq!(body, "ok");
+
+            assert_leaf(sse.get_ref(), &a_first);
+            events.unbounded_send("after").unwrap();
+            assert_eq!(line(&mut sse).await, "data: after");
+            assert!(line(&mut sse).await.is_empty());
+
+            // A valid map can remove a name without affecting the admitted response.
+            reload.reload(&[changed_a]).unwrap();
+            assert!(connect(&client, addr, NAME_B).await.is_err());
+            stop.request_shutdown();
+            drop(events);
         };
         let (result, ()) = tokio::join!(hosts.run_async(), exchange);
         result.unwrap();

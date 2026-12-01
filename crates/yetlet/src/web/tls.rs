@@ -1,13 +1,15 @@
 //! Optional certificate configuration and TLS transport for managed Web Hosts.
 
-use std::{io, net::SocketAddr, sync::Arc, time::Duration};
+use std::{collections::HashSet, error::Error, io, net::SocketAddr, sync::Arc, time::Duration};
 
 use axum::serve::Listener;
 use futures_util::{StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rustls::{
-    ServerConfig,
+    ConfigBuilder, ServerConfig,
+    crypto::{CryptoProvider, ring},
     pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
-    server::ParsedCertificate,
+    server::{ParsedCertificate, ResolvesServerCertUsingSni, WantsServerCert},
+    sign::CertifiedKey,
 };
 use tokio::{
     net::{TcpListener, TcpStream},
@@ -37,6 +39,45 @@ impl WebTls {
         let (sender, receiver) = watch::channel(server_config(chain_pem, key_pem)?);
         Ok((Self(receiver), WebTlsReloader(sender)))
     }
+
+    /// Select a fixed certificate by the client's TLS server name (SNI).
+    ///
+    /// At least one identity is required. Names are exact, case-insensitive DNS
+    /// names without a trailing dot. Unknown or missing SNI fails the handshake.
+    pub fn fixed_sni(identities: &[WebTlsSniIdentity<'_>]) -> Result<Self, WebError> {
+        let (tls, _) = Self::reloadable_sni(identities)?;
+        Ok(tls)
+    }
+
+    /// Select certificates by SNI and return the handle that replaces the map.
+    ///
+    /// Each name must be unique and match its leaf certificate. The initial map
+    /// is validated before the Host is created.
+    pub fn reloadable_sni(
+        identities: &[WebTlsSniIdentity<'_>],
+    ) -> Result<(Self, WebTlsSniReloader), WebError> {
+        let (sender, receiver) = watch::channel(sni_server_config(identities)?);
+        Ok((Self(receiver), WebTlsSniReloader(sender)))
+    }
+}
+
+/// A DNS name and its borrowed PEM certificate chain and unencrypted key.
+#[derive(Clone, Copy)]
+pub struct WebTlsSniIdentity<'a> {
+    server_name: &'a str,
+    chain_pem: &'a [u8],
+    key_pem: &'a [u8],
+}
+
+impl<'a> WebTlsSniIdentity<'a> {
+    /// Describe one identity to validate when building or replacing an SNI map.
+    pub const fn new(server_name: &'a str, chain_pem: &'a [u8], key_pem: &'a [u8]) -> Self {
+        Self {
+            server_name,
+            chain_pem,
+            key_pem,
+        }
+    }
 }
 
 /// Updates the associated Host without closing existing connections.
@@ -47,41 +88,104 @@ impl WebTlsReloader {
     /// Atomically install a complete configuration for subsequently accepted TCP
     /// connections. A rejected certificate/key pair leaves the current one active.
     pub fn reload(&self, chain_pem: &[u8], key_pem: &[u8]) -> Result<(), WebError> {
-        let config = server_config(chain_pem, key_pem)?;
-        self.0.send(config).map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::NotConnected,
-                "Web TLS configuration was dropped",
-            )
-        })?;
-        Ok(())
+        publish(&self.0, server_config(chain_pem, key_pem)?)
     }
 }
 
+/// Replaces an SNI map without closing established TLS connections.
+#[derive(Clone)]
+pub struct WebTlsSniReloader(watch::Sender<Arc<ServerConfig>>);
+
+impl WebTlsSniReloader {
+    /// Validate the complete map and publish it atomically for newly accepted
+    /// TCP connections. A rejected update leaves every previous identity active.
+    pub fn reload(&self, identities: &[WebTlsSniIdentity<'_>]) -> Result<(), WebError> {
+        publish(&self.0, sni_server_config(identities)?)
+    }
+}
+
+fn publish(
+    sender: &watch::Sender<Arc<ServerConfig>>,
+    config: Arc<ServerConfig>,
+) -> Result<(), WebError> {
+    sender.send(config).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::NotConnected,
+            "Web TLS configuration was dropped",
+        )
+    })?;
+    Ok(())
+}
+
 fn server_config(chain_pem: &[u8], key_pem: &[u8]) -> Result<Arc<ServerConfig>, WebError> {
-    let invalid = |message| io::Error::new(io::ErrorKind::InvalidInput, message);
+    let (chain, key) = parse_identity(chain_pem, key_pem)?;
+    let config = server_builder(Arc::new(ring::default_provider()))?
+        .with_single_cert(chain, key)
+        .map_err(invalid_tls)?;
+    Ok(Arc::new(config))
+}
+
+fn sni_server_config(identities: &[WebTlsSniIdentity<'_>]) -> Result<Arc<ServerConfig>, WebError> {
+    if identities.is_empty() {
+        return Err(invalid_tls("expected at least one SNI identity").into());
+    }
+    let provider = Arc::new(ring::default_provider());
+    let mut resolver = ResolvesServerCertUsingSni::new();
+    let mut names = HashSet::with_capacity(identities.len());
+    for identity in identities {
+        let name = identity.server_name.to_ascii_lowercase();
+        if name.ends_with('.') {
+            return Err(invalid_tls("SNI names cannot have a trailing dot").into());
+        }
+        if !names.insert(name) {
+            return Err(invalid_tls("duplicate SNI name").into());
+        }
+        let (chain, key) = parse_identity(identity.chain_pem, identity.key_pem)?;
+        let signing_key = provider
+            .key_provider
+            .load_private_key(key)
+            .map_err(invalid_tls)?;
+        let certificate = CertifiedKey::new(chain, signing_key);
+        certificate.keys_match().map_err(invalid_tls)?;
+        resolver
+            .add(identity.server_name, certificate)
+            .map_err(invalid_tls)?;
+    }
+    let config = server_builder(provider)?.with_cert_resolver(Arc::new(resolver));
+    Ok(Arc::new(config))
+}
+
+fn server_builder(
+    provider: Arc<CryptoProvider>,
+) -> Result<ConfigBuilder<ServerConfig, WantsServerCert>, WebError> {
+    Ok(ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(invalid_tls)?
+        .with_no_client_auth())
+}
+
+fn parse_identity(
+    chain_pem: &[u8],
+    key_pem: &[u8],
+) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), WebError> {
     let chain = CertificateDer::pem_slice_iter(chain_pem)
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| invalid("invalid PEM certificate chain"))?;
-    // with_single_cert checks the leaf and its key. Parse the remaining DER
-    // certificates too so malformed intermediates cannot replace a working set.
+        .map_err(|_| invalid_tls("invalid PEM certificate chain"))?;
+    // The caller checks the leaf and its key. Parse the other certificates too.
     for certificate in chain.iter().skip(1) {
         ParsedCertificate::try_from(certificate)
-            .map_err(|_| invalid("invalid intermediate certificate"))?;
+            .map_err(|_| invalid_tls("invalid intermediate certificate"))?;
     }
     let mut keys = PrivateKeyDer::pem_slice_iter(key_pem);
     let key = match (keys.next(), keys.next()) {
         (Some(Ok(key)), None) => key,
-        _ => return Err(invalid("expected one unencrypted PEM private key").into()),
+        _ => return Err(invalid_tls("expected one unencrypted PEM private key").into()),
     };
-    let config =
-        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?
-            .with_no_client_auth()
-            .with_single_cert(chain, key)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-    Ok(Arc::new(config))
+    Ok((chain, key))
+}
+
+fn invalid_tls(reason: impl Into<Box<dyn Error + Send + Sync>>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, reason)
 }
 
 // Handshakes are owned by the listener, so shutdown drops unfinished peers
