@@ -865,7 +865,7 @@ async fn invalid_callbacks_are_retired_without_http_or_session_authentication() 
 }
 
 // Public verification vectors adapted from openidconnect 4.0.1 (MIT),
-// src/jwt/tests.rs and src/core/jwk/tests.rs. See vendor/openidconnect/LICENSE.
+// src/jwt/tests.rs and src/core/jwk/tests.rs. See OPENIDCONNECT-LICENSE.
 // The upstream primitive vector treats this signing input as opaque bytes;
 // this does not claim that its RS256 header is a valid ES256/ES384 ID Token.
 const EC_SIGNING_INPUT: &str = concat!(
