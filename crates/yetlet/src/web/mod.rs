@@ -26,7 +26,7 @@ pub use host::{HttpProbe, WebActivity, WebDriver, WebError, WebHandle, WebHost};
 #[cfg(feature = "html")]
 pub use response::Page;
 #[cfg(feature = "web-tls")]
-pub use tls::{WebTls, WebTlsReloader};
+pub use tls::{WebTls, WebTlsReloader, WebTlsSniIdentity, WebTlsSniReloader};
 pub use worker::HttpWorker;
 
 const DEFAULT_LISTEN_ADDRESS: &str = "127.0.0.1:7878";
