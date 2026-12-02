@@ -144,7 +144,7 @@ fn server_config(chain_pem: &[u8], key_pem: &[u8]) -> Result<Arc<ServerConfig>, 
     let config = server_builder(Arc::new(ring::default_provider()))?
         .with_single_cert(chain, key)
         .map_err(invalid_tls)?;
-    Ok(Arc::new(config))
+    Ok(finish_server_config(config))
 }
 
 fn sni_server_config(identities: &[WebTlsSniIdentity<'_>]) -> Result<Arc<ServerConfig>, WebError> {
@@ -174,7 +174,14 @@ fn sni_server_config(identities: &[WebTlsSniIdentity<'_>]) -> Result<Arc<ServerC
             .map_err(invalid_tls)?;
     }
     let config = server_builder(provider)?.with_cert_resolver(Arc::new(resolver));
-    Ok(Arc::new(config))
+    Ok(finish_server_config(config))
+}
+
+fn finish_server_config(mut config: ServerConfig) -> Arc<ServerConfig> {
+    if cfg!(feature = "web-http2") {
+        config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    }
+    Arc::new(config)
 }
 
 fn server_builder(

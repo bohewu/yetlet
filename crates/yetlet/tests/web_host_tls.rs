@@ -64,10 +64,14 @@ fn leaf_for(ca: &CertifiedIssuer<'_, KeyPair>, name: &str) -> (Certificate, Stri
 }
 
 fn client(ca: &CertifiedIssuer<'_, KeyPair>) -> TlsConnector {
-    client_with_sni(ca, true)
+    configured_client(ca, true, &[])
 }
 
-fn client_with_sni(ca: &CertifiedIssuer<'_, KeyPair>, enable_sni: bool) -> TlsConnector {
+fn configured_client(
+    ca: &CertifiedIssuer<'_, KeyPair>,
+    enable_sni: bool,
+    alpn_protocols: &[&[u8]],
+) -> TlsConnector {
     let mut roots = RootCertStore::empty();
     roots.add(ca.der().clone()).unwrap();
     let mut config =
@@ -77,6 +81,7 @@ fn client_with_sni(ca: &CertifiedIssuer<'_, KeyPair>, enable_sni: bool) -> TlsCo
             .with_root_certificates(roots)
             .with_no_client_auth();
     config.enable_sni = enable_sni;
+    config.alpn_protocols = alpn_protocols.iter().map(|p| p.to_vec()).collect();
     TlsConnector::from(Arc::new(config))
 }
 
@@ -251,17 +256,22 @@ async fn one_group_serves_plain_http_and_fixed_verified_https() {
             let plain_peer = plain.local_addr().unwrap();
             assert_connection(plain, plain_peer, "http").await;
             let endpoint = https.local_addr().unwrap();
-            let client = client(&ca);
+            let client = configured_client(&ca, true, &[b"http/1.1"]);
             assert!(connect(&client, endpoint, "wrong.invalid").await.is_err());
             let secure = connect(&client, endpoint, NAME).await.unwrap();
             assert_leaf(&secure, &fixed);
+            assert_eq!(
+                secure.get_ref().1.alpn_protocol(),
+                cfg!(feature = "web-http2").then_some(b"http/1.1".as_slice())
+            );
             let secure_peer = secure.get_ref().0.local_addr().unwrap();
             assert_connection(secure, secure_peer, NAME).await;
 
-            let unnamed = connect(&client_with_sni(&ca, false), endpoint, NAME)
+            let unnamed = connect(&configured_client(&ca, false, &[]), endpoint, NAME)
                 .await
                 .unwrap();
             assert_leaf(&unnamed, &fixed);
+            assert_eq!(unnamed.get_ref().1.alpn_protocol(), None);
             let peer = unnamed.get_ref().0.local_addr().unwrap();
             assert_connection(unnamed, peer, "no-sni").await;
             stop.request_shutdown();
@@ -341,8 +351,13 @@ async fn rotation_preserves_the_open_sse_response_and_drains_on_shutdown() {
             reload
                 .reload(second.pem().as_bytes(), second_key.as_bytes())
                 .unwrap();
-            let fresh = connect(&client, addr, NAME).await.unwrap();
+            let dual_protocol = configured_client(&ca, true, &[b"http/1.1", b"h2"]);
+            let fresh = connect(&dual_protocol, addr, NAME).await.unwrap();
             assert_leaf(&fresh, &second);
+            assert_eq!(
+                fresh.get_ref().1.alpn_protocol(),
+                cfg!(feature = "web-http2").then_some(b"h2".as_slice())
+            );
             drop(fresh);
 
             events.unbounded_send("after").unwrap();
@@ -429,7 +444,7 @@ async fn sni_rotation_changes_one_identity_and_keeps_open_sse() {
         let exchange = async {
             let addr = handle.local_addr().unwrap();
             let client = client(&ca);
-            let no_sni = client_with_sni(&ca, false);
+            let no_sni = configured_client(&ca, false, &[]);
             for (connector, name) in [(&client, "unknown.example.test"), (&no_sni, NAME_A)] {
                 let error = connect(connector, addr, name).await.unwrap_err();
                 let cause = error
@@ -484,6 +499,102 @@ async fn sni_rotation_changes_one_identity_and_keeps_open_sse() {
             assert!(connect(&client, addr, NAME_B).await.is_err());
             stop.request_shutdown();
             drop(events);
+        };
+        let (result, ()) = tokio::join!(hosts.run_async(), exchange);
+        result.unwrap();
+    })
+    .await
+    .unwrap();
+    assert_released(&handle);
+}
+
+#[cfg(feature = "web-http2")]
+#[tokio::test]
+async fn https_negotiates_h2_and_http11_and_keeps_h2_serving_across_sni_reload() {
+    async fn h2_get(sender: &mut h2::client::SendRequest<axum::body::Bytes>) {
+        poll_fn(|cx| sender.poll_ready(cx)).await.unwrap();
+        let request = axum::http::Request::get(format!("https://{NAME_A}/"))
+            .version(axum::http::Version::HTTP_2)
+            .body(())
+            .unwrap();
+        let (response, _) = sender.send_request(request, true).unwrap();
+        let response = response.await.unwrap();
+        assert_eq!(response.version(), axum::http::Version::HTTP_2);
+        assert!(!sender.is_extended_connect_protocol_enabled());
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut stream = response.into_body();
+        let mut body = Vec::new();
+        while let Some(chunk) = stream.data().await {
+            body.extend_from_slice(&chunk.unwrap());
+        }
+        assert_eq!(body, b"ok");
+    }
+
+    let ca = authority();
+    let (a, key_a) = leaf_for(&ca, NAME_A);
+    let (b, key_b) = leaf_for(&ca, NAME_B);
+    let (next, key_next) = leaf_for(&ca, NAME_A);
+    let (pem_a, pem_b, pem_next) = (a.pem(), b.pem(), next.pem());
+    let site_a = WebTlsSniIdentity::new(NAME_A, pem_a.as_bytes(), key_a.as_bytes());
+    let site_b = WebTlsSniIdentity::new(NAME_B, pem_b.as_bytes(), key_b.as_bytes());
+    let next_a = WebTlsSniIdentity::new(NAME_A, pem_next.as_bytes(), key_next.as_bytes());
+    let (tls, reload) = WebTls::reloadable_sni(&[site_a, site_b]).unwrap();
+    let host = App::new()
+        .get("/", || async { "ok" })
+        .into_host()
+        .with_tls(tls)
+        .with_address("127.0.0.1:0");
+    let handle = host.handle();
+    let mut hosts = HostGroup::new().with_host(host).build().unwrap();
+    let stop = hosts.shutdown_handle();
+
+    timeout(LIMIT, async {
+        assert_eq!(
+            poll_fn(|cx| hosts.poll_start(cx)).await,
+            StartStatus::Running
+        );
+        let exchange = async {
+            let addr = handle.local_addr().unwrap();
+            // Put HTTP/1.1 first in the offer to verify the server's preference.
+            let dual_protocol = configured_client(&ca, true, &[b"http/1.1", b"h2"]);
+            let first = connect(&dual_protocol, addr, NAME_A).await.unwrap();
+            assert_leaf(&first, &a);
+            assert_eq!(first.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
+            let (mut sender, driver) = h2::client::handshake(first).await.unwrap();
+            let requests = async {
+                h2_get(&mut sender).await;
+
+                let http11 = configured_client(&ca, true, &[b"http/1.1"]);
+                let mut other = connect(&http11, addr, NAME_B).await.unwrap();
+                assert_leaf(&other, &b);
+                assert_eq!(
+                    other.get_ref().1.alpn_protocol(),
+                    Some(b"http/1.1".as_slice())
+                );
+                other
+                    .write_all(
+                        format!("GET / HTTP/1.1\r\nHost: {NAME_B}\r\nConnection: close\r\n\r\n")
+                            .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+                let mut response = String::new();
+                other.read_to_string(&mut response).await.unwrap();
+                let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+                assert_eq!(headers.lines().next(), Some("HTTP/1.1 200 OK"));
+                assert_eq!(body, "ok");
+
+                reload.reload(&[next_a, site_b]).unwrap();
+                let fresh_client = configured_client(&ca, true, &[b"http/1.1", b"h2"]);
+                let fresh = connect(&fresh_client, addr, NAME_A).await.unwrap();
+                assert_leaf(&fresh, &next);
+                assert_eq!(fresh.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
+                h2_get(&mut sender).await;
+                stop.request_shutdown();
+            };
+            // The server drains the live HTTP/2 connection while its client sender is held.
+            let (result, ()) = tokio::join!(driver, requests);
+            result.unwrap();
         };
         let (result, ()) = tokio::join!(hosts.run_async(), exchange);
         result.unwrap();
