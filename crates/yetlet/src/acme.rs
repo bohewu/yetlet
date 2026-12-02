@@ -1,4 +1,4 @@
-//! Experimental, single-site ACME HTTP-01 provisioning for managed Web Hosts.
+//! Experimental ACME HTTP-01 provisioning for managed Web Hosts.
 //!
 //! Add both Hosts returned by [AcmeHost::http01] to the same async HostGroup.
 //! Plain HTTP can serve while the HTTPS identity is being obtained.
@@ -6,6 +6,7 @@
 mod issuer;
 
 use std::{
+    collections::{HashMap, HashSet},
     future::{Future, poll_fn},
     io,
     net::SocketAddr,
@@ -22,11 +23,12 @@ use std::{
 use axum::{
     Router,
     extract::{Path, Request, State},
-    http::{StatusCode, Uri},
+    http::{StatusCode, Uri, header, uri::Authority},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::get,
 };
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use instant_acme::ExternalAccountKey;
 use tokio::sync::{oneshot, watch};
 
@@ -180,25 +182,60 @@ pub struct AcmeStatus {
 
 /// Cloneable, non-secret status observer.
 #[derive(Clone)]
-pub struct AcmeHandle(watch::Receiver<AcmeStatus>);
+pub struct AcmeHandle {
+    site: watch::Receiver<SiteStatus>,
+    listener: watch::Receiver<Option<SocketAddr>>,
+}
 
 impl AcmeHandle {
     pub fn status(&self) -> AcmeStatus {
-        *self.0.borrow()
+        let site = self.site.borrow();
+        AcmeStatus {
+            https_address: if site.installed {
+                *self.listener.borrow()
+            } else {
+                None
+            },
+            ..site.status
+        }
     }
+}
+
+#[derive(Default)]
+struct SiteStatus {
+    status: AcmeStatus,
+    installed: bool,
 }
 
 type Service = Pin<Box<dyn Future<Output = Result<(), WebError>> + Send>>;
 type ChallengeSlot = watch::Sender<Option<(String, String)>>;
 
-/// The background Host and HTTPS listener for a single HTTP-01 site.
-pub struct AcmeHost {
+struct Site {
     config: AcmeConfig,
+    challenge: ChallengeSlot,
+    status: watch::Sender<SiteStatus>,
+}
+
+impl Site {
+    fn new(config: AcmeConfig) -> Self {
+        let (challenge, _) = watch::channel(None);
+        let (status, _) = watch::channel(SiteStatus::default());
+        Self {
+            config,
+            challenge,
+            status,
+        }
+    }
+}
+
+/// The background certificate Host and HTTPS listener for HTTP-01 sites.
+pub struct AcmeHost {
+    sites: Vec<Site>,
+    sni: bool,
     http: WebHandle,
     https: Router,
     https_address: SocketAddr,
-    challenge: ChallengeSlot,
-    status: watch::Sender<AcmeStatus>,
+    listener: watch::Sender<Option<SocketAddr>>,
 }
 
 impl AcmeHost {
@@ -214,27 +251,115 @@ impl AcmeHost {
         https_router: Router,
         https_address: SocketAddr,
     ) -> (WebHost, Self) {
-        let (challenge, _) = watch::channel(None);
-        let challenge_route = Router::new()
-            .route(CHALLENGE_PATH, get(http01_challenge))
-            .with_state(challenge.clone());
+        Self::compose(
+            vec![Site::new(config)],
+            false,
+            http_router,
+            http_address,
+            https_router,
+            https_address,
+        )
+    }
+
+    /// Obtain separate HTTP-01 identities for several domains on one HTTPS
+    /// listener. Each configuration owns its state directory and retry policy.
+    ///
+    /// The first verified identity enables HTTPS. Each site is selected by
+    /// TLS SNI. Forward the original HTTP authority to the plaintext Host
+    /// so that each challenge is served only for its configured name.
+    /// The list must be nonempty with unique DNS names and state paths.
+    ///
+    /// Add both returned Hosts to the same Tokio-driven HostGroup.
+    pub fn http01_sni(
+        configs: impl IntoIterator<Item = AcmeConfig>,
+        http_router: Router,
+        http_address: SocketAddr,
+        https_router: Router,
+        https_address: SocketAddr,
+    ) -> Result<(WebHost, Self), WebError> {
+        let configs: Vec<_> = configs.into_iter().collect();
+        if configs.is_empty() {
+            return Err(invalid("ACME SNI requires at least one domain"));
+        }
+        let mut names = HashSet::new();
+        let mut stores = HashSet::new();
+        for config in &configs {
+            if !names.insert(config.domain.as_str()) || !stores.insert(config.store.as_path()) {
+                return Err(invalid(
+                    "ACME SNI requires unique domains and state directories",
+                ));
+            }
+        }
+        let sites = configs.into_iter().map(Site::new).collect();
+        Ok(Self::compose(
+            sites,
+            true,
+            http_router,
+            http_address,
+            https_router,
+            https_address,
+        ))
+    }
+
+    fn compose(
+        sites: Vec<Site>,
+        sni: bool,
+        http_router: Router,
+        http_address: SocketAddr,
+        https_router: Router,
+        https_address: SocketAddr,
+    ) -> (WebHost, Self) {
+        let challenge_route = if sni {
+            let by_domain: HashMap<_, _> = sites
+                .iter()
+                .map(|site| (site.config.domain.clone(), site.challenge.clone()))
+                .collect();
+            Router::new()
+                .route(CHALLENGE_PATH, get(sni_challenge))
+                .with_state(Arc::new(by_domain))
+        } else {
+            Router::new()
+                .route(CHALLENGE_PATH, get(http01_challenge))
+                .with_state(sites[0].challenge.clone())
+        };
         let http = WebHost::new(http_router.merge(challenge_route))
             .with_name("acme-http")
             .with_address(http_address);
-        let (status, _) = watch::channel(AcmeStatus::default());
+        let (listener, _) = watch::channel(None);
         let acme = Self {
-            config,
+            sites,
+            sni,
             http: http.handle(),
             https: https_router,
             https_address,
-            challenge,
-            status,
+            listener,
         };
         (http, acme)
     }
 
+    /// Observe the only site, or the first configured site in SNI mode.
     pub fn handle(&self) -> AcmeHandle {
-        AcmeHandle(self.status.subscribe())
+        self.observe(&self.sites[0])
+    }
+
+    /// Observe a configured domain. Its HTTPS address is available after its
+    /// identity is installed and the shared listener starts.
+    pub fn handle_for(&self, domain: &str) -> Option<AcmeHandle> {
+        self.sites
+            .iter()
+            .find(|site| {
+                site.config
+                    .domain
+                    .eq_ignore_ascii_case(domain.trim_end_matches('.'))
+            })
+            .map(|site| self.observe(site))
+    }
+
+    fn observe(&self, site: &Site) -> AcmeHandle {
+        AcmeHandle {
+            site: site.status.subscribe(),
+            listener: self.listener.subscribe(),
+        }
     }
 
     async fn run(
@@ -252,35 +377,39 @@ impl AcmeHost {
         }
         let (identity, initial) = oneshot::channel();
         let (stop, stopping) = watch::channel(());
-        let order = issuer::run(
-            self.config,
-            self.challenge,
-            self.status.clone(),
-            identity,
-            stopping.clone(),
-        );
+        let publish = issuer::Publisher::new(identity, self.sni);
+        let mut orders: FuturesUnordered<_> = self
+            .sites
+            .into_iter()
+            .map(|site| issuer::run(site, publish.clone(), stopping.clone()))
+            .collect();
         let serve = serve_https(
             initial,
             self.https,
             self.https_address,
-            self.status.clone(),
+            self.listener.clone(),
             gate.clone(),
             stopping,
         );
-        tokio::pin!(order, serve);
-        let (result, order_done, serve_done) = tokio::select! { biased;
-            _ = shutdown.changed() => (Ok(()), false, false),
-            result = &mut order => (result, true, false),
-            result = &mut serve => (result, false, true),
+        tokio::pin!(serve);
+        let (result, serve_done) = tokio::select! { biased;
+            _ = shutdown.changed() => (Ok(()), false),
+            result = orders.next() => (result.unwrap_or(Ok(())), false),
+            result = &mut serve => (result, true),
         };
         gate.store(false, Ordering::Release);
         drop(stop);
         let (ordered, served) = tokio::join!(
-            async { if order_done { Ok(()) } else { order.await } },
+            async {
+                let mut result = Ok(());
+                while let Some(ordered) = orders.next().await {
+                    result = result.and(ordered);
+                }
+                result
+            },
             async { if serve_done { Ok(()) } else { serve.await } },
         );
-        self.status
-            .send_modify(|status| status.https_address = None);
+        self.listener.send_replace(None);
         result.and(ordered).and(served)
     }
 }
@@ -289,6 +418,42 @@ async fn http01_challenge(
     State(challenge): State<ChallengeSlot>,
     Path(token): Path<String>,
 ) -> Response {
+    challenge_response(&challenge, &token)
+}
+
+async fn sni_challenge(
+    State(by_domain): State<Arc<HashMap<String, ChallengeSlot>>>,
+    Path(token): Path<String>,
+    request: Request,
+) -> Response {
+    // RFC 9112 section 3.2.2 gives absolute-form request targets precedence.
+    let authority = request.uri().authority().cloned().or_else(|| {
+        let mut hosts = request.headers().get_all(header::HOST).iter();
+        let value = hosts.next()?.to_str().ok()?;
+        if hosts.next().is_some() {
+            return None;
+        }
+        value.parse::<Authority>().ok()
+    });
+    if let Some(authority) = authority {
+        let host = authority.host();
+        let valid_suffix = authority.as_str().strip_prefix(host).is_some_and(|suffix| {
+            suffix.is_empty()
+                || suffix.strip_prefix(':').is_some_and(|port| {
+                    port.bytes().all(|byte| byte.is_ascii_digit()) && port.parse::<u16>().is_ok()
+                })
+        });
+        if valid_suffix
+            && let Some(challenge) =
+                by_domain.get(&host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase())
+        {
+            return challenge_response(challenge, &token);
+        }
+    }
+    StatusCode::NOT_FOUND.into_response()
+}
+
+fn challenge_response(challenge: &ChallengeSlot, token: &str) -> Response {
     match &*challenge.borrow() {
         Some((expected, key)) if *expected == token => {
             (StatusCode::OK, key.clone()).into_response()
@@ -301,7 +466,7 @@ async fn serve_https(
     initial: oneshot::Receiver<WebTls>,
     router: Router,
     address: SocketAddr,
-    status: watch::Sender<AcmeStatus>,
+    listener: watch::Sender<Option<SocketAddr>>,
     gate: Arc<AtomicBool>,
     mut stop: watch::Receiver<()>,
 ) -> Result<(), WebError> {
@@ -328,7 +493,7 @@ async fn serve_https(
     let shutdown = group.shutdown_handle();
     let drive = async {
         if poll_fn(|cx| group.poll_start(cx)).await == StartStatus::Running {
-            status.send_modify(|s| s.https_address = handle.local_addr());
+            listener.send_replace(handle.local_addr());
         }
         group
             .run_async()
@@ -355,10 +520,16 @@ impl Host for AcmeHost {
     }
 
     fn exclusive_claims(&self) -> Vec<ExclusiveClaim> {
-        let mut claims = vec![ExclusiveClaim::new(
-            "acme-store",
-            self.config.store.to_string_lossy().into_owned(),
-        )];
+        let mut claims: Vec<_> = self
+            .sites
+            .iter()
+            .map(|site| {
+                ExclusiveClaim::new(
+                    "acme-store",
+                    site.config.store.to_string_lossy().into_owned(),
+                )
+            })
+            .collect();
         if self.https_address.port() != 0 {
             claims.push(ExclusiveClaim::new(
                 "tcp-listener",
@@ -473,4 +644,96 @@ impl HostActivity for AcmeActivity {
 
 fn invalid(message: &'static str) -> WebError {
     io::Error::new(io::ErrorKind::InvalidInput, message).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::{Body, to_bytes};
+    use tower::ServiceExt;
+
+    fn config(name: &str, store: &str) -> AcmeConfig {
+        AcmeConfig::new(name, "https://ca.example.test/directory", store).unwrap()
+    }
+
+    #[test]
+    fn sni_setup_rejects_empty_and_repeated_ownership() {
+        for configs in [
+            vec![],
+            vec![
+                config("a.example.test", "a"),
+                config("A.example.test.", "b"),
+            ],
+            vec![config("a.example.test", "a"), config("b.example.test", "a")],
+        ] {
+            assert!(
+                AcmeHost::http01_sni(
+                    configs,
+                    Router::new(),
+                    "127.0.0.1:0".parse().unwrap(),
+                    Router::new(),
+                    "127.0.0.1:0".parse().unwrap(),
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn sni_challenge_requires_the_matching_host_and_token() {
+        let (a, _) = watch::channel(Some(("a-token".into(), "a-proof".into())));
+        let (b, _) = watch::channel(Some(("b-token".into(), "b-proof".into())));
+        let router = Router::new()
+            .route(CHALLENGE_PATH, get(sni_challenge))
+            .with_state(Arc::new(HashMap::from([
+                ("a.example.test".to_owned(), a),
+                ("b.example.test".to_owned(), b),
+            ])));
+        let request = |origin: &str, host: Option<&str>| {
+            let mut request =
+                Request::builder().uri(format!("{origin}/.well-known/acme-challenge/a-token"));
+            if let Some(host) = host {
+                request = request.header(header::HOST, host);
+            }
+            request.body(Body::empty()).unwrap()
+        };
+        for matching in [
+            request("", Some("a.example.test")),
+            request("", Some("A.example.test:8080")),
+            request("", Some("A.example.test.:8080")),
+            request("http://A.example.test:8080", Some("b.example.test")),
+            request("http://A.example.test.:8080", Some("b.example.test")),
+        ] {
+            let result = router.clone().oneshot(matching).await.unwrap();
+            assert_eq!(result.status(), StatusCode::OK);
+            assert_eq!(to_bytes(result.into_body(), 16).await.unwrap(), "a-proof");
+        }
+
+        let mut duplicate = request("", Some("a.example.test"));
+        duplicate
+            .headers_mut()
+            .append(header::HOST, "b.example.test".parse().unwrap());
+        let malformed_authority = "a.example.test:[]:8080";
+        for wrong in [
+            request("", Some("b.example.test")),
+            request("", Some("unknown.example.test")),
+            request("", Some("a.example.test:bad")),
+            request("", Some("a.example.test:+8080")),
+            request("", Some(malformed_authority)),
+            request("", None),
+            duplicate,
+            request("http://b.example.test", Some("a.example.test")),
+            request(
+                &format!("http://{malformed_authority}"),
+                Some("a.example.test"),
+            ),
+            request("http://a.example.test:65536", Some("a.example.test")),
+            request("http://a.example.test..", Some("a.example.test")),
+        ] {
+            assert_eq!(
+                router.clone().oneshot(wrong).await.unwrap().status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+    }
 }
