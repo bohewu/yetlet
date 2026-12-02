@@ -9,8 +9,19 @@ use axum::{
     http::{Method, StatusCode, uri::PathAndQuery},
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
+};
+
+#[cfg(feature = "web-tls")]
+use {
+    rustls::{
+        ClientConfig, RootCertStore,
+        crypto::ring,
+        pki_types::{CertificateDer, DnsName, ServerName, pem::PemObject},
+    },
+    std::sync::Arc,
+    tokio_rustls::TlsConnector,
 };
 
 use super::WebError;
@@ -76,9 +87,135 @@ impl HttpProbe {
     }
 }
 
-pub(super) async fn run(endpoint: SocketAddr, probe: HttpProbe) -> Result<(), WebError> {
+/// An explicitly selected startup HTTPS probe for a managed TLS WebHost.
+///
+/// It connects to the Host's own bound listener over HTTP/1.1. The DNS name
+/// supplies SNI and certificate verification, and the HTTP Host header also
+/// includes the bound port. Trust comes from the supplied PEM certificates.
+#[cfg(feature = "web-tls")]
+#[derive(Clone, Debug)]
+pub struct HttpsProbe {
+    request: HttpProbe,
+    server_name: DnsName<'static>,
+    client: Arc<ClientConfig>,
+}
+
+#[cfg(feature = "web-tls")]
+impl HttpsProbe {
+    /// Configure an exact method, path-and-query and response status. Supply
+    /// a DNS name without a trailing dot and a nonempty PEM trust bundle.
+    pub fn new(
+        method: Method,
+        path: impl Into<String>,
+        expected_status: StatusCode,
+        server_name: impl Into<String>,
+        trust_pem: &[u8],
+    ) -> Result<Self, WebError> {
+        let invalid_name = || {
+            WebError::message(
+                io::ErrorKind::InvalidInput,
+                "HTTPS probe requires a DNS name without a trailing dot",
+            )
+        };
+        let name = server_name.into().to_ascii_lowercase();
+        if name.ends_with('.') {
+            return Err(invalid_name());
+        }
+        let ServerName::DnsName(server_name) =
+            ServerName::try_from(name).map_err(|_| invalid_name())?
+        else {
+            return Err(invalid_name());
+        };
+        let mut roots = RootCertStore::empty();
+        for certificate in CertificateDer::pem_slice_iter(trust_pem) {
+            let certificate =
+                certificate.map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+            roots
+                .add(certificate)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+        }
+        if roots.is_empty() {
+            return Err(WebError::message(
+                io::ErrorKind::InvalidInput,
+                "HTTPS probe requires at least one PEM trust certificate",
+            ));
+        }
+        let mut client = ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        client.alpn_protocols = vec![b"http/1.1".to_vec()];
+        Ok(Self {
+            request: HttpProbe::new(method, path, expected_status),
+            server_name,
+            client: Arc::new(client),
+        })
+    }
+
+    /// Share this deadline across the TCP connection, TLS handshake and HTTP exchange.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.request = self.request.with_timeout(timeout);
+        self
+    }
+
+    fn authority(&self, port: u16) -> String {
+        format!("{}:{port}", self.server_name.as_ref())
+    }
+
+    fn matches_authority(&self, request: &Request, port: u16) -> bool {
+        use crate::web::WebTlsConnectionInfo;
+        use axum::http::{Version, header::HOST};
+
+        if request.version() != Version::HTTP_11
+            || request.uri().authority().is_some()
+            || !request
+                .extensions()
+                .get::<WebTlsConnectionInfo>()
+                .and_then(WebTlsConnectionInfo::server_name)
+                .is_some_and(|sni| sni.eq_ignore_ascii_case(self.server_name.as_ref()))
+        {
+            return false;
+        }
+        let authority = self.authority(port);
+        let mut hosts = request.headers().get_all(HOST).iter();
+        hosts
+            .next()
+            .is_some_and(|host| host.as_bytes().eq_ignore_ascii_case(authority.as_bytes()))
+            && hosts.next().is_none()
+    }
+}
+
+#[derive(Clone)]
+pub(super) enum StartupProbe {
+    Http(HttpProbe),
+    #[cfg(feature = "web-tls")]
+    Https(HttpsProbe),
+}
+
+impl StartupProbe {
+    pub(super) fn request(&self) -> &HttpProbe {
+        match self {
+            Self::Http(probe) => probe,
+            #[cfg(feature = "web-tls")]
+            Self::Https(probe) => &probe.request,
+        }
+    }
+
+    pub(super) fn matches(&self, request: &Request, port: u16) -> bool {
+        match (self, port) {
+            (Self::Http(probe), _) => probe.matches(request),
+            #[cfg(feature = "web-tls")]
+            (Self::Https(probe), port) => {
+                probe.request.matches(request) && probe.matches_authority(request, port)
+            }
+        }
+    }
+}
+
+pub(super) async fn run(endpoint: SocketAddr, probe: StartupProbe) -> Result<(), WebError> {
     let deadline = tokio::time::Instant::now()
-        .checked_add(probe.timeout)
+        .checked_add(probe.request().timeout)
         .ok_or_else(|| {
             WebError::message(
                 io::ErrorKind::InvalidInput,
@@ -98,7 +235,7 @@ pub(super) async fn run(endpoint: SocketAddr, probe: HttpProbe) -> Result<(), We
     }
 }
 
-async fn exchange(mut endpoint: SocketAddr, probe: &HttpProbe) -> Result<(), WebError> {
+async fn exchange(mut endpoint: SocketAddr, probe: &StartupProbe) -> Result<(), WebError> {
     // Wildcard listeners are probed through the matching loopback family.
     if endpoint.ip().is_unspecified() {
         endpoint.set_ip(match endpoint.ip() {
@@ -106,10 +243,27 @@ async fn exchange(mut endpoint: SocketAddr, probe: &HttpProbe) -> Result<(), Web
             IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::LOCALHOST),
         });
     }
-    let mut stream = TcpStream::connect(endpoint).await?;
+    let stream = TcpStream::connect(endpoint).await?;
+    match probe {
+        StartupProbe::Http(probe) => exchange_http(stream, probe, &endpoint.to_string()).await,
+        #[cfg(feature = "web-tls")]
+        StartupProbe::Https(probe) => {
+            let stream = TlsConnector::from(probe.client.clone())
+                .connect(ServerName::DnsName(probe.server_name.clone()), stream)
+                .await?;
+            exchange_http(stream, &probe.request, &probe.authority(endpoint.port())).await
+        }
+    }
+}
+
+async fn exchange_http(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    probe: &HttpProbe,
+    authority: &str,
+) -> Result<(), WebError> {
     let request = format!(
-        "{} {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
-        probe.method, probe.path, endpoint,
+        "{} {} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+        probe.method, probe.path,
     );
     stream.write_all(request.as_bytes()).await?;
     let mut line = Vec::with_capacity(128);

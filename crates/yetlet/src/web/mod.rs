@@ -22,6 +22,8 @@ pub use axum::http;
 pub use context::RequestContext;
 #[cfg(feature = "html")]
 pub use document::{DocumentMetadata, LanguageTag, LanguageTagError};
+#[cfg(feature = "web-tls")]
+pub use host::HttpsProbe;
 pub use host::{HttpProbe, WebActivity, WebDriver, WebError, WebHandle, WebHost};
 #[cfg(feature = "html")]
 pub use response::Page;

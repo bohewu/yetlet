@@ -125,10 +125,38 @@ open SSE responses, continue using their original TLS session. An invalid
 PEM or mismatched key returns an error and preserves the previous identity.
 Clients verify the certificate chain and hostname against their own trust roots.
 
-TLS Hosts use listener initialization for readiness and the usual group
-admission gate. The optional `HttpProbe` sends plain HTTP. Combining it with
-`with_tls` returns a host validation error from `HostGroup::build()` before
-any listener binds.
+TLS Hosts default to listener initialization for readiness. Use
+`with_https_probe` to also verify a route before the group opens admission.
+
+```rust
+use yetlet::web::{App, HttpsProbe, WebError, WebHost, WebTls};
+use yetlet::web::http::{Method, StatusCode};
+
+fn secure_host(tls: WebTls, ca_pem: &[u8]) -> Result<WebHost, WebError> {
+    let probe = HttpsProbe::new(
+        Method::GET, "/ready", StatusCode::NO_CONTENT, "app.example.test", ca_pem,
+    )?;
+    Ok(App::new()
+        .get("/ready", || async { StatusCode::NO_CONTENT })
+        .into_host()
+        .with_tls(tls)
+        .with_https_probe(probe))
+}
+```
+
+Supply the trust roots as a PEM bundle and use a DNS name covered by the
+certificate. The probe connects to the Host's bound endpoint without DNS
+resolution, sends that name as SNI, and sets the HTTP `Host` to the name and
+actual bound port. It verifies trust and name, then checks the exact status
+over HTTP/1.1, including on a listener with HTTP/2 enabled. The method,
+path-and-query, SNI and authority scope the startup admission exception.
+`with_timeout` sets a single budget for connecting, handshaking and checking
+the status. This runs at startup. Use a separate open-admission check for
+ongoing monitoring or certificate rotation.
+
+Use `HttpProbe` with plain HTTP and `HttpsProbe` with TLS. A transport
+mismatch fails `HostGroup::build()` before the listener binds. If both
+probe builders are called, the last one selects the startup check.
 
 ### Enable HTTP/2 over HTTPS
 
