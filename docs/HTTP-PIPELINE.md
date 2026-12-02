@@ -166,6 +166,75 @@ rather than sharing a global limit. See
 and [Threat Model](THREAT-MODEL.md) for trust/cookie/forwarded-header,
 user and credential privacy boundaries.
 
+### Admission by verified identity
+
+Enable the `web`, `auth` and `rate-limit` features for a scoped identity
+quota. Apply authentication first. Then extract `Authenticated`, check
+route permission and attach the authorized quota key as a typed request
+extension. `RateLimitLayer` reads that extension synchronously. A coarse
+outer request gate can still protect the authentication provider.
+
+The example takes an `Authentication` whose application resolver already
+verifies credentials and returns a trusted `Principal`. The route maps
+allowed issuer, tenant and subject combinations to distinct quota keys,
+including when two tenants use the same subject. A production resolver can
+instead map approved identities to stable internal account keys. Keep raw
+credentials and caller-supplied identity headers out of quota keys.
+
+```rust
+use axum::{
+    Router,
+    extract::Request,
+    http::{StatusCode, request::Parts},
+    middleware::{Next, from_fn, from_fn_with_state},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use yetlet::{
+    auth::{Authenticated, Authentication, authenticate},
+    rate_limit::{Budget, Key, RateLimitLayer},
+};
+
+#[derive(Clone)]
+struct CallerQuota(Key);
+
+async fn authorize_and_key(auth: Authenticated, mut request: Request, next: Next) -> Response {
+    let caller = auth.principal();
+    let account = match (caller.issuer(), caller.tenant(), caller.subject()) {
+        ("https://identity.example", Some("retail"), "reader") => "retail/reader",
+        ("https://identity.example", Some("wholesale"), "reader") => "wholesale/reader",
+        _ => return StatusCode::FORBIDDEN.into_response(),
+    };
+    request
+        .extensions_mut()
+        .insert(CallerQuota(Key::new(account).expect("fixed quota key")));
+    next.run(request).await
+}
+
+#[allow(clippy::result_large_err, reason = "preserve native HTTP rejections")]
+fn quota_key(parts: &Parts) -> Result<Key, Response> {
+    parts
+        .extensions
+        .get::<CallerQuota>()
+        .map(|quota| quota.0.clone())
+        .ok_or_else(|| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn protected_orders<S: Send + Sync + 'static>(auth: Authentication<S>, budget: Budget) -> Router {
+    let orders = get(|| async { "Order list" })
+        .route_layer(RateLimitLayer::new(budget, quota_key))
+        .route_layer(from_fn(authorize_and_key))
+        .route_layer(from_fn_with_state(auth, authenticate::<S>));
+    Router::new().route("/orders", orders)
+}
+```
+
+With these native route layers the last declared layer runs first.
+Authentication supplies its configured challenge for missing credentials.
+The permission check returns 403 before admission when access is denied.
+The quota layer returns 429 with `Retry-After` when an allowed account
+exhausts its budget.
+
 ## Prerequisites
 
 Use the pinned Rust/Cargo toolchain and the existing server adapter in a native

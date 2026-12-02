@@ -346,10 +346,18 @@ including errors and middleware rejections, and removes it on plaintext.
 Use the wrapper after selecting the site when names share a TLS listener.
 An explicit lifetime of zero clears a previously stored browser policy.
 
-In this source checkout, handlers on a managed `WebHost` can use Axum's
-`axum::extract::ConnectInfo<std::net::SocketAddr>` over HTTP or HTTPS. It contains
-the accepted TCP peer's address and port, even when the request carries a
-`Forwarded` header.
+Managed `WebHost` supplies Axum's
+`axum::extract::ConnectInfo<std::net::SocketAddr>` over HTTP and HTTPS starting
+with source commit [`5be8f74`](https://github.com/bohewu/yetlet/commit/5be8f740c482ee42bb73340d821914d914e95dd1),
+after the published SDK `1.0.0-rc.2`. The value is the address and port of the
+accepted TCP peer. It still identifies that peer when a request carries a
+`Forwarded` header or arrives through a reverse proxy.
+
+Applications using `1.0.0-rc.2` can install the same extractor on a native
+Axum listener with
+`router.into_make_service_with_connect_info::<std::net::SocketAddr>()`.
+For limits based on an authenticated caller, see
+[admission by verified identity](https://github.com/bohewu/yetlet/blob/master/docs/HTTP-PIPELINE.md#admission-by-verified-identity).
 
 ### Documents and errors
 
