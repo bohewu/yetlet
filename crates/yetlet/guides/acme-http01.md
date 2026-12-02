@@ -1,7 +1,7 @@
 # Automatic certificates with ACME
 
 The experimental source-checkout feature `acme` enables `web-tls` and
-manages one DNS identity through HTTP-01. An optional external account binding
+manages DNS identities through HTTP-01. An optional external account binding
 (EAB) supplies an account key identifier and decoded MAC key bytes during
 account registration.
 
@@ -54,6 +54,44 @@ their established sessions. If an automatic attempt fails, the last failure
 category and next retry deadline persist, including before the first successful
 issuance. A still-valid certificate can load while the Host waits to retry.
 On restart, an expired certificate remains ineligible for HTTPS.
+
+## Serve multiple ACME domains on one HTTPS listener
+
+Use `AcmeHost::http01_sni` with one `AcmeConfig` and private state directory
+per name. It returns one plaintext `WebHost` and one certificate Host.
+Both belong to the same async `HostGroup`, as in the single-site example.
+Forward the original HTTP authority on port 80 to the plaintext router.
+HTTP-01 selects the challenge slot by host name before matching its token.
+
+```rust,no_run
+use axum::Router;
+use std::net::SocketAddr;
+use yetlet::{acme::{AcmeConfig, AcmeHost}, web::{WebError, WebHost}};
+
+fn sites(
+    a: AcmeConfig,
+    b: AcmeConfig,
+    http: SocketAddr,
+    https: SocketAddr,
+    routes: Router,
+) -> Result<(WebHost, AcmeHost), WebError> {
+    AcmeHost::http01_sni([a, b], Router::new(), http, routes, https)
+}
+```
+
+The first verified certificate starts the shared listener. Each subsequent
+certificate adds or replaces just its own SNI identity. Every name has an
+independent issuance timer, account and durable retry deadline. A rejected
+order for one name leaves the other sites available and retains any
+previously installed certificate. Local state or listener errors fail the
+HostGroup. Existing connections keep their negotiated TLS sessions.
+
+`acme.handle_for(name)` reports that site's expiry and most recent failure
+and retry deadline. Its HTTPS address appears once the site has an identity
+and the shared listener is bound. Clients still verify the validity of the
+certificate. `acme.handle()` observes the first configuration. HTTPS routes
+are shared, so applications use their Router for HTTP authority routing and
+authorization.
 
 ## Run the example
 

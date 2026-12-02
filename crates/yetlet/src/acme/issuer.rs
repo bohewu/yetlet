@@ -1,9 +1,10 @@
 use std::{
+    collections::BTreeMap,
     fs::{self, DirBuilder, File, OpenOptions},
     future::Future,
     io::{self, Write},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -24,15 +25,21 @@ use tokio::{
     time::{Instant, sleep_until, timeout_at},
 };
 
-use super::{AcmeConfig, AcmeFailure, AcmeStatus, ChallengeSlot, invalid};
-use crate::web::{WebError, WebTls, WebTlsReloader};
+use super::{AcmeConfig, AcmeFailure, ChallengeSlot, Site, invalid};
+use crate::web::{WebError, WebTls, WebTlsReloader, WebTlsSniIdentity, WebTlsSniReloader};
 
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(120);
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Identity {
     chain: String,
     key: String,
+}
+
+impl Identity {
+    fn sni<'a>(&'a self, name: &'a str) -> WebTlsSniIdentity<'a> {
+        WebTlsSniIdentity::new(name, self.chain.as_bytes(), self.key.as_bytes())
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -351,36 +358,91 @@ async fn network<T>(
 }
 
 enum Listener {
-    Initial(oneshot::Sender<WebTls>),
-    Ready(WebTlsReloader),
+    Initial {
+        sender: Option<oneshot::Sender<WebTls>>,
+        sni: bool,
+    },
+    Single(WebTlsReloader),
+    Sni {
+        reloader: WebTlsSniReloader,
+        identities: BTreeMap<String, Identity>,
+    },
 }
 
-impl Listener {
-    fn install(self, identity: &Identity) -> Result<Self, WebError> {
-        let (chain, key) = (identity.chain.as_bytes(), identity.key.as_bytes());
-        match self {
-            Self::Initial(sender) => {
-                let (tls, reload) = WebTls::reloadable(chain, key)?;
+#[derive(Clone)]
+pub(super) struct Publisher(Arc<Mutex<Listener>>);
+
+impl Publisher {
+    pub(super) fn new(sender: oneshot::Sender<WebTls>, sni: bool) -> Self {
+        Self(Arc::new(Mutex::new(Listener::Initial {
+            sender: Some(sender),
+            sni,
+        })))
+    }
+
+    fn install(&self, name: &str, identity: &Identity) -> Result<(), WebError> {
+        // Serialize the full-map update so concurrent renewals retain each
+        // other's installed identity. No filesystem or network work holds it.
+        let mut listener = self
+            .0
+            .lock()
+            .map_err(|_| io::Error::other("ACME TLS publisher lock"))?;
+        match &mut *listener {
+            Listener::Initial { sender, sni } => {
+                let (tls, active) = if *sni {
+                    let (tls, reloader) = WebTls::reloadable_sni(&[identity.sni(name)])?;
+                    let identities = BTreeMap::from([(name.to_owned(), identity.clone())]);
+                    (
+                        tls,
+                        Listener::Sni {
+                            reloader,
+                            identities,
+                        },
+                    )
+                } else {
+                    let (tls, reloader) =
+                        WebTls::reloadable(identity.chain.as_bytes(), identity.key.as_bytes())?;
+                    (tls, Listener::Single(reloader))
+                };
                 sender
+                    .take()
+                    .ok_or_else(|| io::Error::other("ACME HTTPS listener stopped"))?
                     .send(tls)
                     .map_err(|_| io::Error::other("ACME HTTPS listener stopped"))?;
-                Ok(Self::Ready(reload))
+                *listener = active;
+                Ok(())
             }
-            Self::Ready(reload) => {
-                reload.reload(chain, key)?;
-                Ok(Self::Ready(reload))
+            Listener::Single(reloader) => {
+                reloader.reload(identity.chain.as_bytes(), identity.key.as_bytes())
+            }
+            Listener::Sni {
+                reloader,
+                identities,
+            } => {
+                let mut entries: Vec<_> = identities
+                    .iter()
+                    .filter(|(current, _)| current.as_str() != name)
+                    .map(|(domain, identity)| identity.sni(domain))
+                    .collect();
+                entries.push(identity.sni(name));
+                reloader.reload(&entries)?;
+                identities.insert(name.to_owned(), identity.clone());
+                Ok(())
             }
         }
     }
 }
 
 pub(super) async fn run(
-    config: AcmeConfig,
-    challenge: ChallengeSlot,
-    status: watch::Sender<AcmeStatus>,
-    initial: oneshot::Sender<WebTls>,
+    site: Site,
+    publisher: Publisher,
     mut stop: watch::Receiver<()>,
 ) -> Result<(), WebError> {
+    let Site {
+        config,
+        challenge,
+        status,
+    } = site;
     let (config, mut store, transport, verifier) =
         tokio::task::spawn_blocking(move || -> Result<_, WebError> {
             let store = Store::open(&config)?;
@@ -402,9 +464,9 @@ pub(super) async fn run(
     if stop.has_changed().is_err() {
         return Ok(());
     }
-    let mut listener = Listener::Initial(initial);
     let mut due = SystemTime::now();
     let mut expires_at = None;
+    let mut installed = false;
     if let Some(identity) = &store.data.identity {
         // Keep public expiry available even when the identity no longer verifies.
         let expiry = CertificateDer::from_pem_slice(identity.chain.as_bytes())
@@ -413,7 +475,8 @@ pub(super) async fn run(
             .map(|(_, expires)| expires);
         expires_at = expiry;
         if let Ok(dates) = validate_identity(&config, &verifier, identity) {
-            listener = listener.install(identity)?;
+            publisher.install(&config.domain, identity)?;
+            installed = true;
             due = renewal_at(&config, dates);
         }
     }
@@ -422,9 +485,10 @@ pub(super) async fn run(
         due = retry;
     }
     status.send_modify(|s| {
-        s.certificate_expires_at = expires_at;
-        s.retry_at = retry;
-        s.last_failure = store.data.last_failure;
+        s.installed = installed;
+        s.status.certificate_expires_at = expires_at;
+        s.status.retry_at = retry;
+        s.status.last_failure = store.data.last_failure;
     });
     let mut registered = None;
     loop {
@@ -464,12 +528,15 @@ pub(super) async fn run(
                 if stop.has_changed().is_err() {
                     return Ok(());
                 }
-                listener =
-                    listener.install(store.data.identity.as_ref().expect("new ACME identity"))?;
+                publisher.install(
+                    &config.domain,
+                    store.data.identity.as_ref().expect("new ACME identity"),
+                )?;
                 due = renewal_at(&config, dates);
                 status.send_modify(|s| {
-                    s.retry_at = None;
-                    s.certificate_expires_at = Some(dates.1);
+                    s.installed = true;
+                    s.status.retry_at = None;
+                    s.status.certificate_expires_at = Some(dates.1);
                 });
             }
             Err(Attempt::Failed(failure)) => {
@@ -479,8 +546,8 @@ pub(super) async fn run(
                 store.data.last_failure = Some(failure);
                 store.save().await?;
                 status.send_modify(|s| {
-                    s.retry_at = Some(due);
-                    s.last_failure = Some(failure);
+                    s.status.retry_at = Some(due);
+                    s.status.last_failure = Some(failure);
                 });
             }
             Err(Attempt::Store(error)) => return Err(error),
