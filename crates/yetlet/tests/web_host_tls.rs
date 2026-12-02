@@ -10,10 +10,11 @@ use std::{
 };
 
 use axum::{
-    Router,
-    extract::ConnectInfo,
+    Extension, Router,
+    extract::{ConnectInfo, Request},
     http::{Method, StatusCode},
-    response::{Sse, sse::Event},
+    middleware::{Next, from_fn},
+    response::{Response, Sse, sse::Event},
     routing::get,
 };
 use futures::{StreamExt, channel::mpsc};
@@ -31,7 +32,10 @@ use tokio_rustls::{TlsConnector, client::TlsStream};
 use yetlet::{
     HostGroup,
     composition::{HostBuildError, StartStatus},
-    web::{App, HttpProbe, WebDriver, WebHandle, WebHost, WebTls, WebTlsSniIdentity},
+    web::{
+        App, HttpProbe, WebDriver, WebHandle, WebHost, WebTls, WebTlsConnectionInfo,
+        WebTlsSniIdentity,
+    },
 };
 
 const LIMIT: Duration = Duration::from_secs(5);
@@ -133,18 +137,38 @@ fn assert_released(handle: &WebHandle) {
     let _rebound = std::net::TcpListener::bind(handle.local_addr().unwrap()).unwrap();
 }
 
-async fn assert_tcp_peer(mut stream: impl AsyncRead + AsyncWrite + Unpin, expected: SocketAddr) {
-    stream
-        .write_all(
-            b"GET / HTTP/1.0\r\nHost: localhost\r\nForwarded: for=\"203.0.113.9:12345\"\r\n\r\n",
-        )
-        .await
-        .unwrap();
+fn describe_connection(peer: SocketAddr, tls: Option<&WebTlsConnectionInfo>) -> String {
+    let name = tls.map_or("http", |info| info.server_name().unwrap_or("no-sni"));
+    format!("{peer} {name}")
+}
+
+async fn assert_connection(
+    stream: impl AsyncRead + AsyncWrite + Unpin,
+    peer: SocketAddr,
+    name: &str,
+) {
     let mut response = BufReader::new(stream);
-    headers(&mut response).await;
-    let mut body = String::new();
-    response.read_to_string(&mut body).await.unwrap();
-    assert_eq!(body.parse::<SocketAddr>().unwrap(), expected);
+    let expected = format!("{peer} {name}");
+    for host in [NAME, "other.example.test"] {
+        response
+            .get_mut()
+            .write_all(
+                format!(
+                    "GET / HTTP/1.1\r\nHost: {host}\r\nForwarded: for=\"203.0.113.9:12345\"\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            headers(&mut response)
+                .await
+                .contains(&format!("x-raw-metadata: {expected}"))
+        );
+        let mut body = vec![0; expected.len()];
+        response.read_exact(&mut body).await.unwrap();
+        assert_eq!(body, expected.as_bytes());
+    }
 }
 
 #[test]
@@ -163,21 +187,36 @@ fn plaintext_probe_on_https_is_rejected_before_binding() {
 
 #[tokio::test]
 async fn one_group_serves_plain_http_and_fixed_verified_https() {
-    async fn peer(ConnectInfo(peer): ConnectInfo<SocketAddr>) -> String {
-        peer.to_string()
+    async fn peer(
+        ConnectInfo(peer): ConnectInfo<SocketAddr>,
+        tls: Option<Extension<WebTlsConnectionInfo>>,
+    ) -> String {
+        describe_connection(peer, tls.as_ref().map(|Extension(info)| info))
     }
+
+    async fn raw_metadata(request: Request, next: Next) -> Response {
+        let extensions = request.extensions();
+        let peer = extensions.get::<ConnectInfo<SocketAddr>>().unwrap().0;
+        let description = describe_connection(peer, extensions.get::<WebTlsConnectionInfo>());
+        let mut response = next.run(request).await;
+        response
+            .headers_mut()
+            .insert("x-raw-metadata", description.parse().unwrap());
+        response
+    }
+
+    let host = || {
+        App::new()
+            .get("/", peer)
+            .route_layer(from_fn(raw_metadata))
+            .into_host()
+    };
 
     let ca = authority();
     let (fixed, key) = leaf(&ca);
     let tls = WebTls::fixed(fixed.pem().as_bytes(), key.as_bytes()).unwrap();
-    let plain = App::new()
-        .get("/", peer)
-        .into_host()
-        .with_name("plain")
-        .with_address("127.0.0.1:0");
-    let secure = App::new()
-        .get("/", peer)
-        .into_host()
+    let plain = host().with_name("plain").with_address("127.0.0.1:0");
+    let secure = host()
         .with_tls(tls)
         .with_driver(WebDriver::OwnedThread)
         .with_name("secure")
@@ -200,14 +239,21 @@ async fn one_group_serves_plain_http_and_fixed_verified_https() {
                 .await
                 .unwrap();
             let plain_peer = plain.local_addr().unwrap();
-            assert_tcp_peer(plain, plain_peer).await;
+            assert_connection(plain, plain_peer, "http").await;
             let endpoint = https.local_addr().unwrap();
             let client = client(&ca);
             assert!(connect(&client, endpoint, "wrong.invalid").await.is_err());
             let secure = connect(&client, endpoint, NAME).await.unwrap();
             assert_leaf(&secure, &fixed);
             let secure_peer = secure.get_ref().0.local_addr().unwrap();
-            assert_tcp_peer(secure, secure_peer).await;
+            assert_connection(secure, secure_peer, NAME).await;
+
+            let unnamed = connect(&client_with_sni(&ca, false), endpoint, NAME)
+                .await
+                .unwrap();
+            assert_leaf(&unnamed, &fixed);
+            let peer = unnamed.get_ref().0.local_addr().unwrap();
+            assert_connection(unnamed, peer, "no-sni").await;
             stop.request_shutdown();
         };
         let (result, ()) = tokio::join!(hosts.run_async(), exchange);

@@ -37,15 +37,43 @@ pub(super) async fn serve_router_observed(
         router.into_make_service_with_connect_info::<SocketAddr>(),
     );
     match shutdown {
-        Some(stop_rx) => {
-            server
-                .with_graceful_shutdown(async move {
-                    let _ = stop_rx.await;
-                })
-                .await
-        }
+        Some(stop_rx) => server.with_graceful_shutdown(stopped(stop_rx)).await,
         None => server.await,
     }
+}
+
+async fn stopped(stop: oneshot::Receiver<()>) {
+    let _ = stop.await;
+}
+
+#[cfg(feature = "web-tls")]
+pub(super) async fn serve_tls_router(
+    listener: super::tls::TlsListener,
+    router: Router,
+    stop: oneshot::Receiver<()>,
+    initialized: oneshot::Sender<()>,
+) -> io::Result<()> {
+    use axum::{Extension, extract::ConnectInfo, serve::IncomingStream};
+    use tower::{Layer, service_fn};
+
+    use super::tls::{TlsListener, WebTlsConnectionInfo};
+
+    let listener = ObservedListener {
+        listener,
+        initialized: Some(initialized),
+    };
+    let make_service = service_fn(
+        move |incoming: IncomingStream<'_, ObservedListener<TlsListener>>| {
+            let peer = ConnectInfo(*incoming.remote_addr());
+            let tls = WebTlsConnectionInfo::from_stream(incoming.io());
+            std::future::ready(Ok::<_, std::convert::Infallible>(
+                Extension(peer).layer(Extension(tls).layer(router.clone())),
+            ))
+        },
+    );
+    axum::serve(listener, make_service)
+        .with_graceful_shutdown(stopped(stop))
+        .await
 }
 
 struct ObservedListener<L> {
