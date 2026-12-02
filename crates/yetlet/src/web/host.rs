@@ -33,6 +33,9 @@ mod probe;
 
 use driver::{DriverOwner, ServiceFuture};
 pub use probe::HttpProbe;
+#[cfg(feature = "web-tls")]
+pub use probe::HttpsProbe;
+use probe::StartupProbe;
 
 /// An exact Web execution choice. Unsupported placements fail; none falls back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,7 +161,7 @@ pub struct WebHost {
     address: String,
     router: Router,
     driver: Option<WebDriver>,
-    probe: Option<HttpProbe>,
+    probe: Option<StartupProbe>,
     #[cfg(feature = "web-tls")]
     tls: Option<super::WebTls>,
     shared: Arc<Shared>,
@@ -208,7 +211,15 @@ impl WebHost {
     }
 
     pub fn with_http_probe(mut self, probe: HttpProbe) -> Self {
-        self.probe = Some(probe);
+        self.probe = Some(StartupProbe::Http(probe));
+        self
+    }
+
+    /// Check the Host's HTTPS endpoint before opening ordinary group admission.
+    /// Use with `with_tls`. A Host has one startup probe, set by the last probe builder.
+    #[cfg(feature = "web-tls")]
+    pub fn with_https_probe(mut self, probe: HttpsProbe) -> Self {
+        self.probe = Some(StartupProbe::Https(probe));
         self
     }
 
@@ -230,13 +241,22 @@ impl Host for WebHost {
         validate_address(&self.address)?;
         if let Some(probe) = &self.probe {
             #[cfg(feature = "web-tls")]
-            if self.tls.is_some() {
-                return Err(WebError::message(
-                    io::ErrorKind::InvalidInput,
-                    "HttpProbe requires a plain HTTP WebHost",
-                ));
+            match (probe, self.tls.is_some()) {
+                (StartupProbe::Http(_), true) => {
+                    return Err(WebError::message(
+                        io::ErrorKind::InvalidInput,
+                        "HttpProbe requires a plain HTTP WebHost",
+                    ));
+                }
+                (StartupProbe::Https(_), false) => {
+                    return Err(WebError::message(
+                        io::ErrorKind::InvalidInput,
+                        "HttpsProbe requires a TLS WebHost",
+                    ));
+                }
+                _ => {}
             }
-            probe.validate()?;
+            probe.request().validate()?;
         }
         Ok(())
     }
@@ -596,7 +616,13 @@ impl HostActivity for WebActivity {
     }
 }
 
-fn gated_router(router: Router, shared: Arc<Shared>, probe: Option<HttpProbe>) -> Router {
+fn gated_router(
+    router: Router,
+    shared: Arc<Shared>,
+    probe: Option<StartupProbe>,
+    port: u16,
+) -> Router {
+    let probe = probe.map(Arc::new);
     router.layer(from_fn(move |request: Request, next: Next| {
         let shared = shared.clone();
         let probe = probe.clone();
@@ -604,7 +630,9 @@ fn gated_router(router: Router, shared: Arc<Shared>, probe: Option<HttpProbe>) -
             let phase = shared.admission.load(Ordering::SeqCst);
             let allowed = phase == ADMITTING
                 || (phase == STARTING
-                    && probe.as_ref().is_some_and(|probe| probe.matches(&request)));
+                    && probe
+                        .as_ref()
+                        .is_some_and(|probe| probe.matches(&request, port)));
             if allowed {
                 next.run(request).await
             } else {
@@ -641,9 +669,9 @@ async fn run_service(
     if shared.is_closed() {
         return Ok(());
     }
-    let router = gated_router(router, shared.clone(), probe.clone());
     let listener = tokio::net::TcpListener::bind(address.as_str()).await?;
     let endpoint = listener.local_addr()?;
+    let router = gated_router(router, shared.clone(), probe.clone(), endpoint.port());
     *shared
         .address
         .lock()
@@ -861,11 +889,12 @@ mod tests {
                 get(|| async { StatusCode::NO_CONTENT }).post(|| async { StatusCode::NO_CONTENT }),
             ),
             shared.clone(),
-            Some(HttpProbe::new(
+            Some(StartupProbe::Http(HttpProbe::new(
                 Method::GET,
                 "/health?check=one",
                 StatusCode::NO_CONTENT,
-            )),
+            ))),
+            0,
         );
         for (method, uri, expected) in [
             (Method::GET, "/health?check=one", StatusCode::NO_CONTENT),

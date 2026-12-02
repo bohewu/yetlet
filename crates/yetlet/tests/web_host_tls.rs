@@ -12,7 +12,10 @@ use std::{
 use axum::{
     Extension, Router,
     extract::{ConnectInfo, Request},
-    http::{Method, StatusCode, header::STRICT_TRANSPORT_SECURITY},
+    http::{
+        HeaderMap, Method, StatusCode,
+        header::{HOST, STRICT_TRANSPORT_SECURITY},
+    },
     middleware::{Next, from_fn},
     response::{Response, Sse, sse::Event},
     routing::get,
@@ -26,14 +29,15 @@ use tokio::{
         BufReader,
     },
     net::TcpStream,
-    time::timeout,
+    sync::{Notify, mpsc as tokio_mpsc},
+    time::{sleep, timeout},
 };
 use tokio_rustls::{TlsConnector, client::TlsStream};
 use yetlet::{
     HostGroup,
-    composition::{HostBuildError, StartStatus},
+    composition::{HostBuildError, HostOperation, StartStatus},
     web::{
-        App, HttpProbe, WebDriver, WebHandle, WebHost, WebTls, WebTlsConnectionInfo,
+        App, HttpProbe, HttpsProbe, WebDriver, WebHandle, WebHost, WebTls, WebTlsConnectionInfo,
         WebTlsSniIdentity,
         middleware::{Hsts, with_hsts},
     },
@@ -196,6 +200,189 @@ fn plaintext_probe_on_https_is_rejected_before_binding() {
     let built = HostGroup::new().with_host(host).build();
     assert!(matches!(built, Err(HostBuildError::InvalidHost(_))));
     assert!(handle.local_addr().is_none());
+}
+
+#[test]
+fn https_probe_requires_valid_configuration_and_a_tls_host_before_binding() {
+    let pem = authority().pem();
+    let probe = |name, trust| HttpsProbe::new(Method::GET, "/ready", StatusCode::OK, name, trust);
+    for (name, trust) in [
+        ("127.0.0.1", pem.as_bytes()),
+        ("localhost.", pem.as_bytes()),
+        ("localhost:8443", pem.as_bytes()),
+        ("localhost\r\nHost: wrong.test", pem.as_bytes()),
+        (NAME, b"".as_slice()),
+        (
+            NAME,
+            b"-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n".as_slice(),
+        ),
+    ] {
+        assert_eq!(
+            probe(name, trust).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+    }
+    let host = App::new()
+        .into_host()
+        .with_https_probe(probe(NAME, pem.as_bytes()).unwrap());
+    let handle = host.handle();
+    assert!(matches!(
+        HostGroup::new().with_host(host).build(),
+        Err(HostBuildError::InvalidHost(_))
+    ));
+    assert!(handle.local_addr().is_none());
+}
+
+#[tokio::test]
+async fn https_probe_checks_the_bound_sni_site_before_opening_admission() {
+    for driver in [WebDriver::CallerRuntime, WebDriver::OwnedThread] {
+        let ca = authority();
+        let (a, a_key) = leaf_for(&ca, NAME_A);
+        let (b, b_key) = leaf_for(&ca, NAME_B);
+        let tls = WebTls::fixed_sni(&[
+            WebTlsSniIdentity::new(NAME_A, a.pem().as_bytes(), a_key.as_bytes()),
+            WebTlsSniIdentity::new(NAME_B, b.pem().as_bytes(), b_key.as_bytes()),
+        ])
+        .unwrap();
+        let (seen, mut entered) = tokio_mpsc::channel(1);
+        let release = Arc::new(Notify::new());
+        let host = WebHost::new(
+            Router::new()
+                .route("/", get(|| async { StatusCode::OK }))
+                .route(
+                    "/ready",
+                    get({
+                        let release = release.clone();
+                        move |Extension(info): Extension<WebTlsConnectionInfo>,
+                              headers: HeaderMap| {
+                            let seen = seen.clone();
+                            let release = release.clone();
+                            async move {
+                                assert_eq!(info.server_name(), Some(NAME_A));
+                                let authority = headers[HOST].to_str().unwrap().to_owned();
+                                seen.send(authority).await.unwrap();
+                                release.notified().await;
+                                StatusCode::NO_CONTENT
+                            }
+                        }
+                    }),
+                ),
+        )
+        .with_address("0.0.0.0:0")
+        .with_driver(driver)
+        .with_tls(tls)
+        .with_https_probe(
+            HttpsProbe::new(
+                Method::GET,
+                "/ready?check=startup",
+                StatusCode::NO_CONTENT,
+                "A.EXAMPLE.TEST",
+                ca.pem().as_bytes(),
+            )
+            .unwrap(),
+        );
+        let handle = host.handle();
+        let mut hosts = HostGroup::new().with_host(host).build().unwrap();
+        let shutdown = hosts.shutdown_handle();
+        let exercise = async {
+            let authority = entered.recv().await.unwrap();
+            assert!(!handle.is_ready() && !handle.is_admitting());
+            let port = handle.local_addr().unwrap().port();
+            assert_eq!(authority, format!("{NAME_A}:{port}"));
+            let endpoint = SocketAddr::from(([127, 0, 0, 1], port));
+            let client = configured_client(&ca, true, &[b"http/1.1"]);
+            for (sni, host, path) in [
+                (NAME_A, NAME_A, "/"),
+                (NAME_A, NAME_A, "/ready?check=other"),
+                (NAME_A, NAME_B, "/ready?check=startup"),
+                (NAME_B, NAME_A, "/ready?check=startup"),
+            ] {
+                let mut stream = connect(&client, endpoint, sni).await.unwrap();
+                stream
+                    .write_all(format!("GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n").as_bytes())
+                    .await
+                    .unwrap();
+                let status = line(&mut BufReader::new(stream)).await;
+                assert!(
+                    status.starts_with("HTTP/1.1 503 "),
+                    "{sni} {host} {path}: {status}"
+                );
+            }
+            release.notify_one();
+            while !handle.is_admitting() {
+                sleep(Duration::from_millis(1)).await;
+            }
+            assert!(handle.is_ready());
+            let mut stream = connect(&client, endpoint, NAME_A).await.unwrap();
+            request(&mut stream, "/", NAME_A).await;
+            headers(&mut BufReader::new(stream)).await;
+            shutdown.request_shutdown();
+        };
+        let (result, ()) = timeout(LIMIT, async { tokio::join!(hosts.run_async(), exercise) })
+            .await
+            .unwrap();
+        result.unwrap();
+        assert_released(&handle);
+    }
+}
+
+#[tokio::test]
+async fn https_probe_failures_roll_back_without_opening_admission() {
+    let trusted = authority();
+    let other = authority();
+    let (cert, key) = leaf(&trusted);
+    for (name, ca, path, expected_kind) in [
+        (NAME, &other, "/ready", io::ErrorKind::InvalidData),
+        (NAME_B, &trusted, "/ready", io::ErrorKind::InvalidData),
+        (NAME, &trusted, "/ready", io::ErrorKind::Other),
+        (NAME, &trusted, "/slow", io::ErrorKind::TimedOut),
+    ] {
+        let router = Router::new()
+            .route("/ready", get(|| async { StatusCode::SERVICE_UNAVAILABLE }))
+            .route(
+                "/slow",
+                get(|| async {
+                    sleep(Duration::from_millis(600)).await;
+                    StatusCode::NO_CONTENT
+                }),
+            );
+        let probe = HttpsProbe::new(
+            Method::GET,
+            path,
+            StatusCode::NO_CONTENT,
+            name,
+            ca.pem().as_bytes(),
+        )
+        .unwrap();
+        let probe = if path == "/slow" {
+            probe.with_timeout(Duration::from_millis(250))
+        } else {
+            probe
+        };
+        let host = WebHost::new(router)
+            .with_address("127.0.0.1:0")
+            .with_tls(WebTls::fixed(cert.pem().as_bytes(), key.as_bytes()).unwrap())
+            .with_https_probe(probe);
+        let handle = host.handle();
+        let mut hosts = HostGroup::new().with_host(host).build().unwrap();
+        let error = timeout(LIMIT, hosts.run_async())
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.operation, HostOperation::Readiness);
+        assert_eq!(error.error().kind(), expected_kind);
+        if expected_kind == io::ErrorKind::InvalidData {
+            assert!(matches!(
+                error
+                    .error()
+                    .io_error()
+                    .get_ref()
+                    .and_then(|source| source.downcast_ref::<rustls::Error>()),
+                Some(rustls::Error::InvalidCertificate(_))
+            ));
+        }
+        assert_released(&handle);
+    }
 }
 
 #[tokio::test]
