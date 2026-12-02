@@ -208,7 +208,7 @@ pub fn render_page_with_metadata(
     metadata: &DocumentMetadata,
     view: &View,
 ) -> Result<Response, HtmlPageError> {
-    render_page_with_assets(metadata, view, &[])
+    render_page_with_assets(metadata, view, &[], None)
 }
 
 #[cfg(feature = "html")]
@@ -216,12 +216,13 @@ fn render_page_with_assets(
     metadata: &DocumentMetadata,
     view: &View,
     assets: &[PageAsset],
+    csp: Option<HeaderValue>,
 ) -> Result<Response, HtmlPageError> {
     let body = render_document_with_assets(metadata, view, assets)?;
     let mut response = Html(body).into_response();
     response.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(DEFAULT_CSP),
+        csp.unwrap_or_else(|| HeaderValue::from_static(DEFAULT_CSP)),
     );
     Ok(response)
 }
@@ -229,11 +230,14 @@ fn render_page_with_assets(
 #[cfg(all(test, feature = "html"))]
 mod tests {
     use super::{
-        DEFAULT_CSP, DocumentMetadata, LanguageTag, render_document, render_document_with_metadata,
-        render_page, render_page_with_metadata,
+        DEFAULT_CSP, DocumentMetadata, LanguageTag, Page, render_document,
+        render_document_with_metadata, render_page, render_page_with_metadata,
     };
     use crate::view::{Element, View};
-    use axum::http::header;
+    use axum::{
+        http::{HeaderValue, StatusCode, header},
+        response::IntoResponse,
+    };
 
     #[test]
     fn document_has_no_forced_browser_runtime() {
@@ -262,14 +266,45 @@ mod tests {
         let legacy = render_page("Todo", &View::text("ok")).unwrap();
         let metadata = DocumentMetadata::with_language("Todo", LanguageTag::new("en").unwrap());
         let explicit = render_page_with_metadata(&metadata, &View::text("ok")).unwrap();
-        assert_eq!(
-            legacy.headers()[header::CONTENT_SECURITY_POLICY],
-            DEFAULT_CSP
-        );
-        assert_eq!(
-            explicit.headers()[header::CONTENT_SECURITY_POLICY],
-            DEFAULT_CSP
-        );
+        let page = Page::new("Todo", View::text("ok")).into_response();
+        let page_with_metadata = Page::with_metadata(metadata, View::text("ok")).into_response();
+        for response in [legacy, explicit, page, page_with_metadata] {
+            let policies = response.headers().get_all(header::CONTENT_SECURITY_POLICY);
+            assert!(policies.iter().eq([DEFAULT_CSP]));
+        }
         assert!(!DEFAULT_CSP.contains("unsafe-inline"));
+    }
+
+    #[tokio::test]
+    async fn page_csp_replaces_the_default_and_preserves_asset_tags() {
+        let policy = HeaderValue::from_static("default-src 'none'; style-src 'self'");
+        let response = Page::new("Todo", View::text("ok"))
+            .with_csp(HeaderValue::from_static("default-src 'none'"))
+            .stylesheet("/assets/app.css")
+            .deferred_script("/assets/app.js")
+            .with_csp(policy.clone())
+            .into_response();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let policies = response.headers().get_all(header::CONTENT_SECURITY_POLICY);
+        assert!(policies.iter().eq([&policy]));
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let html = std::str::from_utf8(&body).unwrap();
+        assert!(html.contains("<link rel=\"stylesheet\" href=\"/assets/app.css\">"));
+        assert!(html.contains("<script src=\"/assets/app.js\" defer></script>"));
+    }
+
+    #[test]
+    fn page_render_error_keeps_the_strict_default_csp() {
+        let response = Page::new("Todo", View::text("ok"))
+            .with_csp(HeaderValue::from_static("default-src 'none'"))
+            .stylesheet("//invalid")
+            .into_response();
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let policies = response.headers().get_all(header::CONTENT_SECURITY_POLICY);
+        assert!(policies.iter().eq([DEFAULT_CSP]));
     }
 }
