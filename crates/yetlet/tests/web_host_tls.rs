@@ -12,7 +12,7 @@ use std::{
 use axum::{
     Extension, Router,
     extract::{ConnectInfo, Request},
-    http::{Method, StatusCode},
+    http::{Method, StatusCode, header::STRICT_TRANSPORT_SECURITY},
     middleware::{Next, from_fn},
     response::{Response, Sse, sse::Event},
     routing::get,
@@ -35,6 +35,7 @@ use yetlet::{
     web::{
         App, HttpProbe, WebDriver, WebHandle, WebHost, WebTls, WebTlsConnectionInfo,
         WebTlsSniIdentity,
+        middleware::{Hsts, with_hsts},
     },
 };
 
@@ -154,17 +155,24 @@ async fn assert_connection(
             .get_mut()
             .write_all(
                 format!(
-                    "GET / HTTP/1.1\r\nHost: {host}\r\nForwarded: for=\"203.0.113.9:12345\"\r\n\r\n"
+                    "GET / HTTP/1.1\r\nHost: {host}\r\nForwarded: for=\"203.0.113.9:12345\";proto=https\r\nX-Forwarded-Proto: https\r\n\r\n"
                 )
                 .as_bytes(),
             )
             .await
             .unwrap();
-        assert!(
-            headers(&mut response)
-                .await
-                .contains(&format!("x-raw-metadata: {expected}"))
-        );
+        let response_headers = headers(&mut response).await;
+        assert!(response_headers.contains(&format!("x-raw-metadata: {expected}")));
+        let mut hsts = response_headers
+            .iter()
+            .filter(|header| header.starts_with("strict-transport-security:"));
+        if name != "http" {
+            assert_eq!(
+                hsts.next().map(String::as_str),
+                Some("strict-transport-security: max-age=3600; includesubdomains")
+            );
+        }
+        assert!(hsts.next().is_none());
         let mut body = vec![0; expected.len()];
         response.read_exact(&mut body).await.unwrap();
         assert_eq!(body, expected.as_bytes());
@@ -199,17 +207,19 @@ async fn one_group_serves_plain_http_and_fixed_verified_https() {
         let peer = extensions.get::<ConnectInfo<SocketAddr>>().unwrap().0;
         let description = describe_connection(peer, extensions.get::<WebTlsConnectionInfo>());
         let mut response = next.run(request).await;
-        response
-            .headers_mut()
-            .insert("x-raw-metadata", description.parse().unwrap());
+        let headers = response.headers_mut();
+        headers.insert("x-raw-metadata", description.parse().unwrap());
+        headers.append(STRICT_TRANSPORT_SECURITY, "max-age=1".parse().unwrap());
+        headers.append(STRICT_TRANSPORT_SECURITY, "max-age=2".parse().unwrap());
         response
     }
 
     let host = || {
-        App::new()
+        let router = App::new()
             .get("/", peer)
             .route_layer(from_fn(raw_metadata))
-            .into_host()
+            .into_router();
+        WebHost::new(with_hsts(router, Hsts::new(3600).with_subdomains()))
     };
 
     let ca = authority();
