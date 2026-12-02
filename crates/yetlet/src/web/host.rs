@@ -657,11 +657,11 @@ async fn run_service(
         use super::serving::serve_router_observed;
         #[cfg(feature = "web-tls")]
         if let Some(tls) = tls {
-            return serve_router_observed(
+            return super::serving::serve_tls_router(
                 super::tls::TlsListener::new(listener, tls),
                 router,
-                Some(stop),
-                Some(initialized),
+                stop,
+                initialized,
             )
             .await;
         }

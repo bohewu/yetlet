@@ -20,6 +20,28 @@ use tokio_rustls::{TlsAcceptor, server::TlsStream};
 
 use super::WebError;
 
+/// TLS handshake metadata shared by every request on an accepted WebHost connection.
+/// Plain HTTP requests omit this extension. Axum handlers can extract
+/// `Option<axum::Extension<WebTlsConnectionInfo>>`.
+#[derive(Clone, Debug)]
+pub struct WebTlsConnectionInfo {
+    server_name: Option<Arc<str>>,
+}
+
+impl WebTlsConnectionInfo {
+    pub(super) fn from_stream(stream: &TlsStream<TcpStream>) -> Self {
+        Self {
+            server_name: stream.get_ref().1.server_name().map(Arc::from),
+        }
+    }
+
+    /// The client-supplied SNI name recorded by rustls, or `None` when omitted.
+    /// Applications that require a match with the HTTP authority must check it per request.
+    pub fn server_name(&self) -> Option<&str> {
+        self.server_name.as_deref()
+    }
+}
+
 /// Per-host HTTPS configuration. Each constructor takes a leaf-first PEM chain
 /// and a matching unencrypted PEM private key. Clients verify trust and names.
 pub struct WebTls(watch::Receiver<Arc<ServerConfig>>);
