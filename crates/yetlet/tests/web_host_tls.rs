@@ -11,6 +11,7 @@ use std::{
 
 use axum::{
     Router,
+    extract::ConnectInfo,
     http::{Method, StatusCode},
     response::{Sse, sse::Event},
     routing::get,
@@ -19,7 +20,10 @@ use futures::{StreamExt, channel::mpsc};
 use rcgen::{BasicConstraints, Certificate, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
 use rustls::{AlertDescription, ClientConfig, HandshakeKind, RootCertStore, pki_types::ServerName};
 use tokio::{
-    io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
+    io::{
+        AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt,
+        BufReader,
+    },
     net::TcpStream,
     time::timeout,
 };
@@ -129,6 +133,20 @@ fn assert_released(handle: &WebHandle) {
     let _rebound = std::net::TcpListener::bind(handle.local_addr().unwrap()).unwrap();
 }
 
+async fn assert_tcp_peer(mut stream: impl AsyncRead + AsyncWrite + Unpin, expected: SocketAddr) {
+    stream
+        .write_all(
+            b"GET / HTTP/1.0\r\nHost: localhost\r\nForwarded: for=\"203.0.113.9:12345\"\r\n\r\n",
+        )
+        .await
+        .unwrap();
+    let mut response = BufReader::new(stream);
+    headers(&mut response).await;
+    let mut body = String::new();
+    response.read_to_string(&mut body).await.unwrap();
+    assert_eq!(body.parse::<SocketAddr>().unwrap(), expected);
+}
+
 #[test]
 fn plaintext_probe_on_https_is_rejected_before_binding() {
     let (leaf, key) = leaf(&authority());
@@ -145,16 +163,20 @@ fn plaintext_probe_on_https_is_rejected_before_binding() {
 
 #[tokio::test]
 async fn one_group_serves_plain_http_and_fixed_verified_https() {
+    async fn peer(ConnectInfo(peer): ConnectInfo<SocketAddr>) -> String {
+        peer.to_string()
+    }
+
     let ca = authority();
     let (fixed, key) = leaf(&ca);
     let tls = WebTls::fixed(fixed.pem().as_bytes(), key.as_bytes()).unwrap();
     let plain = App::new()
-        .get("/", || async { "plain" })
+        .get("/", peer)
         .into_host()
         .with_name("plain")
         .with_address("127.0.0.1:0");
     let secure = App::new()
-        .get("/", || async { "fixed" })
+        .get("/", peer)
         .into_host()
         .with_tls(tls)
         .with_driver(WebDriver::OwnedThread)
@@ -174,25 +196,18 @@ async fn one_group_serves_plain_http_and_fixed_verified_https() {
             StartStatus::Running
         );
         let exchange = async {
-            let mut plain = TcpStream::connect(http.local_addr().unwrap())
+            let plain = TcpStream::connect(http.local_addr().unwrap())
                 .await
                 .unwrap();
-            request(&mut plain, "/", NAME).await;
-            let mut plain = BufReader::new(plain);
-            headers(&mut plain).await;
-            let mut body = [0; 5];
-            plain.read_exact(&mut body).await.unwrap();
-            assert_eq!(&body, b"plain");
+            let plain_peer = plain.local_addr().unwrap();
+            assert_tcp_peer(plain, plain_peer).await;
             let endpoint = https.local_addr().unwrap();
             let client = client(&ca);
             assert!(connect(&client, endpoint, "wrong.invalid").await.is_err());
-            let mut secure = connect(&client, endpoint, NAME).await.unwrap();
+            let secure = connect(&client, endpoint, NAME).await.unwrap();
             assert_leaf(&secure, &fixed);
-            request(&mut secure, "/", NAME).await;
-            let mut secure = BufReader::new(secure);
-            headers(&mut secure).await;
-            secure.read_exact(&mut body).await.unwrap();
-            assert_eq!(&body, b"fixed");
+            let secure_peer = secure.get_ref().0.local_addr().unwrap();
+            assert_tcp_peer(secure, secure_peer).await;
             stop.request_shutdown();
         };
         let (result, ()) = tokio::join!(hosts.run_async(), exchange);

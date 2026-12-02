@@ -6,7 +6,10 @@ use std::{
     net::SocketAddr,
 };
 
-use axum::{Router, serve::Listener};
+use axum::{
+    Router,
+    serve::{Listener, ListenerExt},
+};
 use tokio::{net::TcpListener, sync::oneshot};
 
 pub(super) async fn serve_router(
@@ -27,7 +30,12 @@ pub(super) async fn serve_router_observed(
         listener,
         initialized,
     };
-    let server = axum::serve(listener, router);
+    // Axum's TapIo supplies the listener's accepted address to ConnectInfo.
+    let listener = listener.tap_io(|_| {});
+    let server = axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    );
     match shutdown {
         Some(stop_rx) => {
             server

@@ -308,6 +308,11 @@ Dropping its handle cannot prove completion.
 
 `RequestContext<S>` owns request parts/body and typed request extensions separately from application state. Native middleware remains usable directly; `with_global` wraps a fully assembled Router before routing. Follow [HTTP pipeline ordering/body semantics](https://github.com/bohewu/yetlet/blob/master/docs/HTTP-PIPELINE.md) when composing layers. SQL/storage remain application-owned choices.
 
+In this source checkout, handlers on a managed `WebHost` can use Axum's
+`axum::extract::ConnectInfo<std::net::SocketAddr>` over HTTP or HTTPS. It contains
+the accepted TCP peer's address and port, even when the request carries a
+`Forwarded` header.
+
 ### Documents and errors
 
 `Page::new`, `render_document` and `render_page` use the legacy `zh-Hant` root language. For another language, validate `LanguageTag` and select `DocumentMetadata` with `Page::with_metadata` or the metadata-aware render functions. Document metadata covers the title and language plus fixed charset and viewport; no arbitrary head DSL is installed. Language validation is conservative ASCII shape validation, not a complete BCP 47 registry.
