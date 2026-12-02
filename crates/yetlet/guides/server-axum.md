@@ -308,6 +308,14 @@ Dropping its handle cannot prove completion.
 
 `RequestContext<S>` owns request parts/body and typed request extensions separately from application state. Native middleware remains usable directly; `with_global` wraps a fully assembled Router before routing. Follow [HTTP pipeline ordering/body semantics](https://github.com/bohewu/yetlet/blob/master/docs/HTTP-PIPELINE.md) when composing layers. SQL/storage remain application-owned choices.
 
+With `web-tls` in this source checkout, wrap a completed site Router with
+`yetlet::web::middleware::with_hsts(router, Hsts::new(3600))`. Import `Hsts`
+from the same module and call `.with_subdomains()` to opt in to subdomain
+coverage. The wrapper sets one HSTS header on managed HTTPS responses,
+including errors and middleware rejections, and removes it on plaintext.
+Use the wrapper after selecting the site when names share a TLS listener.
+An explicit lifetime of zero clears a previously stored browser policy.
+
 In this source checkout, handlers on a managed `WebHost` can use Axum's
 `axum::extract::ConnectInfo<std::net::SocketAddr>` over HTTP or HTTPS. It contains
 the accepted TCP peer's address and port, even when the request carries a
