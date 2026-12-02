@@ -24,6 +24,7 @@ WASM target or optional provider is required for this path.
 |---|---|
 | `web` | `App`, managed `WebHost`, native extractors/responses, RequestContext, Router/Tower integration and advanced `HttpWorker`; no View or HTML |
 | `web-tls` | Web plus fixed or reloadable HTTPS on individual managed Hosts (source checkout) |
+| `web-http2` | Managed HTTPS with HTTP/2 and HTTP/1.1 ([setup](#enable-http2-over-https), source checkout) |
 | `acme` | Experimental single-site HTTP-01 certificate provisioning and renewal for managed Web Hosts ([guide](acme-http01.md), source checkout) |
 | `html` | Pure HTML serialization with View; no HTTP serving |
 | `web,html` | Web plus `Page`, `App::page`, document/render helpers and View-related prelude imports |
@@ -128,6 +129,35 @@ TLS Hosts use listener initialization for readiness and the usual group
 admission gate. The optional `HttpProbe` sends plain HTTP. Combining it with
 `with_tls` returns a host validation error from `HostGroup::build()` before
 any listener binds.
+
+### Enable HTTP/2 over HTTPS
+
+In this checkout, select `features = ["web-tls"]` on the `yetlet`
+dependency for HTTP/1.1. Select `features = ["web-http2"]` for both
+HTTP/2 and HTTP/1.1. The feature includes `web-tls` and applies to all
+managed HTTPS listeners in the build. Use the same `WebHost::with_tls`
+configuration shown above. Each managed HTTPS connection uses the Hyper
+HTTP driver selected by TLS ALPN, with `h2` preferred.
+Clients offering only `http/1.1` negotiate HTTP/1.1. Clients that omit ALPN
+can still send HTTP/1.1 requests. These settings apply to single-certificate
+and SNI hosts, including new connections after certificate reload.
+With `web-tls` alone, managed TLS uses its existing HTTP/1.1 behavior
+without advertising an ALPN protocol.
+
+Use HTTP/1.1 for WebSocket upgrades on managed HTTPS. HTTP/2 extended
+CONNECT is disabled.
+
+`web-http2` selects the Hyper HTTPS driver. Plaintext listeners use
+`axum::serve`. If another dependency enables `axum/http2` or
+`hyper-util/http2`, Cargo unifies those features and plaintext listeners can
+also detect HTTP/2 prior knowledge.
+
+Run the loopback integration tests from the repository root to see both
+protocols negotiate against a real listener with temporary certificates.
+
+```sh
+cargo test --locked -p yetlet --no-default-features --features web-http2 --test web_host_tls
+```
 
 ### Serve multiple DNS names on one HTTPS listener
 

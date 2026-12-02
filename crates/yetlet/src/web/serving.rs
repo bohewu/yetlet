@@ -46,7 +46,7 @@ async fn stopped(stop: oneshot::Receiver<()>) {
     let _ = stop.await;
 }
 
-#[cfg(feature = "web-tls")]
+#[cfg(all(feature = "web-tls", not(feature = "web-http2")))]
 pub(super) async fn serve_tls_router(
     listener: super::tls::TlsListener,
     router: Router,
@@ -74,6 +74,82 @@ pub(super) async fn serve_tls_router(
     axum::serve(listener, make_service)
         .with_graceful_shutdown(stopped(stop))
         .await
+}
+
+#[cfg(feature = "web-http2")]
+pub(super) async fn serve_tls_router(
+    listener: super::tls::TlsListener,
+    router: Router,
+    mut stop: oneshot::Receiver<()>,
+    initialized: oneshot::Sender<()>,
+) -> io::Result<()> {
+    use axum::{Extension, extract::ConnectInfo};
+    use hyper::server::conn::{http1, http2};
+    use hyper_util::{
+        rt::{TokioExecutor, TokioIo},
+        service::TowerToHyperService,
+    };
+    use tokio::sync::watch;
+    use tower::Layer;
+
+    use super::tls::WebTlsConnectionInfo;
+
+    let mut listener = ObservedListener {
+        listener,
+        initialized: Some(initialized),
+    };
+    let (drain, _) = watch::channel(());
+    loop {
+        let (stream, peer) = tokio::select! {
+            biased;
+            _ = &mut stop => break,
+            connection = listener.accept() => connection,
+        };
+        let http2 = stream.get_ref().1.alpn_protocol() == Some(b"h2");
+        let tls = WebTlsConnectionInfo::from_stream(&stream);
+        let service = Extension(ConnectInfo(peer)).layer(Extension(tls).layer(router.clone()));
+        let service = TowerToHyperService::new(service);
+        let io = TokioIo::new(stream);
+        let stopping = drain.subscribe();
+        tokio::spawn(async move {
+            if http2 {
+                let connection =
+                    http2::Builder::new(TokioExecutor::new()).serve_connection(io, service);
+                drain_connection(connection, stopping, http2::Connection::graceful_shutdown).await;
+            } else {
+                let connection = http1::Builder::new()
+                    .serve_connection(io, service)
+                    .with_upgrades();
+                drain_connection(
+                    connection,
+                    stopping,
+                    http1::UpgradeableConnection::graceful_shutdown,
+                )
+                .await;
+            }
+        });
+    }
+    // Release the socket and unfinished handshakes before waiting for HTTP responses.
+    drop(listener);
+    let _ = drain.send(());
+    drain.closed().await;
+    Ok(())
+}
+
+#[cfg(feature = "web-http2")]
+async fn drain_connection<C: Future>(
+    connection: C,
+    mut stopping: tokio::sync::watch::Receiver<()>,
+    graceful_shutdown: impl FnOnce(std::pin::Pin<&mut C>),
+) {
+    let mut connection = std::pin::pin!(connection);
+    tokio::select! {
+        _ = &mut connection => {}
+        _ = stopping.changed() => {
+            graceful_shutdown(connection.as_mut());
+            let _ = connection.await;
+        }
+    }
 }
 
 struct ObservedListener<L> {

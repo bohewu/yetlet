@@ -23,7 +23,8 @@ native-winit = ["dep:winit"]
 renderer-wgpu = ["dep:wgpu"]
 web = ["dep:axum", "dep:serde", "dep:tower", "dep:tokio", "tokio/sync", "tokio/io-util", "tokio/time"]
 web-tls = ["web", "dep:rustls", "dep:tokio-rustls", "dep:futures-util", "tokio/macros"]
-acme = ["web-tls", "dep:instant-acme", "dep:hyper-rustls", "dep:hyper-util", "dep:rustls-native-certs", "dep:serde_json", "dep:tempfile", "dep:x509-parser"]
+web-http2 = ["web-tls", "dep:hyper", "dep:hyper-util", "hyper-util/service"]
+acme = ["web-tls", "dep:instant-acme", "dep:hyper-rustls", "dep:hyper-util", "hyper-util/client-legacy", "hyper-util/http1", "dep:rustls-native-certs", "dep:serde_json", "dep:tempfile", "dep:x509-parser"]
 request-id = ["web"]
 session = ["web", "dep:cookie", "dep:getrandom", "dep:subtle"]
 auth = ["dep:axum"]
@@ -54,8 +55,9 @@ futures-util = { version = "0.3", default-features = false, features = ["alloc"]
 redis = { version = "=1.7.1", default-features = false, features = ["tokio-comp", "connection-manager", "script"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"], optional = true }
 instant-acme = { version = "=0.8.5", default-features = false, features = ["ring", "hyper-rustls"], optional = true }
+hyper = { version = "=1.12.0", features = ["server", "http1", "http2"], optional = true }
 hyper-rustls = { version = "=0.27.10", default-features = false, features = ["http1", "tls12"], optional = true }
-hyper-util = { version = "=0.1.21", features = ["client-legacy", "http1", "tokio"], optional = true }
+hyper-util = { version = "=0.1.21", features = ["tokio"], optional = true }
 rustls-native-certs = { version = "=0.8.3", optional = true }
 tempfile = { version = "=3.27.0", optional = true }
 x509-parser = { version = "=0.18.1", optional = true }
@@ -73,6 +75,7 @@ governor = { version = "=0.10.4", default-features = false, features = ["std"], 
 libc = { version = "=0.2.186", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+h2 = "0.4"
 rcgen = "=0.14.10"
 tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread", "sync", "time", "signal", "process", "net"] }
 tower = { version = "=0.5.3", features = ["util"] }
