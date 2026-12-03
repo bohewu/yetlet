@@ -496,9 +496,9 @@ dependencies = [
 
 [[package]]
 name = "yetlet"
-version = "0.9.0-alpha.9"
+version = "1.0.0-rc.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76731d596b60ad9caa42e40dc4b01dccb93958e67e2606370a52442927694b57"
+checksum = "ada5afb713f5528ae23468256da71170a66429ede86f70941d7697ef3bb8e570"
 dependencies = [
  "axum",
  "serde",
