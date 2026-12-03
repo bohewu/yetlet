@@ -12,7 +12,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-yetlet-browser = { path = "../../crates/yetlet-browser", version = "1.0.0-rc.3", default-features = false, features = ["dom"] }
+yetlet-browser = { path = "../../crates/yetlet-browser", version = "1.0.0-rc.4", default-features = false, features = ["dom"] }
 yetlet-todo-ui = { path = "../todo-ui" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

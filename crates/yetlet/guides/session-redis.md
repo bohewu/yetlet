@@ -1,6 +1,6 @@
 # Experimental Valkey / Redis-protocol Session provider
 
-**Status: focused integration tests and independent implementation review passed at a bounded source/host scope. Do not treat this crate as production-qualified.** The separately reviewed later three-application qualification covered one single-host, single-primary topology with persistence disabled; it did not establish production recovery or cross-host HA. It is included as the optional `session-redis` module/feature of `yetlet` SDK `1.0.0-rc.3`, outside default application dependency graphs. The existing synchronous Memory provider is unchanged.
+**Status: focused integration tests and independent implementation review passed at a bounded source/host scope. Do not treat this crate as production-qualified.** The separately reviewed later three-application qualification covered one single-host, single-primary topology with persistence disabled; it did not establish production recovery or cross-host HA. It is included as the optional `session-redis` module/feature of `yetlet` SDK `1.0.0-rc.4`, outside default application dependency graphs. The existing synchronous Memory provider is unchanged.
 
 This is a separate, explicitly selected async Session implementation, not an authentication system. It uses the reviewed single-primary Lua semantics and selected pure-SSR Cookie ordering and stale-request rejection contract. No JavaScript, plugin registry, DI container, implicit Memory fallback or synchronous Redis facade is added.
 
@@ -114,8 +114,8 @@ public factory or automatic upgrade of a plaintext endpoint is added.
 
 ### Select a provider when combining TLS features
 
-In a source build that enables both `session-redis-tls` and
-`web-tls-post-quantum`, the application must install a process-wide Rustls
+When enabling both `session-redis-tls` and `web-tls-post-quantum`,
+the application must install a process-wide Rustls
 provider before calling `RedisSessionManager::connect` with a `rediss://` URL.
 Without an installed provider, this connection attempt returns
 `RedisSessionError::Configuration`. The SDK leaves provider installation to the

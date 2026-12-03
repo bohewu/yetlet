@@ -1,7 +1,7 @@
 # Yetlet
 
 A small, composable Rust application framework. This guide covers version
-`1.0.0-rc.3`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
+`1.0.0-rc.4`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 
 Core provides application lifetimes. Select View, HTML, Web, native windows, UDP,
@@ -13,14 +13,14 @@ Use Rust 1.99+ and this exact registry dependency for HTML rendering:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.3", default-features = false, features = ["html"] }
+yetlet = { version = "=1.0.0-rc.4", default-features = false, features = ["html"] }
 ```
 
 For the current checkout, enable the same HTML capability explicitly:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.3", default-features = false, features = ["html"] }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.4", default-features = false, features = ["html"] }
 ```
 
 ```rust
@@ -43,7 +43,7 @@ For Core lifetimes alone, select the package without optional features:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.3", default-features = false }
+yetlet = { version = "=1.0.0-rc.4", default-features = false }
 ```
 
 `HostGroup` coordinates startup, observed readiness, admission, original
@@ -102,6 +102,7 @@ the current checkout uses `web` without an old-path compatibility alias.
 | Local reactive graph | `reactive` | [Reactive](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/reactive.md) |
 | Native HTTP/Router/Tower integration | `web`; add `html` for SSR | [Server](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md) |
 | Experimental managed HTTPS, SNI and optional startup HTTPS probe | `web-tls` | [HTTPS](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#per-host-https) |
+| Experimental hybrid TLS 1.3 key agreement per managed HTTPS Host | `web-tls-post-quantum` | [Hybrid TLS setup](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#enable-hybrid-post-quantum-key-agreement) |
 | Experimental HTTP/2 and HTTP/1.1 over managed HTTPS | `web-http2` | [HTTP/2 setup](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#enable-http2-over-https) |
 | Experimental multi-domain HTTP-01 certificate management | `acme` | [ACME](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/acme-http01.md) |
 | Native windows and root event loop | `native-winit` | [Mixed Hosts](https://github.com/bohewu/yetlet/blob/master/examples/external-consumers/native-hosts/README.md) |

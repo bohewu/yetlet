@@ -3,7 +3,7 @@
 Apply native endpoint/group rate limits using explicit per-process memory
 budgets. Configuration reuse and shared accounting are separate choices.
 
-**Experimental SDK module.** Included in `yetlet` SDK `1.0.0-rc.3`;
+**Experimental SDK module.** Included in `yetlet` SDK `1.0.0-rc.4`;
 use the documented feature/target and source matching the version you consume.
 
 
