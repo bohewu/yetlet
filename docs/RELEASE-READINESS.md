@@ -84,6 +84,33 @@ archives above were unsigned at this checkpoint. The
 [RC.2 publication record](SDK-RC2-HOSTED-RECORD.md) links the subsequent signing,
 independent verification, and registry consumer results.
 
+### SDK 1.0.0-rc.3 hosted qualification
+
+The RC.3 source is `a8051f502291c8c265f46cb8c7cf7f75a6338924` from
+[PR #141](https://github.com/bohewu/yetlet/pull/141). The remote tag
+`v1.0.0-rc.3` resolves to that commit. Master
+[Rust CI](https://github.com/bohewu/yetlet/actions/runs/47007202667),
+[CodeQL](https://github.com/bohewu/yetlet/actions/runs/47007202664), and
+[documentation CI](https://github.com/bohewu/yetlet/actions/runs/47007202725)
+passed. The [unsigned package build](https://github.com/bohewu/yetlet/actions/runs/47008510428/attempts/1)
+produced these archives.
+
+| Unsigned package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `yetlet-1.0.0-rc.3.crate` | 365439 | `ada5afb713f5528ae23468256da71170a66429ede86f70941d7697ef3bb8e570` |
+| `yetlet-browser-1.0.0-rc.3.crate` | 54111 | `f76dd73dd58717a748dbe89aed854e194fb880ab23378fc047bf850dad3ef661` |
+
+Compared with the local archive rehearsal after the final Axum guide edit,
+Core differs only in VCS metadata. Browser differs in VCS metadata and the Core
+checksum in its packaged lock, which binds the exact hosted Core archive.
+RustSec audits of both hosted package locks passed with zero vulnerabilities
+and zero warnings.
+
+The offline rehearsal used earlier archive digests for released CLI `0.4.2`
+explicit and default SDK selection, Native and Service smoke tests, Chrome
+Wasm, CSP and keyed reordering checks, and the alpha.9 upgrade. The final
+source edit was confined to the Axum guide.
+
 ### Approved 1.0 compatibility scope
 
 Apply SemVer to the documented Rust APIs and behavior below for the `yetlet`
