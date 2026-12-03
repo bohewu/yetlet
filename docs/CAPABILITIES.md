@@ -1,7 +1,7 @@
 # Current capability and API carrier map
 
-Updated: 2026-11-29. The published Experimental SDK has two implementation packages:
-`yetlet` and `yetlet-browser`, version `1.0.0-rc.2`, available from crates.io.
+Updated: 2026-12-03. The published Experimental SDK has two implementation packages:
+`yetlet` and `yetlet-browser`, version `1.0.0-rc.3`, available from crates.io.
 Core defaults are empty. Browser defaults select DOM and thereby Core View.
 Native Web, HTML rendering and GPU/action integrations have explicit feature
 selection and startup wiring. The map below covers both packages in the checkout.
@@ -32,7 +32,7 @@ The original YT-245 preparation selects local SDK `0.9.0-alpha.7` contents;
 these typed constructors are now distributed rather than checkout-only.
 
 
-Published SDKrc.2/CLI0.4.2 artifacts serve separate roles. The independent CLI
+Published SDKrc.3/CLI0.4.2 artifacts serve separate roles. The independent CLI
 ships native/browser Style templates and a private app generator. The Style
 walkthroughs verify SDK alpha.7 with exact app pins and locks. The
 [Style Showcase](../examples/style-showcase/README.md) remains a checkout sample.
@@ -43,7 +43,7 @@ external build-time CSS; ordinary CSS remains the default and supplies unsupport
 syntax. There is no public style crate, renderer change or runtime style injection.
 
 The published SDK includes built-in Core composition with `HostGroup`, custom Hosts
-and `ResourceGroup`. The [RC.2 publication record](SDK-RC2-HOSTED-RECORD.md)
+and `ResourceGroup`. The [RC.3 publication record](SDK-RC3-HOSTED-RECORD.md)
 identifies the public package pair. The [workspace manifest](../Cargo.toml)
 selects the version prepared for the checkout. YT-288 removes the
 composition feature opt-in. [YT-289](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#17-yt-289--optional-view-and-browser-feature-isolation)
@@ -100,8 +100,8 @@ the [compatibility guide](COMPATIBILITY.md).
 | `yetlet::actions` | `actions`: transport-neutral Command/ActionExecutor/LocalExecutor; the executor selects its associated Error | Yes | [Actions guide](../crates/yetlet/guides/actions.md) |
 | `yetlet::actions_http` | `actions-http`: HTTP ActionError and serialized API error envelopes; Browser `actions` forwards this contract | No; separated from the former Actions carrier | [Actions guide](../crates/yetlet/guides/actions.md), [YT-290](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#18-yt-290--optional-web-and-http-protocol-ownership) |
 | `yetlet::web` | `web`: native App, managed WebHost, request context, Axum/Tower routing and advanced HttpWorker; add `html` for Page/document/View rendering | Yes; formerly `server_axum` | [Web guide](../crates/yetlet/guides/server-axum.md) |
-| `yetlet/web-tls` and `yetlet/web-http2` | Experimental managed HTTPS. Published rc.2 supports fixed or reloadable single-identity certificates. The rc.3 checkout adds SNI, HTTPS startup probes, and HTTP/2 as a separate opt-in. | No | [Web guide](../crates/yetlet/guides/server-axum.md#per-host-https) |
-| `yetlet::acme` | Experimental managed HTTP-01 provisioning and renewal. Published rc.2 covers one site. The rc.3 checkout can manage several domains on one listener. | No | [ACME guide](../crates/yetlet/guides/acme-http01.md) |
+| `yetlet/web-tls` and `yetlet/web-http2` | Experimental managed HTTPS with fixed or reloadable TLS identities. Published rc.3 supports SNI, HTTPS startup probes, and HTTP/2 as a separate opt-in. | No | [Web guide](../crates/yetlet/guides/server-axum.md#per-host-https) |
+| `yetlet::acme` | Experimental managed HTTP-01 provisioning and renewal for several domains on one listener in published rc.3. | No | [ACME guide](../crates/yetlet/guides/acme-http01.md) |
 | `yetlet::command_bridge` | `command-bridge`: native bounded command admission and immutable snapshots; independent of HTTP and ActionExecutor | No | [Native integration contract](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#20-yt-292--optional-native-udp-and-custom-host-integration) |
 | `yetlet::udp` | `udp`: managed UdpHost and explicit low-level UdpEndpoint; std-only bounded nonblocking progress | No | [Native consumer](../examples/external-consumers/native-hosts/README.md) |
 | `yetlet::native_winit` | `native-winit`: one caller-thread NativeHost loop with multiple windows; no renderer or Web runtime | No | [Native integration contract](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#20-yt-292--optional-native-udp-and-custom-host-integration) |

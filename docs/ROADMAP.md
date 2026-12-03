@@ -62,8 +62,8 @@ the pre-review archive and compatibility evidence. The independent
 (YT-296) followed in that order. Both passed registry consumers. The [alpha.9 Reader Edition](GITHUB-PAGES-PUBLICATION.md#sdk-alpha9-and-cli-042-reader-rollover--2026-11-23) was verified on the published pair. PR #108
 delivered the README and Pages sources. Public readback matched the deployment.
 
-[SDK rc.2 publication and registry consumers](SDK-RC2-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-11-29)
-passed. The Reader Edition selects rc.2 with CLI 0.4.2. The live guide
+[SDK rc.3 publication and registry consumers](SDK-RC3-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-03)
+passed. The Reader Edition selects rc.3 with CLI 0.4.2. The live guide
 labels its deployed edition and source commit.
 
 ### Planned delivery follow-through

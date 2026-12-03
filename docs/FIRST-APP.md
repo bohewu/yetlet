@@ -1,9 +1,9 @@
 # Build your first Yetlet app
 
 Create a standalone native SSR app with the published source-installed CLI and
-`yetlet` SDK `1.0.0-rc.2`. This Linux/POSIX walkthrough uses the existing
+`yetlet` SDK `1.0.0-rc.3`. This Linux/POSIX walkthrough uses the existing
 scaffold; the app needs no local SDK source or Cargo path overrides. APIs remain
-Experimental. CLI `0.4.2` and SDK `1.0.0-rc.2` have independent versions.
+Experimental. CLI `0.4.2` and SDK `1.0.0-rc.3` have independent versions.
 
 For an app whose UI and state run in the browser without a native HTTP backend,
 choose the separate [browser-only WASM walkthrough](BROWSER-APP.md).
@@ -62,7 +62,7 @@ env PATH="$yetlet_rust_bin:$PATH" yetlet doctor --json
 ```
 
 For an isolated prefix, add `--root /absolute/owned/cli-prefix` to the install
-command and invoke `/absolute/owned/cli-prefix/bin/yetlet`. The CLI version is independent of SDK `1.0.0-rc.2`. CLI 0.4.2 itself
+command and invoke `/absolute/owned/cli-prefix/bin/yetlet`. The CLI version is independent of SDK `1.0.0-rc.3`. CLI 0.4.2 itself
 builds against SDK alpha.8 and resolves the application's SDK separately.
 `--locked` allows downloading locked dependencies. A version or doctor result
 identifies a tool/environment, not application readiness. For a Rustup setup,
@@ -82,7 +82,7 @@ parent and skip its creation.
 ```sh
 yetlet_parent="$HOME/yetlet-first-apps"
 mkdir -m 700 "$yetlet_parent"
-env PATH="$yetlet_rust_bin:$PATH" yetlet new firstapp --parent "$yetlet_parent" --sdk-version 1.0.0-rc.2
+env PATH="$yetlet_rust_bin:$PATH" yetlet new firstapp --parent "$yetlet_parent" --sdk-version 1.0.0-rc.3
 yetlet_app="$yetlet_parent/firstapp"
 ```
 
@@ -92,7 +92,7 @@ Plain `new` selects the existing native template. It writes `Cargo.toml`,
 server. The app declares its own
 standalone `[workspace]`; it is not added to Yetlet's workspace.
 
-With SDK `1.0.0-rc.2`, the generated `src/main.rs` imports `yetlet::web`,
+With SDK `1.0.0-rc.3`, the generated `src/main.rs` imports `yetlet::web`,
 registers both routes and calls `.serve().await`. The receipt records
 `"startup_profile": "web-app-serve"`.
 [Application startup API](API-REFERENCE.md#published-application-startup)
@@ -109,7 +109,7 @@ the optional runtime Settings loader. This path needs no `--settings`,
 
 ### 3. Prepare the app lock/cache, then build and run
 
-The generated manifest already selects `yetlet = "=1.0.0-rc.2"` from crates.io
+The generated manifest already selects `yetlet = "=1.0.0-rc.3"` from crates.io
 with defaults disabled and features `web` and `html`. Keep that feature selection. No manifest
 editing, SDK checkout, `[patch]` or path override is required. Work in the new
 app directory, outside the Yetlet checkout:
@@ -232,7 +232,7 @@ scaffold into an exporter. There is no `yetlet new --static` option.
 
 Start with the [standalone static-site example](../examples/static-site/README.md)
 and its explicit `site-export` binary, using the same published SDK
-`1.0.0-rc.2`. Its [exporter source](../examples/static-site/src/main.rs)
+`1.0.0-rc.3`. Its [exporter source](../examples/static-site/src/main.rs)
 shows finite public pages/assets and escaped Views. After preparing that
 application's own lock/cache, run from its protected directory with the
 installed CLI and selected physical Rust toolchain:
@@ -279,7 +279,7 @@ state and private business data out of exported Views and assets.
 
 The [CLI 0.4.2 publication record](CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
 records the registry-only installation. The
-[SDK rc.2 consumer](SDK-RC2-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-11-29)
-records Linux native SSR, Service health endpoints and Chrome/Wasm verification.
+[SDK rc.3 consumer](SDK-RC3-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-03)
+records Linux native SSR and Chrome/Wasm verification.
 The earlier isolated CLI 0.4.0 first-app check retains its original scope in the
 [historical CLI 0.4.0 record](CLI-040-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-12).
