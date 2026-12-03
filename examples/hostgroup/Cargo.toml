@@ -12,6 +12,10 @@ resolver = "3"
 default = []
 web = ["yetlet/web", "dep:tokio"]
 
+[[example]]
+name = "background-worker"
+required-features = ["web"]
+
 [dependencies]
-yetlet = { version = "=0.9.0-alpha.9", default-features = false }
-tokio = { version = "=1.53.3", default-features = false, features = ["macros", "rt", "signal"], optional = true }
+yetlet = { version = "=1.0.0-rc.3", default-features = false }
+tokio = { version = "=1.53.3", default-features = false, features = ["macros", "rt", "signal", "sync", "time"], optional = true }
