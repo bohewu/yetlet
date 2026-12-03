@@ -2,7 +2,7 @@
 
 **Static export has been available since published CLI `0.2.0` (YT-223/YT-229).**
 CLI `0.1.1` does not implement build --static. This reference application is
-explicitly pinned to the reader SDK `1.0.0-rc.2` in [Cargo.toml](Cargo.toml) alongside the introductory guide and
+explicitly pinned to the reader SDK `1.0.0-rc.3` in [Cargo.toml](Cargo.toml) alongside the introductory guide and
 can be copied outside the repository without SDK source/path overrides.
 See the [static export contract](../../docs/CLI-CONTRACT.md#historical-static-export-protocol-and-guardrails) and
 [historical implementation evidence](https://github.com/bohewu/yetlet/blob/b9873f15bcfd4c36a2274508ef7517e5a83b807b/docs/YT-223-STATIC-HTML-IMPLEMENTATION.md).

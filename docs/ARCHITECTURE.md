@@ -1,6 +1,6 @@
 # Yetlet Architecture
 
-**Status:** Experimental. **Published SDK:** `1.0.0-rc.2` (`yetlet` / `yetlet-browser`).
+**Status:** Experimental. **Published SDK:** `1.0.0-rc.3` (`yetlet` / `yetlet-browser`).
 **Published CLI:** `0.4.2` (`yetlet-cli`).
 [Release readiness](RELEASE-READINESS.md) links the accepted publication records.
 M0–M9 implementation, selected M10 qualification and five application-owned

@@ -1,7 +1,7 @@
 # Current API reference
 
-Updated: 2026-11-29. This map distinguishes the published Experimental two-package
-SDK (`1.0.0-rc.2`) from independent CLI tooling and checkout samples. `yetlet` contains the shared View and opt-in
+Updated on 2026-12-03. This map distinguishes the published Experimental two-package
+SDK (`1.0.0-rc.3`) from independent CLI tooling and checkout samples. `yetlet` contains the shared View and opt-in
 native capabilities; `yetlet-browser` contains browser integrations and depends
 one-way on the same View. Both packages are available from crates.io at this version.
 Earlier release tags retain their original layouts and evidence.
@@ -194,7 +194,7 @@ companion. Both packages are built from the repository.
 
 ## CLI Style authoring and checkout Showcase
 
-Published SDKrc.2/CLI0.4.2 artifacts serve separate roles. The Reader
+Published SDKrc.3/CLI0.4.2 artifacts serve separate roles. The Reader
 Edition uses the pair selected in the site manifest.
 Application-owned Rust CSS first shipped in CLI `0.3.0`. The CLI ships Native
 and Browser Style templates with a private build-time generator, build/watch
