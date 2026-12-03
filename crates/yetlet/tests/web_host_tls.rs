@@ -22,7 +22,11 @@ use axum::{
 };
 use futures::{StreamExt, channel::mpsc};
 use rcgen::{BasicConstraints, Certificate, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
-use rustls::{AlertDescription, ClientConfig, HandshakeKind, RootCertStore, pki_types::ServerName};
+use rustls::{
+    AlertDescription, ClientConfig, HandshakeKind, NamedGroup, RootCertStore,
+    crypto::{CryptoProvider, ring},
+    pki_types::ServerName,
+};
 use tokio::{
     io::{
         AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt,
@@ -37,8 +41,8 @@ use yetlet::{
     HostGroup,
     composition::{HostBuildError, HostOperation, StartStatus},
     web::{
-        App, HttpProbe, HttpsProbe, WebDriver, WebHandle, WebHost, WebTls, WebTlsConnectionInfo,
-        WebTlsSniIdentity,
+        App, HttpProbe, HttpsProbe, WebDriver, WebHandle, WebHost, WebTls, WebTlsBuilder,
+        WebTlsConnectionInfo, WebTlsSniIdentity,
         middleware::{Hsts, with_hsts},
     },
 };
@@ -67,8 +71,21 @@ fn leaf_for(ca: &CertifiedIssuer<'_, KeyPair>, name: &str) -> (Certificate, Stri
     (cert, key.serialize_pem())
 }
 
+// Exercise the same rotation paths with classical-only and hybrid builds.
+fn rotation_builder() -> WebTlsBuilder {
+    let builder = WebTls::builder();
+    #[cfg(feature = "web-tls-post-quantum")]
+    let builder = builder.with_post_quantum_key_exchange();
+    builder
+}
+
+#[cfg(feature = "web-tls-post-quantum")]
+const ROTATION_GROUP: NamedGroup = NamedGroup::X25519MLKEM768;
+#[cfg(not(feature = "web-tls-post-quantum"))]
+const ROTATION_GROUP: NamedGroup = NamedGroup::X25519;
+
 fn client(ca: &CertifiedIssuer<'_, KeyPair>) -> TlsConnector {
-    configured_client(ca, true, &[])
+    client_with_provider(ca, true, &[], ring::default_provider())
 }
 
 fn configured_client(
@@ -76,14 +93,31 @@ fn configured_client(
     enable_sni: bool,
     alpn_protocols: &[&[u8]],
 ) -> TlsConnector {
+    #[cfg(not(feature = "web-tls-post-quantum"))]
+    let provider = ring::default_provider();
+    #[cfg(feature = "web-tls-post-quantum")]
+    let provider = {
+        use rustls::crypto::aws_lc_rs::{self, kx_group};
+        let mut provider = aws_lc_rs::default_provider();
+        provider.kx_groups = vec![kx_group::X25519MLKEM768, kx_group::X25519];
+        provider
+    };
+    client_with_provider(ca, enable_sni, alpn_protocols, provider)
+}
+
+fn client_with_provider(
+    ca: &CertifiedIssuer<'_, KeyPair>,
+    enable_sni: bool,
+    alpn_protocols: &[&[u8]],
+    provider: CryptoProvider,
+) -> TlsConnector {
     let mut roots = RootCertStore::empty();
     roots.add(ca.der().clone()).unwrap();
-    let mut config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+    let mut config = ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     config.enable_sni = enable_sni;
     config.alpn_protocols = alpn_protocols.iter().map(|p| p.to_vec()).collect();
     TlsConnector::from(Arc::new(config))
@@ -106,6 +140,18 @@ fn assert_leaf(stream: &TlsStream<TcpStream>, expected: &Certificate) {
     let session = stream.get_ref().1;
     assert_eq!(session.handshake_kind(), Some(HandshakeKind::Full));
     assert_eq!(session.peer_certificates().unwrap()[0], *expected.der());
+}
+
+fn assert_group(stream: &TlsStream<TcpStream>, expected: NamedGroup) {
+    let session = stream.get_ref().1;
+    assert_eq!(
+        session.protocol_version(),
+        Some(rustls::ProtocolVersion::TLSv1_3)
+    );
+    assert_eq!(
+        session.negotiated_key_exchange_group().unwrap().name(),
+        expected
+    );
 }
 
 // HTTP/1.0 provides a close-delimited SSE body, so each line read below comes
@@ -447,6 +493,7 @@ async fn one_group_serves_plain_http_and_fixed_verified_https() {
             assert!(connect(&client, endpoint, "wrong.invalid").await.is_err());
             let secure = connect(&client, endpoint, NAME).await.unwrap();
             assert_leaf(&secure, &fixed);
+            assert_group(&secure, NamedGroup::X25519);
             assert_eq!(
                 secure.get_ref().1.alpn_protocol(),
                 cfg!(feature = "web-http2").then_some(b"http/1.1".as_slice())
@@ -478,7 +525,9 @@ async fn rotation_preserves_the_open_sse_response_and_drains_on_shutdown() {
     let (first, first_key) = leaf(&ca);
     let (second, second_key) = leaf(&ca);
     assert_ne!(first.der(), second.der());
-    let (tls, reload) = WebTls::reloadable(first.pem().as_bytes(), first_key.as_bytes()).unwrap();
+    let (tls, reload) = rotation_builder()
+        .reloadable(first.pem().as_bytes(), first_key.as_bytes())
+        .unwrap();
 
     let (events, receiver) = mpsc::unbounded::<&'static str>();
     let receiver = Arc::new(Mutex::new(Some(receiver)));
@@ -513,6 +562,7 @@ async fn rotation_preserves_the_open_sse_response_and_drains_on_shutdown() {
             let mut stalled = TcpStream::connect(addr).await.unwrap();
             let mut stream = connect(&client, addr, NAME).await.unwrap();
             assert_leaf(&stream, &first);
+            assert_group(&stream, NamedGroup::X25519);
             request(&mut stream, "/events", NAME).await;
             let mut sse = BufReader::new(stream);
             events.unbounded_send("before").unwrap();
@@ -541,6 +591,7 @@ async fn rotation_preserves_the_open_sse_response_and_drains_on_shutdown() {
             let dual_protocol = configured_client(&ca, true, &[b"http/1.1", b"h2"]);
             let fresh = connect(&dual_protocol, addr, NAME).await.unwrap();
             assert_leaf(&fresh, &second);
+            assert_group(&fresh, ROTATION_GROUP);
             assert_eq!(
                 fresh.get_ref().1.alpn_protocol(),
                 cfg!(feature = "web-http2").then_some(b"h2".as_slice())
@@ -601,7 +652,9 @@ async fn sni_rotation_changes_one_identity_and_keeps_open_sse() {
     let original_a = WebTlsSniIdentity::new(NAME_A, first_pem.as_bytes(), a_first_key.as_bytes());
     let changed_a = WebTlsSniIdentity::new(NAME_A, next_pem.as_bytes(), a_next_key.as_bytes());
     let original_b = WebTlsSniIdentity::new(NAME_B, b_pem.as_bytes(), b_key.as_bytes());
-    let (tls, reload) = WebTls::reloadable_sni(&[original_a, original_b]).unwrap();
+    let (tls, reload) = rotation_builder()
+        .reloadable_sni(&[original_a, original_b])
+        .unwrap();
 
     let (events, receiver) = mpsc::unbounded::<&'static str>();
     let receiver = Arc::new(Mutex::new(Some(receiver)));
@@ -630,7 +683,7 @@ async fn sni_rotation_changes_one_identity_and_keeps_open_sse() {
         );
         let exchange = async {
             let addr = handle.local_addr().unwrap();
-            let client = client(&ca);
+            let client = configured_client(&ca, true, &[]);
             let no_sni = configured_client(&ca, false, &[]);
             for (connector, name) in [(&client, "unknown.example.test"), (&no_sni, NAME_A)] {
                 let error = connect(connector, addr, name).await.unwrap_err();
@@ -647,6 +700,7 @@ async fn sni_rotation_changes_one_identity_and_keeps_open_sse() {
 
             let mut a = connect(&client, addr, "A.Example.Test").await.unwrap();
             assert_leaf(&a, &a_first);
+            assert_group(&a, ROTATION_GROUP);
             let mut existing_b = connect(&client, addr, NAME_B).await.unwrap();
             assert_leaf(&existing_b, &b);
             request(&mut a, "/events", NAME_A).await;
@@ -667,7 +721,9 @@ async fn sni_rotation_changes_one_identity_and_keeps_open_sse() {
             assert_leaf(&connect(&fresh_client, addr, NAME_B).await.unwrap(), &b);
 
             reload.reload(&[changed_a, original_b]).unwrap();
-            assert_leaf(&connect(&client, addr, NAME_A).await.unwrap(), &a_next);
+            let replacement = connect(&client, addr, NAME_A).await.unwrap();
+            assert_leaf(&replacement, &a_next);
+            assert_group(&replacement, ROTATION_GROUP);
             assert_leaf(&connect(&client, addr, NAME_B).await.unwrap(), &b);
             request(&mut existing_b, "/", NAME_B).await;
             let mut response_b = BufReader::new(existing_b);
@@ -725,7 +781,9 @@ async fn https_negotiates_h2_and_http11_and_keeps_h2_serving_across_sni_reload()
     let site_a = WebTlsSniIdentity::new(NAME_A, pem_a.as_bytes(), key_a.as_bytes());
     let site_b = WebTlsSniIdentity::new(NAME_B, pem_b.as_bytes(), key_b.as_bytes());
     let next_a = WebTlsSniIdentity::new(NAME_A, pem_next.as_bytes(), key_next.as_bytes());
-    let (tls, reload) = WebTls::reloadable_sni(&[site_a, site_b]).unwrap();
+    let (tls, reload) = rotation_builder()
+        .reloadable_sni(&[site_a, site_b])
+        .unwrap();
     let host = App::new()
         .get("/", || async { "ok" })
         .into_host()
@@ -746,6 +804,7 @@ async fn https_negotiates_h2_and_http11_and_keeps_h2_serving_across_sni_reload()
             let dual_protocol = configured_client(&ca, true, &[b"http/1.1", b"h2"]);
             let first = connect(&dual_protocol, addr, NAME_A).await.unwrap();
             assert_leaf(&first, &a);
+            assert_group(&first, ROTATION_GROUP);
             assert_eq!(first.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
             let (mut sender, driver) = h2::client::handshake(first).await.unwrap();
             let requests = async {
@@ -754,6 +813,7 @@ async fn https_negotiates_h2_and_http11_and_keeps_h2_serving_across_sni_reload()
                 let http11 = configured_client(&ca, true, &[b"http/1.1"]);
                 let mut other = connect(&http11, addr, NAME_B).await.unwrap();
                 assert_leaf(&other, &b);
+                assert_group(&other, ROTATION_GROUP);
                 assert_eq!(
                     other.get_ref().1.alpn_protocol(),
                     Some(b"http/1.1".as_slice())
@@ -775,6 +835,7 @@ async fn https_negotiates_h2_and_http11_and_keeps_h2_serving_across_sni_reload()
                 let fresh_client = configured_client(&ca, true, &[b"http/1.1", b"h2"]);
                 let fresh = connect(&fresh_client, addr, NAME_A).await.unwrap();
                 assert_leaf(&fresh, &next);
+                assert_group(&fresh, ROTATION_GROUP);
                 assert_eq!(fresh.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
                 h2_get(&mut sender).await;
                 stop.request_shutdown();

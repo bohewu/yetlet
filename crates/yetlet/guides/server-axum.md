@@ -24,6 +24,7 @@ WASM target or optional provider is required for this path.
 |---|---|
 | `web` | `App`, managed `WebHost`, native extractors/responses, RequestContext, Router/Tower integration and advanced `HttpWorker`; no View or HTML |
 | `web-tls` | Experimental managed HTTPS with fixed or reloadable SNI certificates and optional startup probes |
+| `web-tls-post-quantum` | Source-only experimental hybrid TLS 1.3 key agreement ([per-host opt-in](#enable-hybrid-post-quantum-key-agreement)) |
 | `web-http2` | Experimental managed HTTPS with HTTP/2 and HTTP/1.1 ([setup](#enable-http2-over-https)) |
 | `acme` | Experimental HTTP-01 provisioning and renewal for one or more names ([guide](acme-http01.md)) |
 | `html` | Pure HTML serialization with View; no HTTP serving |
@@ -162,6 +163,40 @@ ongoing monitoring or certificate rotation.
 Use `HttpProbe` with plain HTTP and `HttpsProbe` with TLS. A transport
 mismatch fails `HostGroup::build()` before the listener binds. If both
 probe builders are called, the last one selects the startup check.
+
+### Enable hybrid post-quantum key agreement
+
+This capability is source-only as of published SDK `1.0.0-rc.3`. Enable the
+default-off `web-tls-post-quantum` Cargo feature, which includes `web-tls`, then
+opt in for each managed Host that needs hybrid key agreement.
+
+```rust
+use yetlet::web::{WebError, WebTls};
+
+fn hybrid_tls(chain: &[u8], key: &[u8]) -> Result<WebTls, WebError> {
+    WebTls::builder()
+        .with_post_quantum_key_exchange()
+        .fixed(chain, key)
+}
+```
+
+Pass the resulting configuration to `WebHost::with_tls`. The builder offers
+four build methods matching the direct constructors. Use `fixed`, `reloadable`,
+`fixed_sni`, or `reloadable_sni`. The direct constructors and an unmodified
+builder continue to use Ring's classical configuration, even in a build with
+the feature enabled. Reloading the certificate or SNI map retains the Host's
+selected key agreement configuration.
+
+The hybrid configuration adds the AWS-LC `X25519MLKEM768` group for TLS 1.3
+as specified in [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html).
+Ring continues to handle certificates, signatures and classical groups. TLS 1.3
+group selection follows the client's offered group order among mutually
+supported groups. A classical-only client can still connect using a shared
+classical group.
+
+The managed Host uses its own provider configuration. If your application also
+enables `session-redis-tls`, configure its process-wide provider before opening
+a Redis or Valkey TLS connection. See [provider selection for Redis and Valkey](session-redis.md#select-a-provider-when-combining-tls-features).
 
 ### Enable HTTP/2 over HTTPS
 

@@ -18,7 +18,7 @@ upgrade the provider to a production or HA guarantee.
 
 ## API and application responsibilities
 
-- Construct `RedisSessionConfig::new(namespace, cookie_scope, ttl, max_in_flight, payload_limit)` and explicitly connect `RedisSessionManager::<T>::connect(endpoint, config).await`. The endpoint is never included in provider errors/Debug. Default mode accepts `redis://`. The optional `session-redis-tls` feature additionally admits checked `rediss://` using native Rustls/Ring and native trust roots; insecure URL fragments reject. Deployment/ACL/recovery qualification remains separately scoped.
+- Construct `RedisSessionConfig::new(namespace, cookie_scope, ttl, max_in_flight, payload_limit)` and explicitly connect `RedisSessionManager::<T>::connect(endpoint, config).await`. The endpoint is never included in provider errors/Debug. Default mode accepts `redis://`. The optional `session-redis-tls` feature additionally admits checked `rediss://` using Rustls and native trust roots; insecure URL fragments reject. Deployment/ACL/recovery qualification remains separately scoped.
 - `manager.scoped(app)` applies native Axum middleware only to existing routes. `Extension<RedisSession<T>>` or the typed request extension exposes the handle. Routes outside the scope are independent.
 - `open` only parses the configured cookie. `read().await` always loads authoritative Redis state; missing/invalid state never silently creates a Session. An application must explicitly call `create(value).await` after its own policy checks. An active identity requires `replace_and_rotate` instead of another create.
 - `try_update(|state| Result<R, E>).await` invokes the closure once, commits by CAS and returns its original `R` only after acknowledged success. Application rejection writes nothing. Conflict is explicit; callbacks are never automatically replayed. A synchronous callback must not block the async executor; external side effects are not rolled back.
@@ -94,11 +94,11 @@ Reviewer PASS has zero issues/required followups, Done at bounded research scope
 ## Optional native TLS — isolated cross-host reference
 
 Select `features = ["session-redis-tls"]` explicitly and supply `rediss://` through a trusted
-private input. The existing connect API, Session/Lua/admission semantics and
-errors stay unchanged. No TLS backend is installed for the default graph.
-The feature selects the mature native Rustls/Ring backend, standard certificate/
-hostname verification and TLS1.2/1.3, with native trust roots; it rejects insecure
-URL fragments rather than accepting a verification bypass. Applications own
+private input. The existing connect API and Session/Lua/admission semantics
+apply. TLS is outside the default dependency graph. Standard certificate and
+hostname verification use Rustls and native trust roots with TLS 1.2/1.3. In a
+build with only the Ring backend, Rustls selects Ring automatically. The
+provider rejects insecure URL fragments. Applications own
 trust-root selection, server authentication/ACL, secret input and lifecycle. The
 application identity needs direct `TIME` permission: `Store::prepare` reads the
 server clock before a mutation, separately from Lua execution. A namespace-
@@ -111,6 +111,36 @@ unchanged provider lifecycle after only `+time`. That local router/TCP test is
 separate from the later independently reviewed cross-host Auth/restart qualification.
 Endpoints/passwords must not be printed or serialized. No custom crypto, parser,
 public factory or automatic upgrade of a plaintext endpoint is added.
+
+### Select a provider when combining TLS features
+
+In a source build that enables both `session-redis-tls` and
+`web-tls-post-quantum`, the application must install a process-wide Rustls
+provider before calling `RedisSessionManager::connect` with a `rediss://` URL.
+Without an installed provider, this connection attempt returns
+`RedisSessionError::Configuration`. The SDK leaves provider installation to the
+application. Plain `redis://` connections and the original Ring-only TLS
+feature selection work as before.
+
+For example, add a direct Rustls dependency to the consuming application's
+manifest and choose Ring at startup.
+
+```toml
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+```
+
+```rust
+rustls::crypto::ring::default_provider()
+    .install_default()
+    .expect("select Ring at application startup");
+```
+
+Call this once during application startup, before any component relies on the
+Rustls default. This choice applies to clients using the process default.
+[Managed WebHost hybrid TLS](server-axum.md#enable-hybrid-post-quantum-key-agreement)
+selects its configuration per Host.
+
+### Isolated TLS fixtures
 
 The ignored native ACL and restart fixtures use semantic, test-only names:
 `session_acl_app` for the named user, `session_acl` for its Cookie scope,

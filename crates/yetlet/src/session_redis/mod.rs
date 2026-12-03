@@ -210,8 +210,11 @@ fn private_headers(response: &mut Response) {
 
 impl<T: Serialize + DeserializeOwned + Clone + Send + Sync + 'static> RedisSessionManager<T> {
     /// Endpoint is application-owned and never included in errors or Debug.
-    /// Single-primary redis:// remains the default private mode. Optional `tls`
-    /// admits checked rediss:// using native Rustls trust; insecure fragments reject.
+    /// Single-primary `redis://` is the default private mode. `session-redis-tls`
+    /// admits checked `rediss://` using native trust roots and rejects URL fragments.
+    /// When paired with `web-tls-post-quantum`, a `rediss://` endpoint
+    /// returns [`RedisSessionError::Configuration`] until the application selects
+    /// a process-wide Rustls crypto provider at startup.
     /// Deployment, ACL and persistence/recovery guarantees require separate evidence.
     pub async fn connect(
         endpoint: &str,
