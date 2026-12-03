@@ -146,6 +146,42 @@ async fn issued(manager: &Manager<Cart>) -> HeaderMap {
     headers(&r)
 }
 
+#[cfg(feature = "session-redis-tls")]
+#[tokio::test]
+#[ignore = "requires a disposable Redis TLS fixture with trusted, wrong-name and untrusted endpoints"]
+async fn rediss_checks_peer_identity_and_serves_session_operations() {
+    // The integration test is the consuming application. Standalone Redis uses
+    // its usual implicit Ring selection.
+    #[cfg(feature = "web-tls-post-quantum")]
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .expect("select Ring at application startup");
+
+    let endpoint = endpoint();
+    assert!(endpoint.starts_with("rediss://"));
+    let manager = Manager::<Cart>::connect(&endpoint, config(60_000, 1))
+        .await
+        .unwrap();
+    let cookie = issued(&manager).await;
+    assert_eq!(
+        manager.open(&cookie).unwrap().read().await.unwrap().count,
+        1
+    );
+    manager.shutdown().await.unwrap();
+
+    for key in ["YT_REDIS_TLS_WRONG_NAME_URL", "YT_REDIS_TLS_UNTRUSTED_URL"] {
+        let endpoint = std::env::var(key).expect(key);
+        assert!(endpoint.starts_with("rediss://"));
+        assert!(
+            matches!(
+                Manager::<Cart>::connect(&endpoint, config(60_000, 1)).await,
+                Err(Error::Unavailable)
+            ),
+            "{key}"
+        );
+    }
+}
+
 #[test]
 fn explicit_configuration_bounds_and_secure_name() {
     let c = RedisSessionConfig::new("app", "sid", Duration::from_secs(60), 2, 1024).unwrap();

@@ -47,10 +47,16 @@ impl WebTlsConnectionInfo {
 pub struct WebTls(watch::Receiver<Arc<ServerConfig>>);
 
 impl WebTls {
+    /// Start with this Host's Ring defaults. No process-wide provider is installed.
+    pub fn builder() -> WebTlsBuilder {
+        WebTlsBuilder {
+            provider: ring::default_provider(),
+        }
+    }
+
     /// Keep this certificate for the lifetime of the Host.
     pub fn fixed(chain_pem: &[u8], key_pem: &[u8]) -> Result<Self, WebError> {
-        let (tls, _) = Self::reloadable(chain_pem, key_pem)?;
-        Ok(tls)
+        Self::builder().fixed(chain_pem, key_pem)
     }
 
     /// Return the Host configuration and the handle that replaces its identity.
@@ -58,8 +64,7 @@ impl WebTls {
         chain_pem: &[u8],
         key_pem: &[u8],
     ) -> Result<(Self, WebTlsReloader), WebError> {
-        let (sender, receiver) = watch::channel(server_config(chain_pem, key_pem)?);
-        Ok((Self(receiver), WebTlsReloader(sender)))
+        Self::builder().reloadable(chain_pem, key_pem)
     }
 
     /// Select a fixed certificate by the client's TLS server name (SNI).
@@ -67,8 +72,7 @@ impl WebTls {
     /// At least one identity is required. Names are exact, case-insensitive DNS
     /// names without a trailing dot. Unknown or missing SNI fails the handshake.
     pub fn fixed_sni(identities: &[WebTlsSniIdentity<'_>]) -> Result<Self, WebError> {
-        let (tls, _) = Self::reloadable_sni(identities)?;
-        Ok(tls)
+        Self::builder().fixed_sni(identities)
     }
 
     /// Select certificates by SNI and return the handle that replaces the map.
@@ -78,8 +82,57 @@ impl WebTls {
     pub fn reloadable_sni(
         identities: &[WebTlsSniIdentity<'_>],
     ) -> Result<(Self, WebTlsSniReloader), WebError> {
-        let (sender, receiver) = watch::channel(sni_server_config(identities)?);
-        Ok((Self(receiver), WebTlsSniReloader(sender)))
+        Self::builder().reloadable_sni(identities)
+    }
+}
+
+/// Per-host key exchange selection for fixed and reloadable identities.
+pub struct WebTlsBuilder {
+    provider: CryptoProvider,
+}
+
+impl WebTlsBuilder {
+    /// Offer the AWS-LC X25519MLKEM768 hybrid group alongside Ring's classical groups.
+    /// The client's offer determines which shared group is negotiated.
+    #[cfg(feature = "web-tls-post-quantum")]
+    #[must_use]
+    pub fn with_post_quantum_key_exchange(mut self) -> Self {
+        use rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768;
+        self.provider.kx_groups = [&[X25519MLKEM768][..], ring::DEFAULT_KX_GROUPS].concat();
+        self
+    }
+
+    /// Build a fixed certificate configuration as in [`WebTls::fixed`].
+    pub fn fixed(self, chain_pem: &[u8], key_pem: &[u8]) -> Result<WebTls, WebError> {
+        let (tls, _) = self.reloadable(chain_pem, key_pem)?;
+        Ok(tls)
+    }
+
+    /// Build a reloadable certificate configuration as in [`WebTls::reloadable`].
+    pub fn reloadable(
+        self,
+        chain_pem: &[u8],
+        key_pem: &[u8],
+    ) -> Result<(WebTls, WebTlsReloader), WebError> {
+        let config = server_config(Arc::new(self.provider), chain_pem, key_pem)?;
+        let (sender, receiver) = watch::channel(config);
+        Ok((WebTls(receiver), WebTlsReloader(sender)))
+    }
+
+    /// Build a fixed SNI configuration as in [`WebTls::fixed_sni`].
+    pub fn fixed_sni(self, identities: &[WebTlsSniIdentity<'_>]) -> Result<WebTls, WebError> {
+        let (tls, _) = self.reloadable_sni(identities)?;
+        Ok(tls)
+    }
+
+    /// Build a reloadable SNI configuration as in [`WebTls::reloadable_sni`].
+    pub fn reloadable_sni(
+        self,
+        identities: &[WebTlsSniIdentity<'_>],
+    ) -> Result<(WebTls, WebTlsSniReloader), WebError> {
+        let config = sni_server_config(Arc::new(self.provider), identities)?;
+        let (sender, receiver) = watch::channel(config);
+        Ok((WebTls(receiver), WebTlsSniReloader(sender)))
     }
 }
 
@@ -110,7 +163,8 @@ impl WebTlsReloader {
     /// Atomically install a complete configuration for subsequently accepted TCP
     /// connections. A rejected certificate/key pair leaves the current one active.
     pub fn reload(&self, chain_pem: &[u8], key_pem: &[u8]) -> Result<(), WebError> {
-        publish(&self.0, server_config(chain_pem, key_pem)?)
+        let provider = self.0.borrow().crypto_provider().clone();
+        publish(&self.0, server_config(provider, chain_pem, key_pem)?)
     }
 }
 
@@ -122,7 +176,8 @@ impl WebTlsSniReloader {
     /// Validate the complete map and publish it atomically for newly accepted
     /// TCP connections. A rejected update leaves every previous identity active.
     pub fn reload(&self, identities: &[WebTlsSniIdentity<'_>]) -> Result<(), WebError> {
-        publish(&self.0, sni_server_config(identities)?)
+        let provider = self.0.borrow().crypto_provider().clone();
+        publish(&self.0, sni_server_config(provider, identities)?)
     }
 }
 
@@ -139,19 +194,25 @@ fn publish(
     Ok(())
 }
 
-fn server_config(chain_pem: &[u8], key_pem: &[u8]) -> Result<Arc<ServerConfig>, WebError> {
+fn server_config(
+    provider: Arc<CryptoProvider>,
+    chain_pem: &[u8],
+    key_pem: &[u8],
+) -> Result<Arc<ServerConfig>, WebError> {
     let (chain, key) = parse_identity(chain_pem, key_pem)?;
-    let config = server_builder(Arc::new(ring::default_provider()))?
+    let config = server_builder(provider)?
         .with_single_cert(chain, key)
         .map_err(invalid_tls)?;
     Ok(finish_server_config(config))
 }
 
-fn sni_server_config(identities: &[WebTlsSniIdentity<'_>]) -> Result<Arc<ServerConfig>, WebError> {
+fn sni_server_config(
+    provider: Arc<CryptoProvider>,
+    identities: &[WebTlsSniIdentity<'_>],
+) -> Result<Arc<ServerConfig>, WebError> {
     if identities.is_empty() {
         return Err(invalid_tls("expected at least one SNI identity").into());
     }
-    let provider = Arc::new(ring::default_provider());
     let mut resolver = ResolvesServerCertUsingSni::new();
     let mut names = HashSet::with_capacity(identities.len());
     for identity in identities {

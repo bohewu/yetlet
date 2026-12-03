@@ -113,6 +113,12 @@ impl Store {
         if !endpoint_supported(url) {
             return Err(Error::Configuration);
         }
+        // With both backends enabled, redis 1.7.1's implicit Rustls builder needs
+        // an application-selected process default before it can open a TLS connection.
+        #[cfg(all(feature = "session-redis-tls", feature = "web-tls-post-quantum"))]
+        if url.starts_with("rediss://") && rustls::crypto::CryptoProvider::get_default().is_none() {
+            return Err(Error::Configuration);
+        }
         let concurrency = config.max_in_flight;
         let client = redis::Client::open(url).map_err(|_| Error::Configuration)?;
         let connection_config = ConnectionManagerConfig::new()
@@ -565,13 +571,27 @@ fn endpoint_supported(url: &str) -> bool {
 #[cfg(test)]
 mod tls_selection_tests {
     use super::*;
-    #[cfg(feature = "session-redis-tls")]
+    #[cfg(all(feature = "session-redis-tls", not(feature = "web-tls-post-quantum")))]
     #[test]
     fn tls_backend_is_constructible_without_other_consumers() {
         let _ = rustls::ClientConfig::builder()
             .with_root_certificates(rustls::RootCertStore::empty())
             .with_no_client_auth();
     }
+    #[cfg(all(feature = "session-redis-tls", feature = "web-tls-post-quantum"))]
+    #[tokio::test]
+    async fn rediss_requires_an_application_default_when_both_providers_are_enabled() {
+        use crate::session_redis::RedisSessionManager;
+        use rustls::crypto::CryptoProvider;
+
+        assert!(CryptoProvider::get_default().is_none());
+        let config =
+            RedisSessionConfig::new("app", "sid", Duration::from_secs(60), 1, 1024).unwrap();
+        let result = RedisSessionManager::<String>::connect("rediss://localhost/", config).await;
+        assert!(matches!(result, Err(Error::Configuration)));
+        assert!(CryptoProvider::get_default().is_none());
+    }
+
     #[test]
     fn tls_endpoint_selection_and_no_insecure_fragment() {
         assert!(endpoint_supported("redis://127.0.0.1:6379/"));
