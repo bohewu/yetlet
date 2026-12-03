@@ -130,6 +130,113 @@ a universal durable business-commit receipt. See
 and [Board source](../examples/lab-operations-board/README.md#opt-in-request-and-sql-worker-tracing--yt-182)
 for exact opt-in activation and admitted scope.
 
+## Structured access logs
+
+Install [RequestIds](../crates/yetlet/guides/request-id.md) outermost so the
+logger receives the server-assigned ID. Wrap authorization, rate limiting and
+routing inside the logger so it observes their responses, including early 403
+and 429 results.
+
+From outside the SDK workspace, create a standalone example with the published
+Yetlet SDK 1.0.0-rc.3.
+
+```sh
+cargo new --bin yetlet-access-log
+cd yetlet-access-log
+cargo add 'yetlet@=1.0.0-rc.3' --no-default-features \
+    --features web,request-id,rate-limit
+cargo add axum@0.8 serde_json@1
+cargo add tokio@1 --features macros,net,rt
+```
+
+Save as `src/main.rs` and start it with `cargo run`.
+
+```rust
+use std::{net::SocketAddr, time::Duration};
+
+use axum::{
+    Extension, Router,
+    extract::{ConnectInfo, Request},
+    http::StatusCode,
+    middleware::{Next, from_fn},
+    response::Response,
+    routing::get,
+};
+use yetlet::{
+    rate_limit::{Budget, Key, Policy, RateLimitLayer},
+    request_id::{RequestId, RequestIds},
+    web::{App, middleware::with_global},
+};
+
+async fn access_log(
+    Extension(RequestId(id)): Extension<RequestId>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let peer_ip = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|peer| peer.0.ip());
+    let response = next.run(request).await;
+    eprintln!(
+        "{}",
+        serde_json::json!({
+            "request_id": id,
+            "site": "example",
+            "peer_ip": peer_ip,
+            "status": response.status().as_u16(),
+        })
+    );
+    response
+}
+
+async fn deny(_request: Request, _next: Next) -> StatusCode {
+    StatusCode::FORBIDDEN
+}
+
+async fn ok() -> &'static str {
+    "ok"
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let quota = RateLimitLayer::fixed_key(
+        Budget::new(Policy::new(Duration::from_secs(60), 1, 1)?),
+        Key::new("example")?,
+    );
+    let routes = Router::new()
+        .route("/", get(ok))
+        .route("/restricted", get(ok).route_layer(from_fn(deny)))
+        .route("/limited", get(ok).route_layer(quota));
+    let observed = with_global(routes, from_fn(access_log));
+    let router = RequestIds::new().global(App::from_router(observed));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:7878").await?;
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
+    Ok(())
+}
+```
+
+Make these requests within one minute of each other after a fresh start.
+
+```sh
+curl -i http://127.0.0.1:7878/
+curl -i http://127.0.0.1:7878/restricted
+curl -i http://127.0.0.1:7878/limited
+curl -i http://127.0.0.1:7878/limited
+```
+
+The statuses are 200, 403, 200 and 429. Each `x-yetlet-request-id` response
+header matches `request_id` on one JSON log line. The sample records
+response creation. `peer_ip` is the direct TCP peer and identifies the
+proxy when one connects on the client's behalf. The example uses a fixed site
+label. A multi-site app can log the validated site it routed to. Choose fields
+and retention using the
+[logging and privacy guidance](THREAT-MODEL.md#13-logging-audit-metrics-and-privacy).
+
 ## Authentication, Session and quota HTTP failure ordering
 
 A guarded HTTP integration must select middleware and admission
