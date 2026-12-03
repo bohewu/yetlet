@@ -29,6 +29,11 @@ WASM target or optional provider is required for this path.
 | `html` | Pure HTML serialization with View; no HTTP serving |
 | `web,html` | Web plus `Page`, `App::page`, document/render helpers and View-related prelude imports |
 
+Yetlet `1.0.0-rc.2` supports fixed and reloadable single-identity TLS,
+single-site ACME HTTP-01, and `Page` asset helpers. SNI, HTTPS startup probes,
+HTTP/2, multi-domain ACME, HSTS, and `Page::with_csp` require version
+`1.0.0-rc.3` or later.
+
 An API-only application can use the Web prelude or explicit imports without
 enabling HTML:
 
