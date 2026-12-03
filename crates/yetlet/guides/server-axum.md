@@ -20,14 +20,19 @@ WASM target or optional provider is required for this path.
 
 ### Choose the required capability
 
-| Checkout selection | Available surface |
+| Cargo features | Available surface |
 |---|---|
 | `web` | `App`, managed `WebHost`, native extractors/responses, RequestContext, Router/Tower integration and advanced `HttpWorker`; no View or HTML |
-| `web-tls` | Web plus fixed or reloadable HTTPS on individual managed Hosts (source checkout) |
-| `web-http2` | Managed HTTPS with HTTP/2 and HTTP/1.1 ([setup](#enable-http2-over-https), source checkout) |
-| `acme` | Experimental single-site HTTP-01 certificate provisioning and renewal for managed Web Hosts ([guide](acme-http01.md), source checkout) |
+| `web-tls` | Experimental managed HTTPS with fixed or reloadable SNI certificates and optional startup probes |
+| `web-http2` | Experimental managed HTTPS with HTTP/2 and HTTP/1.1 ([setup](#enable-http2-over-https)) |
+| `acme` | Experimental HTTP-01 provisioning and renewal for one or more names ([guide](acme-http01.md)) |
 | `html` | Pure HTML serialization with View; no HTTP serving |
 | `web,html` | Web plus `Page`, `App::page`, document/render helpers and View-related prelude imports |
+
+Yetlet `1.0.0-rc.2` supports fixed and reloadable single-identity TLS,
+single-site ACME HTTP-01, and `Page` asset helpers. SNI, HTTPS startup probes,
+HTTP/2, multi-domain ACME, HSTS, and `Page::with_csp` require version
+`1.0.0-rc.3` or later.
 
 An API-only application can use the Web prelude or explicit imports without
 enabling HTML:
@@ -98,7 +103,7 @@ at `/api/status`. The checkout command uses `http://127.0.0.1:7878/`.
 `Page` produces escaped complete documents with the default strict CSP. Ctrl+C
 stops the foreground listener; a Router setup alone does not bind a listener.
 
-## Per-host HTTPS in the source checkout
+## Per-host HTTPS
 
 Select `web-tls` to serve HTTPS through a managed `WebHost` on either Web
 driver. Each Host defaults to plain HTTP. Pass a leaf-first PEM certificate
@@ -160,7 +165,7 @@ probe builders are called, the last one selects the startup check.
 
 ### Enable HTTP/2 over HTTPS
 
-In this checkout, select `features = ["web-tls"]` on the `yetlet`
+Select `features = ["web-tls"]` on the `yetlet`
 dependency for HTTP/1.1. Select `features = ["web-http2"]` for both
 HTTP/2 and HTTP/1.1. The feature includes `web-tls` and applies to all
 managed HTTPS listeners in the build. Use the same `WebHost::with_tls`
@@ -366,7 +371,7 @@ Dropping its handle cannot prove completion.
 
 `RequestContext<S>` owns request parts/body and typed request extensions separately from application state. Native middleware remains usable directly; `with_global` wraps a fully assembled Router before routing. Follow [HTTP pipeline ordering/body semantics](https://github.com/bohewu/yetlet/blob/master/docs/HTTP-PIPELINE.md) when composing layers. SQL/storage remain application-owned choices.
 
-With `web-tls` in this source checkout, wrap a completed site Router with
+With `web-tls`, wrap a completed site Router with
 `yetlet::web::middleware::with_hsts(router, Hsts::new(3600))`. Import `Hsts`
 from the same module and call `.with_subdomains()` to opt in to subdomain
 coverage. The wrapper sets one HSTS header on managed HTTPS responses,
@@ -376,8 +381,7 @@ An explicit lifetime of zero clears a previously stored browser policy.
 
 Managed `WebHost` supplies Axum's
 `axum::extract::ConnectInfo<std::net::SocketAddr>` over HTTP and HTTPS starting
-with source commit [`5be8f74`](https://github.com/bohewu/yetlet/commit/5be8f740c482ee42bb73340d821914d914e95dd1),
-after the published SDK `1.0.0-rc.2`. The value is the address and port of the
+in SDK `1.0.0-rc.3`. The value is the address and port of the
 accepted TCP peer. It still identifies that peer when a request carries a
 `Forwarded` header or arrives through a reverse proxy.
 
@@ -397,13 +401,13 @@ The application serves the files. Paths start with `/`, occupy at most 1024
 bytes, and use ASCII letters, digits, `-`, `.`, `_` or `~` in each segment.
 Empty segments, `.` and `..` produce the generic render-error response.
 
-In this source checkout, `page.with_csp(policy)` accepts a
+`page.with_csp(policy)` accepts a
 `yetlet::web::http::HeaderValue` and replaces the default Content Security
 Policy header on the successful response. The application chooses the full
 policy, including sources for any scripts and styles it declares. Render
 errors continue to use `DEFAULT_CSP`.
 
-Views are escaped through `yetlet::html`. In SDK `1.0.0-rc.2`, successful rendered pages and the generic HTTP 500 response from `HtmlPageError` carry the strict default CSP. Rust callers can access the original `RenderError` through `HtmlPageError::source()`. Full SSR buffers the document and needs no JS/WASM. Browser assets/loaders are explicitly application-owned build outputs. Application-owned streaming and HTTP deadline research remain app-owned opt-ins, without a core streaming/suspense/deadline API.
+Views are escaped through `yetlet::html`. Successful pages use the strict default CSP unless configured with `Page::with_csp`. The generic HTTP 500 response from `HtmlPageError` uses the strict default. Rust callers can access the original `RenderError` through `HtmlPageError::source()`. Full SSR buffers the document and needs no JS/WASM. Browser assets/loaders are explicitly application-owned build outputs. Application-owned streaming and HTTP deadline research remain app-owned opt-ins, without a core streaming/suspense/deadline API.
 
 ## API reference
 

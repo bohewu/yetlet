@@ -484,16 +484,17 @@ No compatibility policy authorizes a second router, model binder, Controller hie
 
 ## Document contract
 
-The complete-document API owns only:
+The complete-document API provides:
 
 - an escaped title;
 - a validated root language;
 - fixed UTF-8 charset and responsive viewport defaults;
-- the existing strict CSP response policy.
+- bounded same-origin paths for stylesheets and deferred scripts;
+- the strict CSP response policy by default.
 
 `Page::new`, `App::page`, `render_document` and `render_page` retain the legacy `zh-Hant` default. Applications needing another root language use `LanguageTag`, `DocumentMetadata`, `Page::with_metadata` or the metadata-aware render functions.
 
-`LanguageTag` implements a conservative ASCII shape suitable for common HTML language tags. It is not a complete BCP 47 registry or canonicalizer. Arbitrary meta/link/script/style/head nodes, raw head HTML and per-page CSP are outside the contract.
+`LanguageTag` implements a conservative ASCII shape suitable for common HTML language tags. It is not a complete BCP 47 registry or canonicalizer. The `1.0.0-rc.3` checkout adds `Page::with_csp`. It accepts an application-owned header value and replaces the default on a successfully rendered page. Render errors retain `DEFAULT_CSP`. Arbitrary head nodes and raw head HTML are outside the contract.
 
 ## MSRV policy
 

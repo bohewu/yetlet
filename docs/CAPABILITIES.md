@@ -4,7 +4,7 @@ Updated: 2026-11-29. The published Experimental SDK has two implementation packa
 `yetlet` and `yetlet-browser`, version `1.0.0-rc.2`, available from crates.io.
 Core defaults are empty. Browser defaults select DOM and thereby Core View.
 Native Web, HTML rendering and GPU/action integrations have explicit feature
-selection and startup wiring. The map below shows capabilities in the two packages.
+selection and startup wiring. The map below covers both packages in the checkout.
 Earlier sixteen-package releases and qualification records keep their original
 sources. Opt-in static HTML export through the [independent CLI](CLI-GUIDE.md#static-html-build)
 is distributed in [CLI `0.2.0`](CLI-020-RELEASE-PREPARATION.md#owner-approved-publication-and-installed-consumer--2026-11-02);
@@ -43,8 +43,9 @@ external build-time CSS; ordinary CSS remains the default and supplies unsupport
 syntax. There is no public style crate, renderer change or runtime style injection.
 
 The published SDK includes built-in Core composition with `HostGroup`, custom Hosts
-and `ResourceGroup`. Its two package versions are selected by the [workspace
-manifest](../Cargo.toml). YT-288 removes the
+and `ResourceGroup`. The [RC.2 publication record](SDK-RC2-HOSTED-RECORD.md)
+identifies the public package pair. The [workspace manifest](../Cargo.toml)
+selects the version prepared for the checkout. YT-288 removes the
 composition feature opt-in. [YT-289](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#17-yt-289--optional-view-and-browser-feature-isolation)
 selects `default = []`, optional `view` and `html -> view`; Browser DOM/keyed
 features select View and gate its reexports. Default-off actions/GPU selections
@@ -99,6 +100,8 @@ the [compatibility guide](COMPATIBILITY.md).
 | `yetlet::actions` | `actions`: transport-neutral Command/ActionExecutor/LocalExecutor; the executor selects its associated Error | Yes | [Actions guide](../crates/yetlet/guides/actions.md) |
 | `yetlet::actions_http` | `actions-http`: HTTP ActionError and serialized API error envelopes; Browser `actions` forwards this contract | No; separated from the former Actions carrier | [Actions guide](../crates/yetlet/guides/actions.md), [YT-290](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#18-yt-290--optional-web-and-http-protocol-ownership) |
 | `yetlet::web` | `web`: native App, managed WebHost, request context, Axum/Tower routing and advanced HttpWorker; add `html` for Page/document/View rendering | Yes; formerly `server_axum` | [Web guide](../crates/yetlet/guides/server-axum.md) |
+| `yetlet/web-tls` and `yetlet/web-http2` | Experimental managed HTTPS. Published rc.2 supports fixed or reloadable single-identity certificates. The rc.3 checkout adds SNI, HTTPS startup probes, and HTTP/2 as a separate opt-in. | No | [Web guide](../crates/yetlet/guides/server-axum.md#per-host-https) |
+| `yetlet::acme` | Experimental managed HTTP-01 provisioning and renewal. Published rc.2 covers one site. The rc.3 checkout can manage several domains on one listener. | No | [ACME guide](../crates/yetlet/guides/acme-http01.md) |
 | `yetlet::command_bridge` | `command-bridge`: native bounded command admission and immutable snapshots; independent of HTTP and ActionExecutor | No | [Native integration contract](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#20-yt-292--optional-native-udp-and-custom-host-integration) |
 | `yetlet::udp` | `udp`: managed UdpHost and explicit low-level UdpEndpoint; std-only bounded nonblocking progress | No | [Native consumer](../examples/external-consumers/native-hosts/README.md) |
 | `yetlet::native_winit` | `native-winit`: one caller-thread NativeHost loop with multiple windows; no renderer or Web runtime | No | [Native integration contract](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#20-yt-292--optional-native-udp-and-custom-host-integration) |
