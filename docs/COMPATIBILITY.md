@@ -6,7 +6,7 @@
 `0.9.0-alpha.7`, including
 `yetlet::view::tags` with typed fluent constructors and additive convenience
 methods. These were absent from alpha.6, first shipped in `0.9.0-alpha.7` and
-are now **published in SDK `1.0.0-rc.3`**.
+are now **published in SDK `1.0.0-rc.4`**.
 The historical CLI0.2.0 registry pin remains immutable. The current reader
 edition follows the verified publication pair through the required release
 closeout; a development manifest change alone does not promote it. The existing owned
@@ -31,7 +31,7 @@ DOM's existing admission/URL/image policy. Selected typed attribute setters
 the typed builder; generic `attribute` retains append-only semantics.
 The shared `View` representation and renderer behavior are unchanged.
 Published SDK alpha.7 includes these builders; CLI 0.2.0 stays independently pinned.
-The published SDK rc.3 and CLI 0.4.2 packages are independently versioned;
+The published SDK rc.4 and CLI 0.4.2 packages are independently versioned;
 only the SDK includes the typed Tag Builder.
 
 See the [typed View guide](VIEW-COMPONENTS.md#standard-html-authoring-coverage),
@@ -43,16 +43,16 @@ in [alpha.7](ALPHA7-HOSTED-RECORD.md#owner-approved-publication-and-registry-con
 
 ## Current distribution — 2026-12-03
 
-The published SDK is `yetlet` / `yetlet-browser` `1.0.0-rc.3`; the independently
+The published SDK is `yetlet` / `yetlet-browser` `1.0.0-rc.4`; the independently
 published CLI is `yetlet-cli` `0.4.2`, with release build SDKalpha.8.
-See the [SDK publication record](SDK-RC3-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-03)
+See the [SDK publication record](SDK-RC4-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-04)
 and [CLI publication record](CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
 for the actual artifacts and consumers. YT-220/221's DOM vocabulary, pre handling
 and opt-in navigation/images are available in SDKalpha.6; YT-223's static export
 is available in CLI0.2.0. Core has no default features. Browser defaults to DOM. The SDK remains Experimental.
 
 The public reader/first-app edition remains explicitly pinned to
-SDK1.0.0-rc.3/CLI0.4.2 in [the site manifest](../site/pages.toml).
+SDK1.0.0-rc.4/CLI0.4.2 in [the site manifest](../site/pages.toml).
 
 Some registry-only
 reference examples retain their own SDKalpha.5 pins, independently of the
@@ -153,7 +153,7 @@ and [source-specific migration proof](QUALIFICATION-MATRIX.md#historical-two-pac
 The [YT-288 Core](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#16-yt-288--built-in-core-host-lifetimes)
 and [YT-289 feature split](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#17-yt-289--optional-view-and-browser-feature-isolation)
 provided built-in composition and optional View in SDK `0.9.0-alpha.9`.
-The published SDK `1.0.0-rc.3` carries this feature split forward. The `view`
+The published SDK `1.0.0-rc.4` carries this feature split forward. The `view`
 feature also gates tags and binding. The Browser `dom` and `dom-keyed`
 features gate the shared reexports. With Browser defaults disabled, selecting
 only actions or GPU leaves View and HTML disabled.
@@ -221,13 +221,13 @@ process-wide and platform entry-thread restrictions; an exited loop is not
 recreatable. Managed Native/UDP reject Async drive before acquiring resources.
 A driver returning before final release retains owners and reports incomplete
 shutdown. Renderer selection remains independent of Winit/Web/View, and backend
-runtime evidence is narrower than feature availability. The Reader Edition selects `1.0.0-rc.3`. The CLI chooses its generated API from
+runtime evidence is narrower than feature availability. The Reader Edition selects `1.0.0-rc.4`. The CLI chooses its generated API from
 the selected SDK capability metadata.
 
 ### Current checkout — CLI and selected SDK
 
 Use published CLI `0.4.2` to create Native, Service and Browser apps with
-SDK `1.0.0-rc.3`. The [public registry consumer](SDK-RC3-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-03)
+SDK `1.0.0-rc.4`. The [public registry consumer](SDK-RC4-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-04)
 records native SSR and Chrome/Wasm verification.
 The CLI itself still builds against alpha.8. CLI 0.4.1 expects the old
 `server-axum` feature for Native and Service; users of that CLI can pin
@@ -494,7 +494,7 @@ The complete-document API provides:
 
 `Page::new`, `App::page`, `render_document` and `render_page` retain the legacy `zh-Hant` default. Applications needing another root language use `LanguageTag`, `DocumentMetadata`, `Page::with_metadata` or the metadata-aware render functions.
 
-`LanguageTag` implements a conservative ASCII shape suitable for common HTML language tags. It is not a complete BCP 47 registry or canonicalizer. The `1.0.0-rc.3` checkout adds `Page::with_csp`. It accepts an application-owned header value and replaces the default on a successfully rendered page. Render errors retain `DEFAULT_CSP`. Arbitrary head nodes and raw head HTML are outside the contract.
+`LanguageTag` implements a conservative ASCII shape suitable for common HTML language tags. It is not a complete BCP 47 registry or canonicalizer. SDK `1.0.0-rc.3` introduced `Page::with_csp`. It accepts an application-owned header value and replaces the default on a successfully rendered page. Render errors retain `DEFAULT_CSP`. Arbitrary head nodes and raw head HTML are outside the contract.
 
 ## MSRV policy
 
