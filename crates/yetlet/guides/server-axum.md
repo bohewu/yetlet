@@ -391,6 +391,80 @@ Axum listener with
 For limits based on an authenticated caller, see
 [admission by verified identity](https://github.com/bohewu/yetlet/blob/master/docs/HTTP-PIPELINE.md#admission-by-verified-identity).
 
+### Add a WebSocket endpoint
+
+Register an HTTP/1.1 upgrade with `App::get` and Axum's native
+[`WebSocketUpgrade`](https://docs.rs/axum/0.8/axum/extract/ws/struct.WebSocketUpgrade.html).
+For managed HTTPS, follow the [HTTP/1.1 upgrade requirement](#enable-http2-over-https).
+Enable `ws` on `axum` and `web` on `yetlet`. This standalone echo server uses
+published SDK `1.0.0-rc.3` in a Rust 2024 project.
+
+```toml
+[dependencies]
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["macros", "net", "rt"] }
+yetlet = { version = "=1.0.0-rc.3", default-features = false, features = ["web"] }
+```
+
+```rust
+use axum::extract::ws::{Message, WebSocketUpgrade};
+use yetlet::web::{
+    App,
+    extract::State,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+
+async fn echo(
+    State(expected_origin): State<HeaderValue>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    if origins.next() != Some(&expected_origin) || origins.next().is_some() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+
+    upgrade
+        .max_frame_size(4096)
+        .max_message_size(4096)
+        .on_upgrade(|mut socket| async move {
+            while let Some(Ok(message)) = socket.recv().await {
+                if let Message::Text(text) = message
+                    && socket.send(Message::Text(text)).await.is_err()
+                {
+                    break;
+                }
+            }
+        })
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:7879").await?;
+    let origin = HeaderValue::from_static("http://127.0.0.1:7879");
+    let router = App::new().get("/ws", echo).with_state(origin).into_router();
+    axum::serve(listener, router).await?;
+    Ok(())
+}
+```
+
+Save the program as `src/main.rs` and start it with `cargo run`. A client that
+connects to `ws://127.0.0.1:7879/ws` with `Origin: http://127.0.0.1:7879` gets its
+text echoed. The server returns HTTP 403 for an upgrade with a missing, different
+or repeated `Origin`. Behind a TLS proxy, configure the expected origin of the
+public browser document explicitly. Apply application authentication and
+authorization before upgrading protected endpoints.
+
+When adding a browser page, set its `Content-Security-Policy` response header
+with the socket endpoint in `connect-src`. For the loopback example, use
+`connect-src 'self' ws://127.0.0.1:7879` in place of the default `connect-src`
+directive and preserve the other directives from `DEFAULT_CSP`. For HTTPS,
+connect with `wss://` and list the socket endpoint using that scheme. When
+serving the browser document with `Page` and the `html` feature, pass the full
+policy to `Page::with_csp` to replace the default policy on that response.
+Reconnection and graceful shutdown of upgraded sockets belong to the application.
+
 ### Documents and errors
 
 `Page::new`, `render_document` and `render_page` use the legacy `zh-Hant` root language. For another language, validate `LanguageTag` and select `DocumentMetadata` with `Page::with_metadata` or the metadata-aware render functions. Document metadata covers the title and language plus fixed charset and viewport; no arbitrary head DSL is installed. Language validation is conservative ASCII shape validation, not a complete BCP 47 registry.
