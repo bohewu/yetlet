@@ -1,7 +1,7 @@
 # First CSS and JavaScript
 
 This example uses `Page::stylesheet` and `Page::deferred_script` from SDK
-`1.0.0-rc.3` with the `web,html` features. Follow
+`1.0.0-rc.4` with the `web,html` features. Follow
 [First App](../../docs/FIRST-APP.md#add-your-first-css-and-javascript) to copy
 these three files into a locked native scaffold and run the app.
 

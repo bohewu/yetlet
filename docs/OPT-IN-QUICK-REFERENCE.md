@@ -3,7 +3,7 @@
 Choose an existing capability, then follow its linked guide. This lookup page
 concentrates compile selection, explicit startup installation, consumer-owned
 settings and defaults. It describes the published Experimental SDK
-`1.0.0-rc.3` and the explicitly identified application-owned integrations;
+`1.0.0-rc.4` and the explicitly identified application-owned integrations;
 it does not introduce another configuration schema or a generic
 capability builder. Read source/rustdoc and guides at the same revision.
 
@@ -35,6 +35,7 @@ not that a listed sample using it disables its own store or middleware.
 
 | Capability / dependency | Cargo feature or target selection | Explicit startup API | Settings and default | Existing integration |
 |---|---|---|---|---|
+| Hybrid TLS 1.3 key agreement for managed HTTPS | `yetlet/web-tls-post-quantum` on native targets | Select `WebTls::builder().with_post_quantum_key_exchange()`, build a TLS configuration, and pass it to `WebHost::with_tls` | Default-off and selected per Host. Classical clients still connect | [Hybrid TLS setup](../crates/yetlet/guides/server-axum.md#enable-hybrid-post-quantum-key-agreement) |
 | Memory Session: `yetlet::session` | `yetlet/session` on native targets | Validate SessionConfig, create SessionManager and install `scoped` on the intended routes | No built-in key; not installed automatically. Independent managers/processes have independent Memory state | [Session cart and guide](../crates/yetlet/guides/session.md#minimal-integration) |
 | Authentication: `yetlet::auth` | `yetlet/auth` on native targets | Authentication plus resolver/state/anonymous response, then the native authenticate middleware | No built-in key or login provider; installing it resolves identity, while business authorization stays explicit | [Auth wiring](../crates/yetlet/guides/auth.md#native-composition) |
 | Memory Session → Auth bridge: `yetlet::auth` | `yetlet/auth-session` adds the Memory bridge | `session::memory` inside the resolver; Session middleware outside Auth | No built-in key; the feature provides the helper, not automatic Session/Auth installation or a Valkey adapter | [Bridge order and failures](../crates/yetlet/guides/auth.md#optional-memory-session-bridge) |
