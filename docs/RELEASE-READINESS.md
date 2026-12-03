@@ -113,6 +113,37 @@ source edit was confined to the Axum guide. The
 [RC.3 publication record](SDK-RC3-HOSTED-RECORD.md) links the later signature
 verification, publication, and public consumer checks.
 
+### SDK 1.0.0-rc.4 hosted qualification
+
+The RC.4 candidate is `0630738a8727267167714b76012fc213ad6b0e8d` from
+[PR #148](https://github.com/bohewu/yetlet/pull/148). Its tree matches the
+reviewed PR head. The remote tag `v1.0.0-rc.4` resolves to that commit.
+[PR CodeQL](https://github.com/bohewu/yetlet/actions/runs/47135472119) and the
+exact candidate's [master Rust CI](https://github.com/bohewu/yetlet/actions/runs/47139704890)
+and [documentation CI](https://github.com/bohewu/yetlet/actions/runs/47139704242)
+passed.
+
+The [unsigned package build](https://github.com/bohewu/yetlet/actions/runs/47141658015/attempts/1)
+produced both archives. The [original custody readback](https://github.com/bohewu/yetlet/actions/runs/47142532049/attempts/1)
+verified the encrypted evidence and its complete inventory.
+
+| Unsigned package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `yetlet-1.0.0-rc.4.crate` | 369815 | `b6f7c91249b24745127171407b10e211fb94935b1ab84ecaaddf9a7651678601` |
+| `yetlet-browser-1.0.0-rc.4.crate` | 54107 | `97a05621115a10c18999d99096bbb2c9f4ee03a66d2f0dd26c705b753d23074f` |
+
+Both archives match the local RC.4 package rehearsal apart from Cargo's local
+VCS metadata and the Browser lock's checksum of the exact hosted Core archive.
+RustSec reported zero known vulnerabilities in both hosted locks and retained
+the existing yanked `pin-project-lite` entry as a warning.
+
+[PR #147](https://github.com/bohewu/yetlet/pull/147) records the original
+hybrid TLS runtime checks on Linux and Windows MSVC and the live Redis and
+Valkey checks on Linux. The unpacked local RC.4 Core archive passed the
+Linux WebHost and Redis configuration tests with hybrid TLS, HTTP/2, and
+Redis TLS enabled together. Browser runtime coverage comes from the candidate's
+master Chrome CI. The distribution and Reader Edition are recorded above.
+
 ### Approved 1.0 compatibility scope
 
 Apply SemVer to the documented Rust APIs and behavior below for the `yetlet`
