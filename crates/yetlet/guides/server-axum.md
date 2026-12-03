@@ -24,7 +24,7 @@ WASM target or optional provider is required for this path.
 |---|---|
 | `web` | `App`, managed `WebHost`, native extractors/responses, RequestContext, Router/Tower integration and advanced `HttpWorker`; no View or HTML |
 | `web-tls` | Experimental managed HTTPS with fixed or reloadable SNI certificates and optional startup probes |
-| `web-tls-post-quantum` | Source-only experimental hybrid TLS 1.3 key agreement ([per-host opt-in](#enable-hybrid-post-quantum-key-agreement)) |
+| `web-tls-post-quantum` | Experimental hybrid TLS 1.3 key agreement ([per-host opt-in](#enable-hybrid-post-quantum-key-agreement)) |
 | `web-http2` | Experimental managed HTTPS with HTTP/2 and HTTP/1.1 ([setup](#enable-http2-over-https)) |
 | `acme` | Experimental HTTP-01 provisioning and renewal for one or more names ([guide](acme-http01.md)) |
 | `html` | Pure HTML serialization with View; no HTTP serving |
@@ -166,9 +166,9 @@ probe builders are called, the last one selects the startup check.
 
 ### Enable hybrid post-quantum key agreement
 
-This capability is source-only as of published SDK `1.0.0-rc.3`. Enable the
-default-off `web-tls-post-quantum` Cargo feature, which includes `web-tls`, then
-opt in for each managed Host that needs hybrid key agreement.
+Hybrid key agreement requires SDK `1.0.0-rc.4` or later. Enable the default-off
+`web-tls-post-quantum` Cargo feature, which includes `web-tls`, then opt in for
+each managed Host that needs hybrid key agreement.
 
 ```rust
 use yetlet::web::{WebError, WebTls};
@@ -414,9 +414,9 @@ including errors and middleware rejections, and removes it on plaintext.
 Use the wrapper after selecting the site when names share a TLS listener.
 An explicit lifetime of zero clears a previously stored browser policy.
 
-Managed `WebHost` supplies Axum's
-`axum::extract::ConnectInfo<std::net::SocketAddr>` over HTTP and HTTPS starting
-in SDK `1.0.0-rc.3`. The value is the address and port of the
+Since SDK `1.0.0-rc.3`, managed `WebHost` supplies Axum's
+`axum::extract::ConnectInfo<std::net::SocketAddr>` over HTTP and HTTPS.
+The value is the address and port of the
 accepted TCP peer. It still identifies that peer when a request carries a
 `Forwarded` header or arrives through a reverse proxy.
 
@@ -431,14 +431,14 @@ For limits based on an authenticated caller, see
 Register an HTTP/1.1 upgrade with `App::get` and Axum's native
 [`WebSocketUpgrade`](https://docs.rs/axum/0.8/axum/extract/ws/struct.WebSocketUpgrade.html).
 For managed HTTPS, follow the [HTTP/1.1 upgrade requirement](#enable-http2-over-https).
-Enable `ws` on `axum` and `web` on `yetlet`. This standalone echo server uses
-published SDK `1.0.0-rc.3` in a Rust 2024 project.
+Enable `ws` on `axum` and `web` on `yetlet`. This standalone echo server targets
+SDK `1.0.0-rc.4` in a Rust 2024 project.
 
 ```toml
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["macros", "net", "rt"] }
-yetlet = { version = "=1.0.0-rc.3", default-features = false, features = ["web"] }
+yetlet = { version = "=1.0.0-rc.4", default-features = false, features = ["web"] }
 ```
 
 ```rust
