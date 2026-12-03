@@ -105,7 +105,7 @@ implementation checkpoints in [ADR 0014](adr/0014-layered-host-resource-lifecycl
 
 Other opt-ins remain experimental under this scope. For `yetlet`, these are
 `sfc`, `actions`, `actions-http`, `command-bridge`, `udp`, `native-winit`,
-`renderer-wgpu`, `web-tls`, `acme`, `request-id`, `session`, `auth`,
+`renderer-wgpu`, `web-tls`, `web-http2`, `acme`, `request-id`, `session`, `auth`,
 `auth-session`, `session-redis`, `session-redis-tls`, `config`, `secrets`,
 `secret-provider`, `signing` and `rate-limit`. For `yetlet-browser`, they are
 `actions`, `wgpu` and `wgpu-browser`.

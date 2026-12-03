@@ -1,6 +1,6 @@
 # Automatic certificates with ACME
 
-The experimental source-checkout feature `acme` enables `web-tls` and
+The experimental feature `acme` enables `web-tls` and
 manages DNS identities through HTTP-01. An optional external account binding
 (EAB) supplies an account key identifier and decoded MAC key bytes during
 account registration.

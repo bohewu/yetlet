@@ -1,7 +1,7 @@
 # yetlet::reactive
 
 Requires Rust 1.99 or newer. Included in
-`yetlet` SDK `1.0.0-rc.2`; this guide describes the selected package contents.
+`yetlet` SDK `1.0.0-rc.3`; this guide describes the selected package contents.
 Read source/rustdoc at the revision you consume; package selection does not
 establish registry availability or production qualification.
 
@@ -42,7 +42,7 @@ Open `http://127.0.0.1:3000/app`; the local toggle uses the graph and the server
 
 `State` must be `Clone + 'static`; messages, error values and captured callbacks also require the documented static lifetimes. The graph uses `Rc`/`RefCell` and is local to one thread. One non-cloneable strong owner controls its lifetime; `GraphHandle` and `Subscription` are weak. Dropping the owner or calling `dispose()` releases owned captures; dispatch and snapshot afterwards return `ReactiveError::Disposed`. Snapshot returns `ReactiveError::Faulted` for a live faulted graph, with disposal taking precedence. Dropping or unsubscribing a subscription removes its observer.
 
-Messages are FIFO, with one successful commit/notification per pass. Dispatch during commit/observation queues a later pass. The default limit is 64 passes; `with_pass_limit` requires a positive limit and panics on zero. Reducer errors keep the prior state and remain recoverable. Commit errors and pass exhaustion fault the graph; dispose and rebuild it before reuse. External effects performed by callbacks are not transactionally undone. In SDK `1.0.0-rc.2`, `ReactiveError::source()` exposes the original reducer or commit error if it implements `std::error::Error + 'static`.
+Messages are FIFO, with one successful commit/notification per pass. Dispatch during commit/observation queues a later pass. The default limit is 64 passes; `with_pass_limit` requires a positive limit and panics on zero. Reducer errors keep the prior state and remain recoverable. Commit errors and pass exhaustion fault the graph; dispose and rebuild it before reuse. External effects performed by callbacks are not transactionally undone. In SDK `1.0.0-rc.3`, `ReactiveError::source()` exposes the original reducer or commit error if it implements `std::error::Error + 'static`.
 
 This is not dependency-tracked signals, automatic effects, async scheduling, generic forms or resumability. Retained [M7g evidence](https://github.com/bohewu/yetlet/blob/master/docs/M7G-VERIFICATION.md) and [the lifecycle decision](https://github.com/bohewu/yetlet/blob/master/docs/adr/0007-bounded-keyed-dom-and-local-graph.md) describe the bounded selection.
 
