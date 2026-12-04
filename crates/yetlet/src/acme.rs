@@ -180,6 +180,58 @@ pub struct AcmeStatus {
     pub https_address: Option<SocketAddr>,
 }
 
+/// A persisted certificate chain and its matching private key for one DNS name.
+/// The issuer verified the name, trust chain, validity period and key at
+/// publication. A retained snapshot can outlive the certificate or issuer.
+pub struct AcmeIdentity {
+    domain: String,
+    chain: String,
+    key: String,
+    expires: SystemTime,
+}
+
+impl AcmeIdentity {
+    /// The normalized DNS name of this identity.
+    pub fn domain(&self) -> &str {
+        &self.domain
+    }
+
+    /// The PEM certificate chain, starting with the leaf.
+    pub fn certificate_chain_pem(&self) -> &[u8] {
+        self.chain.as_bytes()
+    }
+
+    /// The matching PEM private key. Restrict access to trusted TLS consumers.
+    pub fn private_key_pem(&self) -> &[u8] {
+        self.key.as_bytes()
+    }
+
+    /// The end of the leaf certificate's validity period.
+    pub fn expires_at(&self) -> SystemTime {
+        self.expires
+    }
+}
+
+/// A private-key capability for one site configured by [AcmeHost::http01_issuer].
+#[derive(Clone)]
+pub struct AcmeIdentityHandle(watch::Receiver<Option<Arc<AcmeIdentity>>>);
+
+impl AcmeIdentityHandle {
+    /// Read the latest snapshot, including after issuer shutdown. Returns
+    /// `None` until the first verified handoff. Reading leaves updates unseen.
+    pub fn current(&self) -> Option<Arc<AcmeIdentity>> {
+        self.0.borrow().clone()
+    }
+
+    /// Wait for the latest unseen snapshot, marking it seen for this handle.
+    /// Updates can coalesce. Returns `None` once the issuer has closed and
+    /// this handle has observed its final update.
+    pub async fn changed(&mut self) -> Option<Arc<AcmeIdentity>> {
+        self.0.changed().await.ok()?;
+        self.0.borrow_and_update().clone()
+    }
+}
+
 /// Cloneable, non-secret status observer.
 #[derive(Clone)]
 pub struct AcmeHandle {
@@ -210,31 +262,42 @@ struct SiteStatus {
 type Service = Pin<Box<dyn Future<Output = Result<(), WebError>> + Send>>;
 type ChallengeSlot = watch::Sender<Option<(String, String)>>;
 
+enum Publication {
+    Managed(issuer::Publisher),
+    Handoff(watch::Sender<Option<Arc<AcmeIdentity>>>),
+}
+
 struct Site {
+    publication: Publication,
     config: AcmeConfig,
     challenge: ChallengeSlot,
     status: watch::Sender<SiteStatus>,
 }
 
 impl Site {
-    fn new(config: AcmeConfig) -> Self {
+    fn new(config: AcmeConfig, publication: Publication) -> Self {
         let (challenge, _) = watch::channel(None);
         let (status, _) = watch::channel(SiteStatus::default());
         Self {
             config,
             challenge,
             status,
+            publication,
         }
     }
 }
 
-/// The background certificate Host and HTTPS listener for HTTP-01 sites.
+struct ManagedHttps {
+    router: Router,
+    address: SocketAddr,
+    initial: oneshot::Receiver<WebTls>,
+}
+
+/// The background HTTP-01 certificate Host with optional managed HTTPS.
 pub struct AcmeHost {
     sites: Vec<Site>,
-    sni: bool,
     http: WebHandle,
-    https: Router,
-    https_address: SocketAddr,
+    https: Option<ManagedHttps>,
     listener: watch::Sender<Option<SocketAddr>>,
 }
 
@@ -252,12 +315,11 @@ impl AcmeHost {
         https_address: SocketAddr,
     ) -> (WebHost, Self) {
         Self::compose(
-            vec![Site::new(config)],
+            vec![config],
             false,
             http_router,
             http_address,
-            https_router,
-            https_address,
+            Some((https_router, https_address)),
         )
     }
 
@@ -277,6 +339,35 @@ impl AcmeHost {
         https_router: Router,
         https_address: SocketAddr,
     ) -> Result<(WebHost, Self), WebError> {
+        Self::named_sites(
+            configs,
+            http_router,
+            http_address,
+            Some((https_router, https_address)),
+        )
+    }
+
+    /// Obtain HTTP-01 identities for an application that owns its HTTPS listener.
+    /// Add both returned Hosts to one Tokio-driven HostGroup. Each configured
+    /// DNS name and state directory must be unique. Forward the original HTTP
+    /// authority to the plaintext Host so challenges can match both name and token.
+    ///
+    /// Obtain a private-key capability via [Self::identity_for] before moving
+    /// this Host into the group. The application owns TLS configuration and reload.
+    pub fn http01_issuer(
+        configs: impl IntoIterator<Item = AcmeConfig>,
+        http_router: Router,
+        http_address: SocketAddr,
+    ) -> Result<(WebHost, Self), WebError> {
+        Self::named_sites(configs, http_router, http_address, None)
+    }
+
+    fn named_sites(
+        configs: impl IntoIterator<Item = AcmeConfig>,
+        http_router: Router,
+        http_address: SocketAddr,
+        https: Option<(Router, SocketAddr)>,
+    ) -> Result<(WebHost, Self), WebError> {
         let configs: Vec<_> = configs.into_iter().collect();
         if configs.is_empty() {
             return Err(invalid("ACME SNI requires at least one domain"));
@@ -290,25 +381,46 @@ impl AcmeHost {
                 ));
             }
         }
-        let sites = configs.into_iter().map(Site::new).collect();
         Ok(Self::compose(
-            sites,
+            configs,
             true,
             http_router,
             http_address,
-            https_router,
-            https_address,
+            https,
         ))
     }
 
     fn compose(
-        sites: Vec<Site>,
+        configs: Vec<AcmeConfig>,
         sni: bool,
         http_router: Router,
         http_address: SocketAddr,
-        https_router: Router,
-        https_address: SocketAddr,
+        https: Option<(Router, SocketAddr)>,
     ) -> (WebHost, Self) {
+        let (publisher, https) = match https {
+            Some((router, address)) => {
+                let (sender, initial) = oneshot::channel();
+                (
+                    Some(issuer::Publisher::new(sender, sni)),
+                    Some(ManagedHttps {
+                        router,
+                        address,
+                        initial,
+                    }),
+                )
+            }
+            None => (None, None),
+        };
+        let sites: Vec<_> = configs
+            .into_iter()
+            .map(|config| {
+                let publication = match &publisher {
+                    Some(publisher) => Publication::Managed(publisher.clone()),
+                    None => Publication::Handoff(watch::channel(None).0),
+                };
+                Site::new(config, publication)
+            })
+            .collect();
         let challenge_route = if sni {
             let by_domain: HashMap<_, _> = sites
                 .iter()
@@ -328,10 +440,8 @@ impl AcmeHost {
         let (listener, _) = watch::channel(None);
         let acme = Self {
             sites,
-            sni,
             http: http.handle(),
-            https: https_router,
-            https_address,
+            https,
             listener,
         };
         (http, acme)
@@ -343,16 +453,27 @@ impl AcmeHost {
     }
 
     /// Observe a configured domain. Its HTTPS address is available after its
-    /// identity is installed and the shared listener starts.
+    /// identity is installed and the managed listener starts. In issuer-only
+    /// mode the address stays `None`.
     pub fn handle_for(&self, domain: &str) -> Option<AcmeHandle> {
-        self.sites
-            .iter()
-            .find(|site| {
-                site.config
-                    .domain
-                    .eq_ignore_ascii_case(domain.trim_end_matches('.'))
-            })
-            .map(|site| self.observe(site))
+        self.site(domain).map(|site| self.observe(site))
+    }
+
+    /// Subscribe to the verified, persisted private identity for an issuer-only
+    /// site. Returns `None` for unknown names and for managed HTTPS Hosts.
+    pub fn identity_for(&self, domain: &str) -> Option<AcmeIdentityHandle> {
+        match &self.site(domain)?.publication {
+            Publication::Managed(_) => None,
+            Publication::Handoff(sender) => Some(AcmeIdentityHandle(sender.subscribe())),
+        }
+    }
+
+    fn site(&self, domain: &str) -> Option<&Site> {
+        self.sites.iter().find(|site| {
+            site.config
+                .domain
+                .eq_ignore_ascii_case(domain.trim_end_matches('.'))
+        })
     }
 
     fn observe(&self, site: &Site) -> AcmeHandle {
@@ -375,27 +496,32 @@ impl AcmeHost {
                 }
             } => {}
         }
-        let (identity, initial) = oneshot::channel();
         let (stop, stopping) = watch::channel(());
-        let publish = issuer::Publisher::new(identity, self.sni);
         let mut orders: FuturesUnordered<_> = self
             .sites
             .into_iter()
-            .map(|site| issuer::run(site, publish.clone(), stopping.clone()))
+            .map(|site| issuer::run(site, stopping.clone()))
             .collect();
-        let serve = serve_https(
-            initial,
-            self.https,
-            self.https_address,
-            self.listener.clone(),
-            gate.clone(),
-            stopping,
-        );
+        let managed = self.https.is_some();
+        let serve = async {
+            if let Some(https) = self.https {
+                serve_https(
+                    https.initial,
+                    https.router,
+                    https.address,
+                    self.listener.clone(),
+                    gate.clone(),
+                    stopping,
+                )
+                .await?;
+            }
+            Ok(())
+        };
         tokio::pin!(serve);
         let (result, serve_done) = tokio::select! { biased;
             _ = shutdown.changed() => (Ok(()), false),
             result = orders.next() => (result.unwrap_or(Ok(())), false),
-            result = &mut serve => (result, true),
+            result = &mut serve, if managed => (result, true),
         };
         gate.store(false, Ordering::Release);
         drop(stop);
@@ -530,10 +656,12 @@ impl Host for AcmeHost {
                 )
             })
             .collect();
-        if self.https_address.port() != 0 {
+        if let Some(https) = &self.https
+            && https.address.port() != 0
+        {
             claims.push(ExclusiveClaim::new(
                 "tcp-listener",
-                self.https_address.to_string(),
+                https.address.to_string(),
             ));
         }
         claims
@@ -675,6 +803,53 @@ mod tests {
                     "127.0.0.1:0".parse().unwrap(),
                 )
                 .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn issuer_owns_only_its_store_and_managed_hosts_keep_their_keys_private() {
+        let name = "a.example.test";
+        let store = "a";
+        let http = "127.0.0.1:8080".parse().unwrap();
+        let https = "127.0.0.1:8443".parse().unwrap();
+        let (_, issuer) =
+            AcmeHost::http01_issuer([config(name, store)], Router::new(), http).unwrap();
+        assert_eq!(
+            issuer.exclusive_claims(),
+            [ExclusiveClaim::new("acme-store", store)]
+        );
+        assert!(
+            issuer
+                .identity_for("A.EXAMPLE.TEST.")
+                .unwrap()
+                .current()
+                .is_none()
+        );
+        assert!(issuer.identity_for("other.example.test").is_none());
+        assert!(issuer.handle().status().https_address.is_none());
+
+        let (_, single) = AcmeHost::http01(
+            config(name, store),
+            Router::new(),
+            http,
+            Router::new(),
+            https,
+        );
+        let (_, sni) = AcmeHost::http01_sni(
+            [config(name, store)],
+            Router::new(),
+            http,
+            Router::new(),
+            https,
+        )
+        .unwrap();
+        for managed in [single, sni] {
+            assert!(managed.identity_for(name).is_none());
+            assert!(
+                managed
+                    .exclusive_claims()
+                    .contains(&ExclusiveClaim::new("tcp-listener", https.to_string()))
             );
         }
     }

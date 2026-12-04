@@ -1,7 +1,7 @@
 # yetlet::html
 
 Requires Rust 1.99 or newer. Included in
-`yetlet` SDK `1.0.0-rc.5`; this guide describes the selected package contents.
+`yetlet` SDK `1.0.0-rc.6`; this guide describes the selected package contents.
 Read source/rustdoc at the revision you consume; package selection does not
 establish registry availability or production qualification.
 
