@@ -1,7 +1,7 @@
 # Current capability and API carrier map
 
 Updated: 2026-12-04. The published Experimental SDK has two implementation packages:
-`yetlet` and `yetlet-browser`, version `1.0.0-rc.5`, available from crates.io.
+`yetlet` and `yetlet-browser`, version `1.0.0-rc.6`, available from crates.io.
 Core defaults are empty. Browser defaults select DOM and thereby Core View.
 Native Web, HTML rendering and GPU/action integrations have explicit feature
 selection and startup wiring. The map below covers both packages in the checkout.
@@ -32,7 +32,7 @@ The original YT-245 preparation selects local SDK `0.9.0-alpha.7` contents;
 these typed constructors are now distributed rather than checkout-only.
 
 
-Published SDKrc.5/CLI0.4.2 artifacts serve separate roles. The independent CLI
+Published SDKrc.6/CLI0.4.2 artifacts serve separate roles. The independent CLI
 ships native/browser Style templates and a private app generator. The Style
 walkthroughs verify SDK alpha.7 with exact app pins and locks. The
 [Style Showcase](../examples/style-showcase/README.md) remains a checkout sample.
@@ -43,7 +43,7 @@ external build-time CSS; ordinary CSS remains the default and supplies unsupport
 syntax. There is no public style crate, renderer change or runtime style injection.
 
 The published SDK includes built-in Core composition with `HostGroup`, custom Hosts
-and `ResourceGroup`. The [RC.5 publication record](SDK-RC5-HOSTED-RECORD.md)
+and `ResourceGroup`. The [RC.6 publication record](SDK-RC6-HOSTED-RECORD.md)
 identifies the public package pair. The [workspace manifest](../Cargo.toml)
 selects the version prepared for the checkout. YT-288 removes the
 composition feature opt-in. [YT-289](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#17-yt-289--optional-view-and-browser-feature-isolation)

@@ -2,16 +2,16 @@
 
 The 2026-10-26 classification was updated on 2026-12-04 for the published pair and selected Reader Edition.
 The published Experimental SDK is `yetlet` and `yetlet-browser`
-`1.0.0-rc.5`; the independently published CLI is `yetlet-cli` `0.4.2`.
+`1.0.0-rc.6`; the independently published CLI is `yetlet-cli` `0.4.2`.
 Use module guides and rustdoc from the version/revision you consume. The
-[SDK publication record](SDK-RC5-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-04) and
+[SDK publication record](SDK-RC6-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-04) and
 [CLI publication record](CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
 retain their actual distribution/consumer evidence. Older previews retain their
 own package layouts, partial registry results and failure histories. This documentation
 classification activates no website/Wiki or additional publication, support or
 repository-visibility change. Historical candidate decisions retain their scope.
 
-The public reader/first-app edition is the explicitly selected SDK1.0.0-rc.5/CLI0.4.2
+The public reader/first-app edition is the explicitly selected SDK1.0.0-rc.6/CLI0.4.2
 pair in [the site manifest](../site/pages.toml). The
 [live guide](https://bohewu.github.io/yetlet/) displays the edition and source commit of its deployment. The
 [browser-only walkthrough](BROWSER-APP.md) is repository guidance; it does not add
