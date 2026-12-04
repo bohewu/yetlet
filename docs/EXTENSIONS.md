@@ -5,7 +5,7 @@ Axum/Tower middleware, typed State and request Extensions. No capability registr
 or mandatory Settings/Auth/Session installation is involved.
 
 **Experimental SDK integration.** These modules are distributed in SDK
-`1.0.0-rc.4`; use the documented features/target and source matching the
+`1.0.0-rc.5`; use the documented features/target and source matching the
 version you consume. [Release readiness](RELEASE-READINESS.md) records distribution
 and its qualification limits.
 

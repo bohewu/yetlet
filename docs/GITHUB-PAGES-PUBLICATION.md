@@ -427,7 +427,7 @@ YT-226's separately authorized2026-11-01 cutover at 0ae6b93 used the Yetlet-buil
 application-owned static reader with optional Wasm search, one Pages workflow
 and run41289520993/1. Both received independent PASS0 at their recorded scope.
 mdBook remains an explicit historical/reference builder. The current selected
-Reader source pair is SDK `1.0.0-rc.4` / CLI `0.4.2` in `site/pages.toml`.
+Reader source pair is SDK `1.0.0-rc.5` / CLI `0.4.2` in `site/pages.toml`.
 The [live guide](https://bohewu.github.io/yetlet/) reports its deployed edition and
 source commit. The RC.1 edition published on 2026-11-28 was verified after
 [the documentation deployment](https://github.com/bohewu/yetlet/actions/runs/46232221038).
