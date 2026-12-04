@@ -1,23 +1,25 @@
 # Yetlet Prototype Release Readiness
 
-**Current distribution (2026-12-04):** **Published SDK:** `1.0.0-rc.5` (`yetlet` / `yetlet-browser`).
+**Current distribution (2026-12-04):** **Published SDK:** `1.0.0-rc.6` (`yetlet` / `yetlet-browser`).
 **Published CLI:** `0.4.2` (`yetlet-cli`). The accepted
-[SDK publication record](SDK-RC5-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-04)
+[SDK publication record](SDK-RC6-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-04)
 and [CLI publication record](CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
 record actual GitHub/crates.io delivery, exact archives, signatures and consumer limits.
-SDK rc.5 includes empty-default Core composition, optional View/HTML, the
+SDK rc.6 includes empty-default Core composition, optional View/HTML, the
 Web namespace, and opt-in hybrid TLS 1.3 key agreement. Managed HTTPS
 enforces configurable connection and HTTP/1 request-header limits.
+The `acme` feature offers an opt-in HTTP-01 issuer that hands off verified,
+persisted identities to application-owned HTTPS alongside manual identities.
 CLI 0.4.2 builds against alpha.8 and resolves each app's SDK separately
 with exact pins and locks. Both published distributions passed
-their registry consumers. The Reader Edition selects SDK `1.0.0-rc.5`
+their registry consumers. The Reader Edition selects SDK `1.0.0-rc.6`
 and CLI `0.4.2`. The [live guide](https://bohewu.github.io/yetlet/) labels its
 deployed SDK/CLI edition and source commit.
 The support scope remains Experimental.
 
 ## SDK 1.0 release candidate acceptance
 
-**Status:** The published SDK `1.0.0-rc.5` passed its registry consumers.
+**Status:** The published SDK `1.0.0-rc.6` passed its registry consumers.
 The RC.1 source-freeze rehearsal started from
 verified Git commit `f3920d45b0c071976163aa8fa09c5719643262dd`. The two SDK
 packages inherit `0.9.0-alpha.9` at that commit. The release source adds the SDK
@@ -27,7 +29,7 @@ rehearsal record identifies the tested delta and rehearsal archive digests. The
 owner approved the 1.0 compatibility scope below and the local release commit.
 The [accepted publication record](SDK-RC1-HOSTED-RECORD.md) records the completed
 owner gate, registry delivery and public consumer results for RC.1. The
-[RC.5 publication record](SDK-RC5-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-04) retains the current archive and consumer results.
+[RC.6 publication record](SDK-RC6-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-04) retains the current archive and consumer results.
 
 The published alpha.9 pair is the migration baseline. Use the independent CLI
 0.4.2 release to verify the consumer path.
@@ -224,7 +226,8 @@ a cached restart, and a separate managed HTTP-01 issuance smoke test. The
 relevant implementation files match the candidate byte for byte, and the Core
 manifest and root lock match after normalizing the SDK version. This fixture
 used a local CA and a source build. Signing, registry consumer verification,
-and production qualification are separate gates.
+and publication are recorded in the [RC.6 publication record](SDK-RC6-HOSTED-RECORD.md).
+Production qualification remains open.
 
 ### Approved 1.0 compatibility scope
 
@@ -303,7 +306,7 @@ were unpublished then, YT-020 was Blocked and YT-096 trust gates incomplete.
 Exact local Git `42d8856b9acf5ddddab9a4b998b5bdd4c5e59210` retains that dated
 comparison, with remote reachability unverified. It selected no archives,
 registry consumer or new candidate. Current publication is the two-package
-SDK rc.5 / independent CLI 0.4.2 above. Optional app-owned Auth/Session/cache/
+SDK rc.6 / independent CLI 0.4.2 above. Optional app-owned Auth/Session/cache/
 renderer source proof and earlier signing cannot qualify another checkout,
 browser/platform or production deployment.
 [Compatibility](COMPATIBILITY.md) and [release SOP](RELEASING.md).
