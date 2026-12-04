@@ -145,6 +145,41 @@ Linux WebHost and Redis configuration tests with hybrid TLS, HTTP/2, and
 Redis TLS enabled together. Browser runtime coverage comes from the candidate's
 master Chrome CI. The distribution and Reader Edition are recorded above.
 
+### SDK 1.0.0-rc.5 hosted qualification
+
+The RC.5 candidate is `08ea723792d8390fb966ecfe5e5deb0bb7d508d3` from
+[PR #151](https://github.com/bohewu/yetlet/pull/151). The tag `v1.0.0-rc.5`
+resolves to this commit, and the candidate tree matches the reviewed PR tree.
+[PR CodeQL](https://github.com/bohewu/yetlet/actions/runs/47277092638),
+[master Rust CI](https://github.com/bohewu/yetlet/actions/runs/47279573490),
+and the [documentation build](https://github.com/bohewu/yetlet/actions/runs/47279573509)
+passed. The candidate's master CI covers native tests, samples, Rust 1.99,
+and Chrome runtime tests.
+
+The [unsigned package build](https://github.com/bohewu/yetlet/actions/runs/47280618673/attempts/1)
+produced the following archives. The
+[original evidence readback](https://github.com/bohewu/yetlet/actions/runs/47281206411/attempts/1)
+verified the encrypted build evidence and its complete inventory.
+
+| Unsigned package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `yetlet-1.0.0-rc.5.crate` | 371802 | `7892645fa7832b50e9eb61f822c18307f9cc5885f11a94735aaaaec4ad96cafb` |
+| `yetlet-browser-1.0.0-rc.5.crate` | 54105 | `2b4ffd6b28c1666662bb9c152d5c41601cc53e1b841883551e2f9146d91cf811` |
+
+The archive member comparison found two differences from the local rehearsal.
+The local archives include Cargo VCS metadata, and each Browser lock records
+the checksum of the Core archive from its own build. RustSec found zero known
+vulnerabilities and zero warnings in both hosted locks. The hosted Core lock
+includes Hyper `1.13.0`, and both hosted locks include pin-project-lite
+`0.2.19`.
+
+The Linux package rehearsal passed managed HTTPS tests for admission, the
+HTTP/1 request-header deadline, HTTP/2, and combined post-quantum TLS and ACME
+features. It also passed the native consumer tests and built the Wasm consumer.
+The published CLI 0.4.2 resolved the two exact candidate archives through a
+local test catalog. The current published pair and Reader Edition are recorded
+above.
+
 ### Approved 1.0 compatibility scope
 
 Apply SemVer to the documented Rust APIs and behavior below for the `yetlet`
