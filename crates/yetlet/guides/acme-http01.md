@@ -93,6 +93,43 @@ certificate. `acme.handle()` observes the first configuration. HTTPS routes
 are shared, so applications use their Router for HTTP authority routing and
 authorization.
 
+## Serve manual and ACME identities on an application-owned listener
+
+SDK `1.0.0-rc.6` adds `AcmeHost::http01_issuer` under the `acme` feature.
+Use it when the application owns the HTTPS listener and needs to add ACME
+identities alongside manually provisioned certificates.
+
+1. Start the application's HTTPS listener with its manual identities.
+   With `WebTls::reloadable_sni`, keep the reloader in the application code
+   that owns the complete SNI map.
+2. Call `AcmeHost::http01_issuer(configs, Router::new(), http_address)` with
+   unique DNS names and private state directories. An empty router leaves the
+   plaintext listener dedicated to HTTP-01. Forward the original HTTP
+   authority so the challenge matches both the configured name and its token.
+3. Obtain `acme.identity_for(name)` before moving the issuer into the Tokio
+   `HostGroup` with the returned plaintext `WebHost`. Only configured names
+   in issuer-only mode have an identity handle.
+4. Read `current()` for the latest snapshot or await `changed()` for updates.
+   Use `domain()`, `certificate_chain_pem()` and `private_key_pem()` to
+   add or replace that name in the application's complete SNI map. Submit the
+   full map when calling `WebTlsSniReloader::reload` so the manual identities
+   stay available. Use `expires_at()` to track the leaf's validity in the
+   application.
+
+The first handoff waits for a verified, persisted identity. The issuer checks
+the configured DNS name, trust chain, validity period and matching private
+key. On restart it rechecks those properties before handing off a cached
+identity. A valid cache can supply the identity while the CA is unavailable.
+An invalid or expired cache produces no handoff.
+
+`current()` is empty until the first handoff. `changed()` marks the snapshot
+seen for that handle, can coalesce updates and returns `None` after issuer
+shutdown once the final update is seen. A retained snapshot can outlive the
+issuer or the certificate's validity period. Restrict identity handles and PEM
+keys to trusted TLS configuration code. The separate status handle carries
+expiry, failure category and retry deadline. Its HTTPS address stays empty
+because the application owns HTTPS readiness and shutdown.
+
 ## Run the example
 
 Build `cargo build -p yetlet --features acme --example acme_http01 --locked`.

@@ -25,7 +25,7 @@ use tokio::{
     time::{Instant, sleep_until, timeout_at},
 };
 
-use super::{AcmeConfig, AcmeFailure, ChallengeSlot, Site, invalid};
+use super::{AcmeConfig, AcmeFailure, AcmeIdentity, ChallengeSlot, Publication, Site, invalid};
 use crate::web::{WebError, WebTls, WebTlsReloader, WebTlsSniIdentity, WebTlsSniReloader};
 
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -165,6 +165,29 @@ impl Store {
         .map_err(io::Error::other)??;
         Ok(())
     }
+
+    async fn persist_issued(
+        &mut self,
+        identity: Identity,
+        verifier: &WebPkiServerVerifier,
+        publication: &Publication,
+        stop: &watch::Receiver<()>,
+    ) -> Result<(SystemTime, SystemTime), Attempt> {
+        let dates =
+            validate_identity(&self.data.domain, verifier, &identity).map_err(Attempt::Failed)?;
+        self.data.retry = None;
+        self.data.identity = Some(identity);
+        self.save().await?;
+        if stop.has_changed().is_err() {
+            return Err(Attempt::Stopped);
+        }
+        publication.install(
+            &self.data.domain,
+            self.data.identity.as_ref().expect("new ACME identity"),
+            dates.1,
+        )?;
+        Ok(dates)
+    }
 }
 
 fn roots(custom: Option<&Path>) -> Result<RootCertStore, WebError> {
@@ -191,7 +214,7 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 }
 
 fn validate_identity(
-    config: &AcmeConfig,
+    domain: &str,
     verifier: &WebPkiServerVerifier,
     identity: &Identity,
 ) -> Result<(SystemTime, SystemTime), AcmeFailure> {
@@ -199,8 +222,7 @@ fn validate_identity(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| AcmeFailure::Certificate)?;
     let (leaf, intermediates) = chain.split_first().ok_or(AcmeFailure::Certificate)?;
-    let name =
-        ServerName::try_from(config.domain.as_str()).map_err(|_| AcmeFailure::Certificate)?;
+    let name = ServerName::try_from(domain).map_err(|_| AcmeFailure::Certificate)?;
     verifier
         .verify_server_cert(leaf, intermediates, &name, &[], UnixTime::now())
         .map_err(|_| AcmeFailure::Certificate)?;
@@ -433,15 +455,34 @@ impl Publisher {
     }
 }
 
-pub(super) async fn run(
-    site: Site,
-    publisher: Publisher,
-    mut stop: watch::Receiver<()>,
-) -> Result<(), WebError> {
+impl Publication {
+    fn install(
+        &self,
+        domain: &str,
+        identity: &Identity,
+        expires: SystemTime,
+    ) -> Result<(), WebError> {
+        match self {
+            Self::Managed(publisher) => publisher.install(domain, identity),
+            Self::Handoff(sender) => {
+                sender.send_replace(Some(Arc::new(AcmeIdentity {
+                    domain: domain.to_owned(),
+                    chain: identity.chain.clone(),
+                    key: identity.key.clone(),
+                    expires,
+                })));
+                Ok(())
+            }
+        }
+    }
+}
+
+pub(super) async fn run(site: Site, mut stop: watch::Receiver<()>) -> Result<(), WebError> {
     let Site {
         config,
         challenge,
         status,
+        publication,
     } = site;
     let (config, mut store, transport, verifier) =
         tokio::task::spawn_blocking(move || -> Result<_, WebError> {
@@ -474,8 +515,8 @@ pub(super) async fn run(
             .and_then(|leaf| validity(&leaf).ok())
             .map(|(_, expires)| expires);
         expires_at = expiry;
-        if let Ok(dates) = validate_identity(&config, &verifier, identity) {
-            publisher.install(&config.domain, identity)?;
+        if let Ok(dates) = validate_identity(&config.domain, &verifier, identity) {
+            publication.install(&config.domain, identity, dates.1)?;
             installed = true;
             due = renewal_at(&config, dates);
         }
@@ -507,31 +548,21 @@ pub(super) async fn run(
                 }
                 registered = Some(opened);
             }
-            let identity = network(&mut stop, limit, async {
+            let issued = network(&mut stop, limit, async {
                 let account = registered.as_ref().expect("ACME account");
                 issue(&config, account, &challenge)
                     .await
                     .map_err(Attempt::Failed)
             })
-            .await?;
-            let dates =
-                validate_identity(&config, &verifier, &identity).map_err(Attempt::Failed)?;
-            Ok((identity, dates))
+            .await;
+            challenge.send_replace(None);
+            store
+                .persist_issued(issued?, &verifier, &publication, &stop)
+                .await
         }
         .await;
-        challenge.send_replace(None);
         match attempt {
-            Ok((identity, dates)) => {
-                store.data.retry = None;
-                store.data.identity = Some(identity);
-                store.save().await?;
-                if stop.has_changed().is_err() {
-                    return Ok(());
-                }
-                publisher.install(
-                    &config.domain,
-                    store.data.identity.as_ref().expect("new ACME identity"),
-                )?;
+            Ok(dates) => {
                 due = renewal_at(&config, dates);
                 status.send_modify(|s| {
                     s.installed = true;
@@ -562,6 +593,139 @@ mod tests {
 
     fn config(store: PathBuf) -> AcmeConfig {
         AcmeConfig::new("site.example", "https://ca.example/directory", store).unwrap()
+    }
+
+    fn test_ca() -> rcgen::CertifiedIssuer<'static, rcgen::KeyPair> {
+        let mut params = rcgen::CertificateParams::default();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        rcgen::CertifiedIssuer::self_signed(params, rcgen::KeyPair::generate().unwrap()).unwrap()
+    }
+
+    fn leaf(ca: &rcgen::CertifiedIssuer<'_, rcgen::KeyPair>) -> Identity {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let cert = rcgen::CertificateParams::new(vec!["site.example".to_owned()])
+            .unwrap()
+            .signed_by(&key, ca)
+            .unwrap();
+        Identity {
+            chain: cert.pem(),
+            key: key.serialize_pem(),
+        }
+    }
+
+    #[tokio::test]
+    async fn issuer_publishes_only_verified_and_persisted_updates() {
+        let parent = tempfile::tempdir().unwrap();
+        let config = config(parent.path().join("state"));
+        let mut store = Store::open(&config).unwrap();
+        let ca = test_ca();
+        let mut roots = RootCertStore::empty();
+        roots.add(ca.der().clone()).unwrap();
+        let verifier = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider())
+            .build()
+            .unwrap();
+        let (_keep_running, stop) = watch::channel(());
+        let (sender, receiver) = watch::channel(None);
+        let publication = Publication::Handoff(sender);
+        let mut handle = super::super::AcmeIdentityHandle(receiver);
+
+        let valid = leaf(&ca);
+        let mismatched = Identity {
+            chain: valid.chain.clone(),
+            key: leaf(&ca).key,
+        };
+        assert!(matches!(
+            store
+                .persist_issued(mismatched, &verifier, &publication, &stop)
+                .await,
+            Err(Attempt::Failed(AcmeFailure::Certificate))
+        ));
+        assert!(!store.path.exists());
+        assert!(handle.current().is_none());
+
+        // A missing parent forces save() to fail before the atomic replacement.
+        let path = store.path.clone();
+        store.path = parent.path().join("missing/state.json");
+        assert!(matches!(
+            store
+                .persist_issued(valid.clone(), &verifier, &publication, &stop)
+                .await,
+            Err(Attempt::Store(_))
+        ));
+        assert!(handle.current().is_none());
+
+        store.path = path.clone();
+        let (_, expires) = store
+            .persist_issued(valid, &verifier, &publication, &stop)
+            .await
+            .ok()
+            .unwrap();
+        let snapshot = handle.changed().await.unwrap();
+        let stored: Stored = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let saved = stored.identity.unwrap();
+        assert_eq!(snapshot.domain(), "site.example");
+        assert_eq!(snapshot.expires_at(), expires);
+        assert!(snapshot.certificate_chain_pem() == saved.chain.as_bytes());
+        assert!(snapshot.private_key_pem() == saved.key.as_bytes());
+
+        store.path = parent.path().join("missing/state.json");
+        assert!(matches!(
+            store
+                .persist_issued(leaf(&ca), &verifier, &publication, &stop)
+                .await,
+            Err(Attempt::Store(_))
+        ));
+        drop(publication);
+        assert!(handle.changed().await.is_none());
+        assert!(Arc::ptr_eq(&snapshot, &handle.current().unwrap()));
+        let restored: Stored = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert!(restored.identity.unwrap().key == saved.key);
+    }
+
+    #[tokio::test]
+    async fn restart_hands_off_only_a_reverified_cached_identity() {
+        let parent = tempfile::tempdir().unwrap();
+        let ca = test_ca();
+        let root = parent.path().join("root.pem");
+        fs::write(&root, ca.pem()).unwrap();
+        for valid_key in [true, false] {
+            let config = config(parent.path().join(format!("store-{valid_key}")))
+                .with_directory_root(&root)
+                .with_issuance_root(&root);
+            let mut identity = leaf(&ca);
+            if !valid_key {
+                identity.key = leaf(&ca).key;
+            }
+            let mut store = Store::open(&config).unwrap();
+            store.data.identity = Some(identity.clone());
+            // The issuer must restore and verify before this future retry.
+            store.data.retry = Some(Retry::new(&config, None).unwrap());
+            store.save().await.unwrap();
+            drop(store);
+
+            let (sender, receiver) = watch::channel(None);
+            let mut handle = super::super::AcmeIdentityHandle(receiver);
+            let site = Site::new(config, Publication::Handoff(sender));
+            let mut status = site.status.subscribe();
+            let (stop, stopped) = watch::channel(());
+            let worker = tokio::spawn(run(site, stopped));
+            tokio::time::timeout(Duration::from_secs(5), status.changed())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(status.borrow().installed, valid_key);
+            assert!(status.borrow().status.https_address.is_none());
+            drop(stop);
+            worker.await.unwrap().unwrap();
+            if valid_key {
+                let snapshot = handle.changed().await.unwrap();
+                assert!(snapshot.certificate_chain_pem() == identity.chain.as_bytes());
+                assert!(snapshot.private_key_pem() == identity.key.as_bytes());
+            } else {
+                assert!(handle.current().is_none());
+            }
+            assert!(handle.changed().await.is_none());
+        }
     }
 
     #[tokio::test]
