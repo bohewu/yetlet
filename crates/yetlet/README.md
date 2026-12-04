@@ -1,7 +1,7 @@
 # Yetlet
 
 A small, composable Rust application framework. This guide covers version
-`1.0.0-rc.4`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
+`1.0.0-rc.5`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 
 Core provides application lifetimes. Select View, HTML, Web, native windows, UDP,
@@ -13,14 +13,14 @@ Use Rust 1.99+ and this exact registry dependency for HTML rendering:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.4", default-features = false, features = ["html"] }
+yetlet = { version = "=1.0.0-rc.5", default-features = false, features = ["html"] }
 ```
 
 For the current checkout, enable the same HTML capability explicitly:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.4", default-features = false, features = ["html"] }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.5", default-features = false, features = ["html"] }
 ```
 
 ```rust
@@ -43,7 +43,7 @@ For Core lifetimes alone, select the package without optional features:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.4", default-features = false }
+yetlet = { version = "=1.0.0-rc.5", default-features = false }
 ```
 
 `HostGroup` coordinates startup, observed readiness, admission, original
@@ -89,6 +89,12 @@ for native Axum listener and lifecycle control.
 Published alpha.8 keeps the historical `server-axum` feature and
 `yetlet::server_axum` imports. Those names describe the published artifact;
 the current checkout uses `web` without an old-path compatibility alias.
+
+Managed HTTPS (`web-tls`) defaults to 1,024 accepted connections per listener
+and a 10-second HTTP/1 request-header deadline. Use
+`WebTls::with_connection_limits` to tune either setting and budget open file
+descriptors across all listeners. See the
+[HTTPS connection guide](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#bound-https-connections).
 
 ## Features and guides
 

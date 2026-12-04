@@ -1,6 +1,15 @@
 //! Optional certificate configuration and TLS transport for managed Web Hosts.
 
-use std::{collections::HashSet, error::Error, io, net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    collections::HashSet,
+    error::Error,
+    io::{self, IoSlice},
+    net::SocketAddr,
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll},
+    time::{Duration, Instant},
+};
 
 use axum::serve::Listener;
 use futures_util::{StreamExt, future::BoxFuture, stream::FuturesUnordered};
@@ -12,8 +21,9 @@ use rustls::{
     sign::CertifiedKey,
 };
 use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
     net::{TcpListener, TcpStream},
-    sync::watch,
+    sync::{OwnedSemaphorePermit, Semaphore, watch},
     time::timeout,
 };
 use tokio_rustls::{TlsAcceptor, server::TlsStream};
@@ -29,7 +39,7 @@ pub struct WebTlsConnectionInfo {
 }
 
 impl WebTlsConnectionInfo {
-    pub(super) fn from_stream(stream: &TlsStream<TcpStream>) -> Self {
+    pub(super) fn from_stream<I>(stream: &TlsStream<I>) -> Self {
         Self {
             server_name: stream.get_ref().1.server_name().map(Arc::from),
         }
@@ -44,9 +54,44 @@ impl WebTlsConnectionInfo {
 
 /// Per-host HTTPS configuration. Each constructor takes a leaf-first PEM chain
 /// and a matching unencrypted PEM private key. Clients verify trust and names.
-pub struct WebTls(watch::Receiver<Arc<ServerConfig>>);
+pub struct WebTls {
+    config: watch::Receiver<Arc<ServerConfig>>,
+    max_connections: usize,
+    http1_header_timeout: Duration,
+}
 
 impl WebTls {
+    fn new(config: watch::Receiver<Arc<ServerConfig>>) -> Self {
+        Self {
+            config,
+            max_connections: 1024,
+            http1_header_timeout: Duration::from_secs(10),
+        }
+    }
+
+    /// Configure the connection ceiling and HTTP/1 header deadline on this listener.
+    ///
+    /// The default ceiling is 1,024. It includes connections completing a TLS
+    /// handshake and established connections, including upgrades. The default
+    /// HTTP/1 timeout is 10 seconds for each request's headers. Certificate
+    /// reloads keep both settings. Zero values and limits beyond the runtime's
+    /// capacity return an invalid-input error.
+    pub fn with_connection_limits(
+        mut self,
+        max_connections: usize,
+        http1_header_timeout: Duration,
+    ) -> Result<Self, WebError> {
+        if !(1..=Semaphore::MAX_PERMITS).contains(&max_connections)
+            || http1_header_timeout.is_zero()
+            || Instant::now().checked_add(http1_header_timeout).is_none()
+        {
+            return Err(invalid_tls("invalid HTTPS connection limits").into());
+        }
+        self.max_connections = max_connections;
+        self.http1_header_timeout = http1_header_timeout;
+        Ok(self)
+    }
+
     /// Start with this Host's Ring defaults. No process-wide provider is installed.
     pub fn builder() -> WebTlsBuilder {
         WebTlsBuilder {
@@ -116,7 +161,7 @@ impl WebTlsBuilder {
     ) -> Result<(WebTls, WebTlsReloader), WebError> {
         let config = server_config(Arc::new(self.provider), chain_pem, key_pem)?;
         let (sender, receiver) = watch::channel(config);
-        Ok((WebTls(receiver), WebTlsReloader(sender)))
+        Ok((WebTls::new(receiver), WebTlsReloader(sender)))
     }
 
     /// Build a fixed SNI configuration as in [`WebTls::fixed_sni`].
@@ -132,7 +177,7 @@ impl WebTlsBuilder {
     ) -> Result<(WebTls, WebTlsSniReloader), WebError> {
         let config = sni_server_config(Arc::new(self.provider), identities)?;
         let (sender, receiver) = watch::channel(config);
-        Ok((WebTls(receiver), WebTlsSniReloader(sender)))
+        Ok((WebTls::new(receiver), WebTlsSniReloader(sender)))
     }
 }
 
@@ -279,14 +324,62 @@ fn invalid_tls(reason: impl Into<Box<dyn Error + Send + Sync>>) -> io::Error {
 }
 
 // Handshakes are owned by the listener, so shutdown drops unfinished peers
-// immediately while Axum drains already established HTTP responses.
+// immediately while the HTTP driver drains established responses.
 const MAX_HANDSHAKES: usize = 64;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-type Handshake = BoxFuture<'static, Option<(TlsStream<TcpStream>, SocketAddr)>>;
+type Handshake = BoxFuture<'static, Option<(TlsStream<AdmittedSocket>, SocketAddr)>>;
+
+// The socket owns admission, including when Hyper moves the transport into
+// an upgraded connection whose lifetime can outlast the HTTP connection task.
+pub(super) struct AdmittedSocket {
+    tcp: TcpStream,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl AsyncRead for AdmittedSocket {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.tcp).poll_read(cx, buffer)
+    }
+}
+
+impl AsyncWrite for AdmittedSocket {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.tcp).poll_write(cx, buffer)
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffers: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.tcp).poll_write_vectored(cx, buffers)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.tcp.is_write_vectored()
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.tcp).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.tcp).poll_shutdown(cx)
+    }
+}
 
 pub(super) struct TlsListener {
     tcp: TcpListener,
     tls: WebTls,
+    connections: Arc<Semaphore>,
     pending: FuturesUnordered<Handshake>,
 }
 
@@ -294,14 +387,19 @@ impl TlsListener {
     pub(super) fn new(tcp: TcpListener, tls: WebTls) -> Self {
         Self {
             tcp,
+            connections: Arc::new(Semaphore::new(tls.max_connections)),
             tls,
             pending: FuturesUnordered::new(),
         }
     }
+
+    pub(super) fn http1_header_timeout(&self) -> Duration {
+        self.tls.http1_header_timeout
+    }
 }
 
 impl Listener for TlsListener {
-    type Io = TlsStream<TcpStream>;
+    type Io = TlsStream<AdmittedSocket>;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
@@ -312,8 +410,13 @@ impl Listener for TlsListener {
                         return connection;
                     }
                 }
-                (socket, addr) = Listener::accept(&mut self.tcp), if self.pending.len() < MAX_HANDSHAKES => {
-                    let acceptor = TlsAcceptor::from(self.tls.0.borrow().clone());
+                (socket, addr) = async {
+                    let permit = self.connections.clone().acquire_owned().await
+                        .expect("listener never closes the semaphore");
+                    let (tcp, addr) = Listener::accept(&mut self.tcp).await;
+                    (AdmittedSocket { tcp, _permit: permit }, addr)
+                }, if self.pending.len() < MAX_HANDSHAKES => {
+                    let acceptor = TlsAcceptor::from(self.tls.config.borrow().clone());
                     let handshake = timeout(HANDSHAKE_TIMEOUT, acceptor.accept(socket));
                     self.pending.push(Box::pin(async move {
                         Some((handshake.await.ok()?.ok()?, addr))

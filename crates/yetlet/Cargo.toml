@@ -22,9 +22,9 @@ udp = []
 native-winit = ["dep:winit"]
 renderer-wgpu = ["dep:wgpu"]
 web = ["dep:axum", "dep:serde", "dep:tower", "dep:tokio", "tokio/sync", "tokio/io-util", "tokio/time"]
-web-tls = ["web", "dep:rustls", "dep:tokio-rustls", "dep:futures-util", "tokio/macros"]
+web-tls = ["web", "dep:rustls", "dep:tokio-rustls", "dep:futures-util", "dep:hyper", "dep:hyper-util", "hyper-util/service", "tokio/macros"]
 web-tls-post-quantum = ["web-tls", "rustls/aws_lc_rs"]
-web-http2 = ["web-tls", "dep:hyper", "dep:hyper-util", "hyper-util/service"]
+web-http2 = ["web-tls", "hyper/http2"]
 acme = ["web-tls", "dep:instant-acme", "dep:hyper-rustls", "dep:hyper-util", "hyper-util/client-legacy", "hyper-util/http1", "dep:rustls-native-certs", "dep:serde_json", "dep:tempfile", "dep:x509-parser"]
 request-id = ["web"]
 session = ["web", "dep:cookie", "dep:getrandom", "dep:subtle"]
@@ -56,7 +56,7 @@ futures-util = { version = "0.3", default-features = false, features = ["alloc"]
 redis = { version = "=1.7.1", default-features = false, features = ["tokio-comp", "connection-manager", "script"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"], optional = true }
 instant-acme = { version = "=0.8.5", default-features = false, features = ["ring", "hyper-rustls"], optional = true }
-hyper = { version = "=1.12.0", features = ["server", "http1", "http2"], optional = true }
+hyper = { version = "=1.13.0", features = ["server", "http1"], optional = true }
 hyper-rustls = { version = "=0.27.10", default-features = false, features = ["http1", "tls12"], optional = true }
 hyper-util = { version = "=0.1.21", features = ["tokio"], optional = true }
 rustls-native-certs = { version = "=0.8.3", optional = true }

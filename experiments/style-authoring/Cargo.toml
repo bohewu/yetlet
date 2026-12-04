@@ -7,4 +7,4 @@ publish = false
 [workspace]
 
 [dependencies]
-yetlet = { version = "1.0.0-rc.4", path = "../../crates/yetlet", default-features = false, features = ["view"] }
+yetlet = { version = "1.0.0-rc.5", path = "../../crates/yetlet", default-features = false, features = ["view"] }

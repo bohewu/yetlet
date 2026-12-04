@@ -46,37 +46,7 @@ async fn stopped(stop: oneshot::Receiver<()>) {
     let _ = stop.await;
 }
 
-#[cfg(all(feature = "web-tls", not(feature = "web-http2")))]
-pub(super) async fn serve_tls_router(
-    listener: super::tls::TlsListener,
-    router: Router,
-    stop: oneshot::Receiver<()>,
-    initialized: oneshot::Sender<()>,
-) -> io::Result<()> {
-    use axum::{Extension, extract::ConnectInfo, serve::IncomingStream};
-    use tower::{Layer, service_fn};
-
-    use super::tls::{TlsListener, WebTlsConnectionInfo};
-
-    let listener = ObservedListener {
-        listener,
-        initialized: Some(initialized),
-    };
-    let make_service = service_fn(
-        move |incoming: IncomingStream<'_, ObservedListener<TlsListener>>| {
-            let peer = ConnectInfo(*incoming.remote_addr());
-            let tls = WebTlsConnectionInfo::from_stream(incoming.io());
-            std::future::ready(Ok::<_, std::convert::Infallible>(
-                Extension(peer).layer(Extension(tls).layer(router.clone())),
-            ))
-        },
-    );
-    axum::serve(listener, make_service)
-        .with_graceful_shutdown(stopped(stop))
-        .await
-}
-
-#[cfg(feature = "web-http2")]
+#[cfg(feature = "web-tls")]
 pub(super) async fn serve_tls_router(
     listener: super::tls::TlsListener,
     router: Router,
@@ -84,9 +54,9 @@ pub(super) async fn serve_tls_router(
     initialized: oneshot::Sender<()>,
 ) -> io::Result<()> {
     use axum::{Extension, extract::ConnectInfo};
-    use hyper::server::conn::{http1, http2};
+    use hyper::server::conn::http1;
     use hyper_util::{
-        rt::{TokioExecutor, TokioIo},
+        rt::{TokioIo, TokioTimer},
         service::TowerToHyperService,
     };
     use tokio::sync::watch;
@@ -94,6 +64,7 @@ pub(super) async fn serve_tls_router(
 
     use super::tls::WebTlsConnectionInfo;
 
+    let header_timeout = listener.http1_header_timeout();
     let mut listener = ObservedListener {
         listener,
         initialized: Some(initialized),
@@ -105,28 +76,35 @@ pub(super) async fn serve_tls_router(
             _ = &mut stop => break,
             connection = listener.accept() => connection,
         };
-        let http2 = stream.get_ref().1.alpn_protocol() == Some(b"h2");
+        #[cfg(feature = "web-http2")]
+        let negotiated_h2 = stream.get_ref().1.alpn_protocol() == Some(b"h2");
         let tls = WebTlsConnectionInfo::from_stream(&stream);
         let service = Extension(ConnectInfo(peer)).layer(Extension(tls).layer(router.clone()));
         let service = TowerToHyperService::new(service);
         let io = TokioIo::new(stream);
         let stopping = drain.subscribe();
         tokio::spawn(async move {
-            if http2 {
+            #[cfg(feature = "web-http2")]
+            if negotiated_h2 {
+                use hyper::server::conn::http2;
+                use hyper_util::rt::TokioExecutor;
+
                 let connection =
                     http2::Builder::new(TokioExecutor::new()).serve_connection(io, service);
                 drain_connection(connection, stopping, http2::Connection::graceful_shutdown).await;
-            } else {
-                let connection = http1::Builder::new()
-                    .serve_connection(io, service)
-                    .with_upgrades();
-                drain_connection(
-                    connection,
-                    stopping,
-                    http1::UpgradeableConnection::graceful_shutdown,
-                )
-                .await;
+                return;
             }
+            let connection = http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(header_timeout)
+                .serve_connection(io, service)
+                .with_upgrades();
+            drain_connection(
+                connection,
+                stopping,
+                http1::UpgradeableConnection::graceful_shutdown,
+            )
+            .await;
         });
     }
     // Release the socket and unfinished handshakes before waiting for HTTP responses.
@@ -136,7 +114,7 @@ pub(super) async fn serve_tls_router(
     Ok(())
 }
 
-#[cfg(feature = "web-http2")]
+#[cfg(feature = "web-tls")]
 async fn drain_connection<C: Future>(
     connection: C,
     mut stopping: tokio::sync::watch::Receiver<()>,
