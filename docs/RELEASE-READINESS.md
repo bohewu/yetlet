@@ -182,6 +182,50 @@ The published CLI 0.4.2 resolved the two exact candidate archives through a
 local test catalog. The [RC.5 publication record](SDK-RC5-HOSTED-RECORD.md)
 links the later signature verification, publication, and public consumer checks.
 
+### SDK 1.0.0-rc.6 hosted qualification
+
+The `v1.0.0-rc.6` tag resolves to candidate
+`57a82c4d2aab319f8d8937cb44c3bd64c4e1871b`, whose tree matches the reviewed
+head of [PR #154](https://github.com/bohewu/yetlet/pull/154). Rust CodeQL passed
+on the PR. The candidate's master Rust CI passed native tests, samples, Rust
+1.99 MSRV and Chrome runtime tests. Its master documentation build also passed.
+[PR CodeQL](https://github.com/bohewu/yetlet/actions/runs/47307301522) ·
+[Master Rust CI](https://github.com/bohewu/yetlet/actions/runs/47310154787) ·
+[Master documentation build](https://github.com/bohewu/yetlet/actions/runs/47310154903)
+
+The unsigned build produced the two archives below. The original evidence
+verifier completed successfully and verified the encrypted build evidence and
+its complete inventory. The archive hashes match the unsigned provenance
+subjects, and the hosted Browser lock pins the hosted Core archive checksum.
+[Unsigned package build](https://github.com/bohewu/yetlet/actions/runs/47311525546/attempts/1) ·
+[Original evidence verification](https://github.com/bohewu/yetlet/actions/runs/47312153908/attempts/1)
+
+| Unsigned package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `yetlet-1.0.0-rc.6.crate` | 375402 | `cf9f842873e10abf5a48ebdeeaef91186fe39482a967f11497f7107e1675caf4` |
+| `yetlet-browser-1.0.0-rc.6.crate` | 54106 | `579de8a31ad6e56798a246ffcc34425a12d9f7294a4006a3b75d428f1133fcb2` |
+
+The local rehearsal archives contain Cargo VCS metadata. The Browser lock
+records the Core checksum from its respective build. These account for the
+archive member differences between the rehearsal and hosted builds. RustSec
+reported zero known vulnerabilities and zero warnings in both hosted locks
+against advisory database revision `5cbfe494a310f0527586e8caed26224659dc12c5`.
+
+The locked local archive rehearsal on Ubuntu 26.04.1 LTS x86-64 with Rust
+1.99.0 passed 19 ACME-enabled Core library tests and 11 TLS integration tests
+with ACME, HTTP/2 and post-quantum TLS enabled together. The default Browser
+DOM consumer passed a `wasm32-unknown-unknown` compile check against the local
+RC.6 archive pair. Browser runtime coverage comes from the candidate's master
+Chrome CI.
+
+The Linux loopback Pebble run covered the opt-in HTTP-01 identity handoff to
+an application-owned HTTPS listener with mixed manual and ACME SNI identities,
+a cached restart, and a separate managed HTTP-01 issuance smoke test. The
+relevant implementation files match the candidate byte for byte, and the Core
+manifest and root lock match after normalizing the SDK version. This fixture
+used a local CA and a source build. Signing, registry consumer verification,
+and production qualification are separate gates.
+
 ### Approved 1.0 compatibility scope
 
 Apply SemVer to the documented Rust APIs and behavior below for the `yetlet`
