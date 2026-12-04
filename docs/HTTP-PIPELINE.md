@@ -4,7 +4,7 @@ Compose native global, group and route middleware while keeping request-owned
 parts/body separate from typed application state. Axum/Tower owns HTTP transport.
 
 **Experimental SDK integration.** These modules are distributed in SDK
-`1.0.0-rc.4` through `yetlet::web` and the `web` feature. Middleware and
+`1.0.0-rc.5` through `yetlet::web` and the `web` feature. Middleware and
 `RequestContext` work without View or HTML. Add `html` for SSR Page/document
 helpers. Dated measurements and commands retain their original source scope. [Release readiness](RELEASE-READINESS.md) records distribution and
 its qualification limits.
@@ -138,12 +138,12 @@ routing inside the logger so it observes their responses, including early 403
 and 429 results.
 
 From outside the SDK workspace, create a standalone example with the published
-Yetlet SDK 1.0.0-rc.4.
+Yetlet SDK 1.0.0-rc.5.
 
 ```sh
 cargo new --bin yetlet-access-log
 cd yetlet-access-log
-cargo add 'yetlet@=1.0.0-rc.4' --no-default-features \
+cargo add 'yetlet@=1.0.0-rc.5' --no-default-features \
     --features web,request-id,rate-limit
 cargo add axum@0.8 serde_json@1
 cargo add tokio@1 --features macros,net,rt

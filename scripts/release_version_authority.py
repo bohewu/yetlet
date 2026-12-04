@@ -4,7 +4,7 @@ import re
 
 
 PUBLICATION_RECORDS = {
-    "SDK": ("docs/SDK-RC4-HOSTED-RECORD.md", "registry consumer"),
+    "SDK": ("docs/SDK-RC5-HOSTED-RECORD.md", "registry consumer"),
     "CLI": ("docs/CLI-042-HOSTED-RECORD.md", "installed consumer"),
 }
 
