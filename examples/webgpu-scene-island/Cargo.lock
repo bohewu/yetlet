@@ -1157,7 +1157,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "axum",
  "serde",
@@ -1167,7 +1167,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-browser"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "wasm-bindgen",
  "web-sys",

@@ -10,4 +10,4 @@ description = "Independent standard-library-only consumer of Yetlet Host lifecyc
 [workspace]
 
 [dependencies]
-yetlet = { version = "1.0.0-rc.4", path = "../../../crates/yetlet", default-features = false }
+yetlet = { version = "1.0.0-rc.5", path = "../../../crates/yetlet", default-features = false }

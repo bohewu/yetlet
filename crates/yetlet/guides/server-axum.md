@@ -164,6 +164,31 @@ Use `HttpProbe` with plain HTTP and `HttpsProbe` with TLS. A transport
 mismatch fails `HostGroup::build()` before the listener binds. If both
 probe builders are called, the last one selects the startup check.
 
+### Bound HTTPS connections
+
+SDK `1.0.0-rc.5` includes a default ceiling of 1,024 accepted connections per
+managed HTTPS listener and a 10-second HTTP/1 request-header deadline. The
+ceiling covers TLS handshakes, established connections and upgraded
+connections. The listener waits for an available slot before accepting another
+socket.
+
+Pass a configured TLS value to `WebHost::with_tls` to adjust both settings.
+
+```rust
+let tls = WebTls::fixed(chain, key)?
+    .with_connection_limits(128, std::time::Duration::from_secs(5))?;
+```
+
+The header deadline applies to each HTTP/1 request, including the next request
+on a keep-alive connection. It leaves response bodies and active SSE streams
+free to continue. HTTP/2 connections share the connection ceiling. Certificate
+reloads keep the configured limits.
+
+Budget file descriptors across all listeners. Add their connection ceilings
+and leave headroom in the process's open-file limit for the listening sockets,
+upstream connections, open files and other application resources. Adjust each
+listener's ceiling to fit the deployment's descriptor budget.
+
 ### Enable hybrid post-quantum key agreement
 
 Hybrid key agreement requires SDK `1.0.0-rc.4` or later. Enable the default-off
@@ -215,8 +240,8 @@ without advertising an ALPN protocol.
 Use HTTP/1.1 for WebSocket upgrades on managed HTTPS. HTTP/2 extended
 CONNECT is disabled.
 
-`web-http2` selects the Hyper HTTPS driver. Plaintext listeners use
-`axum::serve`. If another dependency enables `axum/http2` or
+Managed HTTPS uses Hyper for HTTP/1.1 and optional HTTP/2. Plaintext listeners
+use `axum::serve`. If another dependency enables `axum/http2` or
 `hyper-util/http2`, Cargo unifies those features and plaintext listeners can
 also detect HTTP/2 prior knowledge.
 
@@ -432,13 +457,13 @@ Register an HTTP/1.1 upgrade with `App::get` and Axum's native
 [`WebSocketUpgrade`](https://docs.rs/axum/0.8/axum/extract/ws/struct.WebSocketUpgrade.html).
 For managed HTTPS, follow the [HTTP/1.1 upgrade requirement](#enable-http2-over-https).
 Enable `ws` on `axum` and `web` on `yetlet`. This standalone echo server targets
-SDK `1.0.0-rc.4` in a Rust 2024 project.
+SDK `1.0.0-rc.5` in a Rust 2024 project.
 
 ```toml
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["macros", "net", "rt"] }
-yetlet = { version = "=1.0.0-rc.4", default-features = false, features = ["web"] }
+yetlet = { version = "=1.0.0-rc.5", default-features = false, features = ["web"] }
 ```
 
 ```rust

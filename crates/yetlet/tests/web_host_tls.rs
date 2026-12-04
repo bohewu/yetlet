@@ -14,7 +14,7 @@ use axum::{
     extract::{ConnectInfo, Request},
     http::{
         HeaderMap, Method, StatusCode,
-        header::{HOST, STRICT_TRANSPORT_SECURITY},
+        header::{CONNECTION, HOST, STRICT_TRANSPORT_SECURITY, UPGRADE},
     },
     middleware::{Next, from_fn},
     response::{Response, Sse, sse::Event},
@@ -246,6 +246,98 @@ fn plaintext_probe_on_https_is_rejected_before_binding() {
     let built = HostGroup::new().with_host(host).build();
     assert!(matches!(built, Err(HostBuildError::InvalidHost(_))));
     assert!(handle.local_addr().is_none());
+}
+
+#[test]
+fn https_connection_limits_reject_invalid_values() {
+    let (leaf, key) = leaf(&authority());
+    for (maximum, deadline) in [
+        (0, Duration::from_secs(1)),
+        (usize::MAX, Duration::from_secs(1)),
+        (1, Duration::ZERO),
+        (1, Duration::MAX),
+    ] {
+        let tls = WebTls::fixed(leaf.pem().as_bytes(), key.as_bytes()).unwrap();
+        let result = tls.with_connection_limits(maximum, deadline);
+        assert_eq!(result.err().unwrap().kind(), io::ErrorKind::InvalidInput);
+    }
+}
+
+#[tokio::test]
+async fn https_connection_limit_covers_handshakes_idle_requests_and_upgrades() {
+    let ca = authority();
+    let (leaf, key) = leaf(&ca);
+    let tls = WebTls::fixed(leaf.pem().as_bytes(), key.as_bytes())
+        .unwrap()
+        .with_connection_limits(1, Duration::from_secs(1))
+        .unwrap();
+    let (upgrades, mut upgrades_rx) = tokio_mpsc::unbounded_channel();
+    let router = Router::new().route("/", get(|| async { "ready" })).route(
+        "/upgrade",
+        get(move |mut request: Request| async move {
+            assert!(upgrades.send(hyper::upgrade::on(&mut request)).is_ok());
+            (
+                StatusCode::SWITCHING_PROTOCOLS,
+                [(CONNECTION, "upgrade"), (UPGRADE, "test-protocol")],
+            )
+        }),
+    );
+    let host = WebHost::new(router)
+        .with_address("127.0.0.1:0")
+        .with_tls(tls);
+    let handle = host.handle();
+    let mut group = HostGroup::new().with_host(host).build().unwrap();
+    let stop = group.shutdown_handle();
+    let short = Duration::from_millis(35);
+
+    timeout(LIMIT, async {
+        assert_eq!(poll_fn(|cx| group.poll_start(cx)).await, StartStatus::Running);
+        let address = handle.local_addr().unwrap();
+        let client = client(&ca);
+        let exchange = async {
+            // An ordinary TCP connection occupies the slot until its TLS handshake
+            // terminates. A verified HTTPS client can proceed once it closes.
+            let tcp = TcpStream::connect(address).await.unwrap();
+            let mut first = std::pin::pin!(connect(&client, address, NAME));
+            assert!(timeout(short, first.as_mut()).await.is_err());
+            drop(tcp);
+            let mut idle = first.await.unwrap();
+            let mut next = std::pin::pin!(connect(&client, address, NAME));
+            assert!(timeout(short, next.as_mut()).await.is_err());
+            let mut unused = [0];
+            match idle.read(&mut unused).await {
+                Ok(0) => {}
+                Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {}
+                result => panic!("expected HTTP/1 header deadline to close idle TLS: {result:?}"),
+            }
+
+            // A successful upgrade transfers the socket, including its permit.
+            let mut upgraded_client = BufReader::new(next.await.unwrap());
+            upgraded_client
+                .get_mut()
+                .write_all(b"GET /upgrade HTTP/1.1\r\nHost: localhost\r\nConnection: upgrade\r\nUpgrade: test-protocol\r\n\r\n")
+                .await
+                .unwrap();
+            assert!(line(&mut upgraded_client).await.starts_with("HTTP/1.1 101"));
+            while !line(&mut upgraded_client).await.is_empty() {}
+            let upgraded = upgrades_rx.recv().await.unwrap().await.unwrap();
+            let mut healthy = std::pin::pin!(connect(&client, address, NAME));
+            assert!(timeout(short, healthy.as_mut()).await.is_err());
+            drop(upgraded);
+            let mut healthy = BufReader::new(healthy.await.unwrap());
+            request(healthy.get_mut(), "/", NAME).await;
+            headers(&mut healthy).await;
+            let mut body = Vec::new();
+            healthy.read_to_end(&mut body).await.unwrap();
+            assert_eq!(body, b"ready");
+            stop.request_shutdown();
+        };
+        let (result, ()) = tokio::join!(group.run_async(), exchange);
+        result.unwrap();
+    })
+    .await
+    .unwrap();
+    assert_released(&handle);
 }
 
 #[test]
