@@ -21,9 +21,11 @@ use the port printed in the startup message.
   optional character counter.
 - [TodoItem.yetlet](src/TodoItem.yetlet) renders one item from typed props.
   The boolean `completed` prop controls its visible status.
-- [build.rs](build.rs) names the two components. Cargo generates their Rust
-  modules and assets. [main.rs](src/main.rs) passes props, renders the list,
-  handles requests and mounts the generated assets.
+- [TodoList.yetlet](src/TodoList.yetlet) places a borrowed slice of rendered items
+  directly under its `ul` through `<slot views="items"/>`.
+- [build.rs](build.rs) names the components. Cargo generates their Rust modules
+  and assets. [main.rs](src/main.rs) builds the ordered item slice, handles
+  requests and mounts the generated assets.
 
 The application selects `sfc` only in Cargo's build dependency. At runtime it
 uses the normal Yetlet HTML and Web features. The document serves its CSS and

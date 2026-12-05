@@ -31,6 +31,8 @@ members = [
     "examples/modular-shop",
     "examples/todo-server",
     "examples/sfc-todo",
+    "examples/sfc-paged-table",
+    "examples/sfc-paged-table/wasm",
     "examples/style-showcase",
     "examples/style-showcase-browser",
 ]

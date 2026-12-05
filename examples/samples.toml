@@ -62,6 +62,27 @@ optional_dependencies = ["yetlet"]
 evidence = "examples/sfc-todo/README.md"
 
 [[sample]]
+id = "sfc-paged-table"
+title = "Server-Paged SFC Table"
+package = "yetlet-sfc-paged-table"
+path = "examples/sfc-paged-table"
+kind = "server-rendered"
+status = "verified"
+command = "cargo run -p yetlet-sfc-paged-table --locked"
+companion_packages = ["yetlet-sfc-review-island"]
+routes = [
+  { path = "/", source = "examples/sfc-paged-table/src/main.rs", markers = ['.get("/", home)'] },
+  { path = "/wasm", source = "examples/sfc-paged-table/src/main.rs", markers = ['.get("/wasm"'] },
+  { path = "/vue", source = "examples/sfc-paged-table/src/main.rs", markers = ['.get("/vue"'] },
+  { path = "/assets/sfc-inventory.css", source = "examples/sfc-paged-table/src/main.rs", markers = ['inventory::STYLE', '.get(&format!("/assets/{name}")'] },
+]
+browser_runtime = true
+browser_packages = ["yetlet-sfc-review-island"]
+browser_build = "examples/sfc-paged-table/build_wasm.py"
+optional_dependencies = ["yetlet", "yetlet-browser"]
+evidence = "examples/sfc-paged-table/README.md"
+
+[[sample]]
 id = "rest-api"
 title = "API-only Typed REST"
 package = "yetlet-rest-api"

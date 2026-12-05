@@ -5140,6 +5140,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "yetlet-sfc-paged-table"
+version = "1.0.0-rc.6"
+dependencies = [
+ "axum",
+ "serde",
+ "sha2 0.10.9",
+ "tokio",
+ "tower",
+ "yetlet",
+]
+
+[[package]]
+name = "yetlet-sfc-review-island"
+version = "1.0.0-rc.6"
+dependencies = [
+ "wasm-bindgen",
+ "web-sys",
+ "yetlet-browser",
+]
+
+[[package]]
 name = "yetlet-sfc-todo"
 version = "1.0.0-rc.6"
 dependencies = [

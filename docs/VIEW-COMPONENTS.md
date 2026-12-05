@@ -307,8 +307,8 @@ for (const notice of document.querySelectorAll(".notice")) {
 ```
 
 Give all three sections opening and closing tags on separate lines. Each
-template has one XML-style root element. Template attributes declare borrowed
-text or boolean props. Write one `{text_prop}` per text node or attribute value,
+template has one XML-style root element. Template attributes declare props of type
+`text`, `bool` or, in this checkout, `views`. Write one `{text_prop}` per text node or attribute value,
 optionally surrounded by literal text. Use `when="bool_prop"` on a child to
 conditionally include its subtree. The existing View renderer handles escaping.
 The compiler copies the style and script bodies verbatim. Scope selectors and
@@ -341,3 +341,37 @@ the URL formed by joining your asset prefix and `notice::STYLE.0`. Link that
 URL in the document and serve the script the same way with a JavaScript MIME
 type and an external deferred script tag. Asset URLs and cache policy belong
 to the application.
+
+### Place Rust-built children in a template
+
+In this source checkout, a `views` prop borrows a slice of `View` values. For a
+component built with the ID `task-list`, the template section can look like this.
+
+```html
+<template items="views">
+  <ul class="tasks"><slot views="items"/></ul>
+</template>
+```
+
+After including `sfc-task-list.rs` in a `task_list` module, build each item in
+Rust and pass the slice to the generated render function.
+
+```rust
+let items = [Element::new("li").child(View::text("Bread & butter")).into()];
+let list = task_list::render(&task_list::Props { items: &items });
+```
+
+The empty `<slot views="items"/>` instruction appends the supplied children
+directly under the author’s `ul`, in slice order. An empty slice inserts zero
+children. Rendering clones each supplied View into the owned tree, so the
+result can outlive the slice. The HTML renderer escapes the item text as
+`Bread &amp; butter`. The same placement can supply rows under a `tbody`,
+options under a `select`, or controls inside a `form`. The chosen renderer
+applies its usual element and attribute policy.
+
+Declare each collection on the outer template and place it at most once, under
+a parent element. The instruction accepts only the `views` attribute and must
+be empty. A parent with `when="bool_prop"` can conditionally include the whole
+subtree. Templates opt in by declaring a `views` prop. Native
+`<slot name="items"/>` and nested `<template>` elements retain their literal
+meaning.

@@ -1,6 +1,6 @@
 # Sample Applications
 
-**Status:** Fourteen catalog applications are locally verified at bounded prototype scope. The original twelve-application M8/M9 compatibility/evidence freeze remains historical. Style Showcase and the source-only SFC Todo were added separately.
+**Status:** Fifteen catalog applications are locally verified at bounded prototype scope. The original twelve-application M8/M9 compatibility/evidence freeze remains historical. Style Showcase and the source-only SFC samples were added separately.
 
 Yetlet samples exist to validate application ergonomics, dependency isolation and security boundaries. They are not a parallel tutorial framework and do not authorize new core abstractions merely to make a demo look shorter.
 
@@ -14,8 +14,10 @@ the worker during group shutdown.
 
 Begin with [Hello World](../examples/hello-world/README.md) for native SSR or [REST API](../examples/rest-api/README.md) for HTTP-only development. Use [Todo](../examples/todo-server/README.md) for shared SSR/WASM Views and [Session cart](../examples/cart-server/README.md) for an explicit server capability. Use [Style Showcase](../examples/style-showcase/README.md) to compare native previews with real Rust View, Style and generated CSS sources. Each sample-local README provides exact commands and limitations. The [documentation index](README.md) separates current guidance from historical qualification.
 
-Use [SFC Todo](../examples/sfc-todo/README.md) for a small two-component
-application built with the experimental `sfc` feature in this source checkout.
+Use [SFC Todo](../examples/sfc-todo/README.md) for native form mutations and
+[SFC Paged Table](../examples/sfc-paged-table/README.md) for native search and
+paging and for the optional app-owned Wasm and Vue trackers. Both samples use typed child placements in the experimental `sfc` feature in
+this source checkout.
 
 Use [Streamed Jobs](../examples/streamed-jobs/README.md) to send a synthetic file
 between two loopback services and reconnect to a running job over SSE.
@@ -54,6 +56,7 @@ Each catalog application owns its environment and port settings.
 | SQLite CRUD | `YETLET_SQLITE_LISTEN` | `127.0.0.1:3007` | Native listener and graceful shutdown |
 | Todo | `YETLET_LISTEN` | `127.0.0.1:3000` | `from_router(...).serve_on(address)` |
 | SFC Todo | `YETLET_SFC_TODO_PORT` | `127.0.0.1:3012` | Native loopback listener and `axum::serve` |
+| SFC Paged Table | `YETLET_SFC_TABLE_PORT` | `127.0.0.1:3013` | Native loopback listener and `axum::serve` |
 | Multi-Island Dashboard | `YETLET_DASHBOARD_LISTEN` | `127.0.0.1:3009` | Native listener and graceful shutdown |
 | Style Showcase | `YETLET_SHOWCASE_LISTEN` | `127.0.0.1:3011` | `from_router(...).serve_on(address)` |
 
@@ -108,7 +111,8 @@ Catalog paths, route sources, build scripts and evidence must resolve inside the
 |---|---|---|---:|---|
 | `hello-world` | `yetlet-hello-world` | Server rendered | No | Minimal native SSR, HTML escaping, strict CSP and zero optional providers |
 | `todo` | `yetlet-todo-server` | Full stack | Yes | SSR, Browser/WASM, Search Island, typed HTTP actions and keyed local updates |
-| `sfc-todo` | `yetlet-sfc-todo` | Server rendered | No | Source-only single-file components, typed task props and native form mutations |
+| `sfc-todo` | `yetlet-sfc-todo` | Server rendered | No | Source-only single-file components, typed list placement and native form mutations |
+| `sfc-paged-table` | `yetlet-sfc-paged-table` | Server rendered | Optional | Source-only component placements for native search and paging, with optional Wasm and Vue trackers on separate routes |
 | `rest-api` | `yetlet-rest-api` | API | No | Typed Book CRUD, RequestContext policy, structured errors and request correlation |
 | `session-cart` | `yetlet-cart-server` | Server rendered | No | Opt-in server-side Session, native forms, CSRF boundary and refresh persistence |
 | `auth-notes` | `yetlet-auth-notes` | Server rendered | No | Synthetic authentication, Session rotation, CSRF and per-user note authorization |
@@ -132,7 +136,7 @@ Chrome/Firefox results. [Todo CSS usage](../examples/todo-server/README.md#app-o
 
 ## Research fixtures
 
-The five [completed research studies](README.md#completed-research-prototypes) are bounded application-owned prototypes, separate from this thirteen-application catalog. Use their fixture READMEs and retained measurements to understand the decisions and limitations; they do not select additional supported core APIs or change application qualification.
+The five [completed research studies](README.md#completed-research-prototypes) are bounded application-owned prototypes, separate from the application catalog. Use their fixture READMEs and retained measurements to understand the decisions and limitations; they do not select additional supported core APIs or change application qualification.
 
 The [Physics Lab](../examples/physics-lab/README.md) is a separate nested workspace with native SSR and explicitly selected Rapier/WebGPU assets; it is **not** a catalog or supported GPU engine. The [Experimental GPU support guide](../crates/yetlet-browser/guides/wgpu-support.md) gives the exact qualified Firefox/CPU/Wasm source conditions. Browser picking, timed draw submissions and original Firefox/WebGPU measurements must not be generalized into production performance or cross-browser support.
 

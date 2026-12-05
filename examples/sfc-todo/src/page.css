@@ -16,7 +16,6 @@ main {
 }
 h1 { margin: 0; font-size: clamp(2rem, 6vw, 3rem); letter-spacing: -.04em; }
 .todo-empty { color: #535e57; }
-.todo-list { list-style: none; padding: 0; margin: 0; }
 button {
   min-height: 3rem;
   padding: .5rem .75rem;

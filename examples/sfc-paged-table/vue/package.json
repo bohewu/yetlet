@@ -1,0 +1,15 @@
+{
+  "name": "yetlet-sfc-vue-tracker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build && python3 ../bundle.py vue dist/widget.js dist/widget.css"
+  },
+  "dependencies": {
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.1.1",
+    "vite": "8.4.1"
+  }
+}

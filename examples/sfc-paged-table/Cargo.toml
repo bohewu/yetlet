@@ -1,0 +1,22 @@
+[package]
+name = "yetlet-sfc-paged-table"
+description = "A server-paged inventory using single-file components"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+axum.workspace = true
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+tokio.workspace = true
+yetlet = { version = "1.0.0-rc.6", path = "../../crates/yetlet", default-features = false, features = ["web", "html"] }
+
+[build-dependencies]
+yetlet = { version = "1.0.0-rc.6", path = "../../crates/yetlet", default-features = false, features = ["sfc"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
