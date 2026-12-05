@@ -229,6 +229,44 @@ used a local CA and a source build. Signing, registry consumer verification,
 and publication are recorded in the [RC.6 publication record](SDK-RC6-HOSTED-RECORD.md).
 Production qualification remains open.
 
+### SDK 1.0.0-rc.7 hosted qualification
+
+The `v1.0.0-rc.7` tag resolves to candidate
+`8a8e28582b85f50c0be9fe4c05dd0bcfd12fcec0`, whose tree matches the reviewed
+head of [PR #158](https://github.com/bohewu/yetlet/pull/158). Rust CodeQL passed
+on the PR. The candidate's master Rust CI passed native tests, samples, Rust
+1.99 MSRV and Chrome runtime suites. Its master documentation build also passed.
+[PR CodeQL](https://github.com/bohewu/yetlet/actions/runs/47529597322) ·
+[Master Rust CI](https://github.com/bohewu/yetlet/actions/runs/47532062665) ·
+[Master documentation build](https://github.com/bohewu/yetlet/actions/runs/47532062645)
+
+The unsigned build verified Core and Browser in dependency order. The hashes
+below match the checksum manifest and unsigned provenance subjects. The hosted
+Browser lock records the hosted Core archive checksum. The independent original
+readback verified the encrypted inventory and complete private manifest.
+[Unsigned package build](https://github.com/bohewu/yetlet/actions/runs/47532840496/attempts/1) ·
+[Original evidence verification](https://github.com/bohewu/yetlet/actions/runs/47533367550/attempts/1)
+
+| Unsigned package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `yetlet-1.0.0-rc.7.crate` | 376960 | `7d8f564bf4a0cad75b5a8f49fdc7fc49de97c279c1414a9b7f806e8c3cf91203` |
+| `yetlet-browser-1.0.0-rc.7.crate` | 54308 | `5cc1569ab74000bd2aa99feb1c0261126104b81db0a54d6299483355fcbb4671` |
+
+The rehearsal archives include Cargo VCS metadata, and the Browser lock in each
+build records that build's Core checksum. All other archive members match.
+RustSec reported zero vulnerabilities and zero advisory warnings in both hosted
+locks, with no exclusions, at advisory database revision
+`7720381ba9643c278c87f0a39c94c5e129d1522d`. The Browser audit could not look up
+the unpublished Core candidate's yank status in the crates.io index.
+
+The local rehearsal at `b61ac820be3eef8d53da8330da451d4868073910` used the same
+tree on Ubuntu 26.04.1 LTS x86-64 with Rust 1.99.0. Nine Core SFC tests passed.
+A local Core archive consumer compiled an SFC at build time and verified typed
+slot order, escaped text and empty output in the HTML table. A local Browser
+archive consumer compiled the DOM adapter with the packaged Core `View` for
+`wasm32-unknown-unknown`. Browser runtime coverage comes from the candidate's
+master Chrome CI.
+
 ### Approved 1.0 compatibility scope
 
 Apply SemVer to the documented Rust APIs and behavior below for the `yetlet`
