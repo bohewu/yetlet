@@ -2,7 +2,7 @@
 
 Start with the [native SSR quickstart](../README.md#start-with-native-ssr), then
 choose a [runnable sample](SAMPLES.md). The two-package
-[SDK `1.0.0-rc.6`](SDK-RC6-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-04)
+[SDK `1.0.0-rc.7`](SDK-RC7-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-05)
 and independent [CLI `0.4.2`](CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
 are published on crates.io with matching Experimental GitHub pre-releases.
 The first-app instructions and selected reader sources use the edition pinned
@@ -27,7 +27,7 @@ and distribution versus qualification to [Release readiness](RELEASE-READINESS.m
   [Style Showcase checkout sample](../examples/style-showcase/README.md).
 
 - [Troubleshooting common problems](TROUBLESHOOTING.md): symptom → possible cause → correction → existing guide.
-- [Build your first Yetlet app](FIRST-APP.md): CLI0.4.2 → protected standalone project → SDK1.0.0-rc.6 → app lock/cache → first build/run with `App::serve()`. The optional
+- [Build your first Yetlet app](FIRST-APP.md): CLI0.4.2 → protected standalone project → SDK1.0.0-rc.7 → app lock/cache → first build/run with `App::serve()`. The optional
   [static-export path](FIRST-APP.md#next-export-a-static-site) uses a separate example.
 - [Build a browser-only Yetlet app](BROWSER-APP.md): published CLI/SDK → explicit tool and lock preparation → local state/events → build/preview/watch → static ship directory.
 - [Write Views and reusable components](VIEW-COMPONENTS.md): typed data → functions → lists/conditions → existing SSR handler.

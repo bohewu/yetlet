@@ -3,7 +3,7 @@
 Continue [your first native application](FIRST-APP.md) by expanding its initial
 heading into a small page. Use ordinary Rust functions and the existing
 `View`/`Element` API to pass data, compose components and render a list.
-**Experimental SDK `1.0.0-rc.6`, published on crates.io.** This guide
+**Experimental SDK `1.0.0-rc.7`, published on crates.io.** This guide
 continues the registry-first application from the linked walkthrough.
 
 ## Prerequisites
@@ -111,7 +111,7 @@ walkthrough. A no-JS page needs none of those optional browser capabilities.
 `0.9.0-alpha.7`** and retained by later SDK versions. It offers typed
 constructors as a simpler alternative to the existing `Element::new` API,
 without a new rendering runtime, an extra crate or an automatic browser
-feature. They are also available from published SDK `1.0.0-rc.6`.
+feature. They are also available from published SDK `1.0.0-rc.7`.
 The first-app example above intentionally retains the reviewed
 [Reader Edition](../site/pages.toml), which is independently pinned to its
 published SDK and CLI. See the [alpha.7 publication and registry consumer](ALPHA7-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-11-09)
@@ -280,18 +280,20 @@ explains mutation failures and input/focus limits. The historical fixed-list
 `KeyedListTemplate`/`BoundKeyedList` authoring fixture is experimental and is not
 a current general component, forms, signals or resumability API.
 
-## Single-file components in the source checkout
+## Single-file components
 
-The experimental `sfc` feature is off by default. To try the examples
-from the checkout, use the same local `yetlet` path in both Cargo sections.
-For SSR, select `features = ["html"]` in `[dependencies]`. For the compiler,
-select `features = ["sfc"]` in `[build-dependencies]`.
+The experimental `sfc` feature is off by default. SDK `1.0.0-rc.7` adds
+typed View slots. For an SSR project using crates.io, select the same exact SDK
+version in both Cargo sections. Enable `html` in `[dependencies]` for the
+renderer and `sfc` in `[build-dependencies]` for the compiler.
 
-The runnable [SFC Todo sample](../examples/sfc-todo/README.md) shows an add
-form and repeated task items built from separate component files. The
-[SFC Paged Table sample](../examples/sfc-paged-table/README.md) uses typed
-slots for server-rendered rows and controls and offers optional Wasm and Vue
-trackers on separate routes.
+```toml
+[dependencies]
+yetlet = { version = "=1.0.0-rc.7", default-features = false, features = ["html"] }
+
+[build-dependencies]
+yetlet = { version = "=1.0.0-rc.7", default-features = false, features = ["sfc"] }
+```
 
 For example, save this trusted source as `src/Notice.yetlet`.
 
@@ -378,3 +380,12 @@ be empty. A parent with `when="bool_prop"` can conditionally include the whole
 subtree. Templates opt in by declaring a `views` prop. Native
 `<slot name="items"/>` and nested `<template>` elements retain their literal
 meaning.
+
+### Single-file components in the source checkout
+
+The runnable [SFC Todo sample](../examples/sfc-todo/README.md) shows an add
+form and repeated task items built from separate component files. The
+[SFC Paged Table sample](../examples/sfc-paged-table/README.md) uses typed
+slots for server-rendered rows and controls and offers optional Wasm and Vue
+trackers on separate routes. The trackers are built and served by the example
+application.

@@ -17,8 +17,8 @@ Begin with [Hello World](../examples/hello-world/README.md) for native SSR or [R
 Use [SFC Todo](../examples/sfc-todo/README.md) for native form mutations and
 [SFC Paged Table](../examples/sfc-paged-table/README.md) for native search and
 paging and for the optional app-owned Wasm and Vue trackers. Both checkout
-samples use typed child placements from the experimental build-time `sfc`
-feature.
+samples use typed child placements available in the experimental build-time
+`sfc` feature since SDK `1.0.0-rc.7`.
 
 Use [Streamed Jobs](../examples/streamed-jobs/README.md) to send a synthetic file
 between two loopback services and reconnect to a running job over SSE.
@@ -31,7 +31,7 @@ either side of a SQLite commit and resume from the last durable row.
 The current checkout uses `yetlet::web::App` with explicit `web,html`
 features for the minimal SSR example below. Its `new().page(...).serve()` and
 `from_router(...).serve_on(address)` startup paths retain the address and runtime
-contracts described below. The [published SDK `1.0.0-rc.6` startup API](API-REFERENCE.md#published-application-startup)
+contracts described below. The [published SDK `1.0.0-rc.7` startup API](API-REFERENCE.md#published-application-startup)
 uses `App` through `web`; its SSR example below also selects `html`.
 
 The non-catalog SDK minimal example uses the fixed `127.0.0.1:7878` HTTP default.

@@ -4,7 +4,7 @@ Load application-owned typed settings explicitly at native startup. The optional
 loader preserves finite source precedence and keeps secrets out of browser state.
 
 **Experimental SDK integration.** These modules are distributed in SDK
-`1.0.0-rc.6`; use the documented features/target and source matching the
+`1.0.0-rc.7`; use the documented features/target and source matching the
 version you consume. [Release readiness](RELEASE-READINESS.md) records distribution
 and its qualification limits.
 
