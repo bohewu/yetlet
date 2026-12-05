@@ -1,9 +1,9 @@
 # Single-gate release automation and registry promotion
 
-Current distribution checkpoint, 2026-12-04:
-**Published SDK:** `1.0.0-rc.6` (`yetlet` / `yetlet-browser`).
+Current distribution checkpoint, 2026-12-05:
+**Published SDK:** `1.0.0-rc.7` (`yetlet` / `yetlet-browser`).
 **Published CLI:** `0.4.2` (`yetlet-cli`).
-The [SDK publication record](SDK-RC6-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-04)
+The [SDK publication record](SDK-RC7-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-05)
 and [CLI publication record](CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
 retain separate GitHub/crates.io archives, actual signatures and consumers. The
 CLI resolves the latest available non-yanked SDK per project by default and writes exact pins/locks;
@@ -445,7 +445,7 @@ Environment change, hosted retry or publication is performed by local maintenanc
 
 The 2026-10-30 YT-020 contract studied sixteen historical alpha.3 libraries at C
 `557ab76e03b619e959eae7529dbe03317fe1f952`, S/V `30baf25`. Current accepted
-distribution is [SDK rc.6 / CLI0.4.2](RELEASE-READINESS.md).
+distribution is [SDK rc.7 / CLI0.4.2](RELEASE-READINESS.md).
 Select current cohort/version/source independently. Old nine/sixteen-package
 orders,404 name observations, owner-reported cargo login and private dry-runs
 provide no present name reservation, account/email/scope or upload authority.

@@ -1,7 +1,7 @@
 # Current capability and API carrier map
 
-Updated: 2026-12-04. The published Experimental SDK has two implementation packages:
-`yetlet` and `yetlet-browser`, version `1.0.0-rc.6`, available from crates.io.
+Updated: 2026-12-05. The published Experimental SDK has two implementation packages:
+`yetlet` and `yetlet-browser`, version `1.0.0-rc.7`, available from crates.io.
 Core defaults are empty. Browser defaults select DOM and thereby Core View.
 Native Web, HTML rendering and GPU/action integrations have explicit feature
 selection and startup wiring. The map below covers both packages in the checkout.
@@ -32,7 +32,7 @@ The original YT-245 preparation selects local SDK `0.9.0-alpha.7` contents;
 these typed constructors are now distributed rather than checkout-only.
 
 
-Published SDKrc.6/CLI0.4.2 artifacts serve separate roles. The independent CLI
+Published SDKrc.7/CLI0.4.2 artifacts serve separate roles. The independent CLI
 ships native/browser Style templates and a private app generator. The Style
 walkthroughs verify SDK alpha.7 with exact app pins and locks. The
 [Style Showcase](../examples/style-showcase/README.md) remains a checkout sample.
@@ -43,7 +43,7 @@ external build-time CSS; ordinary CSS remains the default and supplies unsupport
 syntax. There is no public style crate, renderer change or runtime style injection.
 
 The published SDK includes built-in Core composition with `HostGroup`, custom Hosts
-and `ResourceGroup`. The [RC.6 publication record](SDK-RC6-HOSTED-RECORD.md)
+and `ResourceGroup`. The [RC.7 publication record](SDK-RC7-HOSTED-RECORD.md)
 identifies the public package pair. The [workspace manifest](../Cargo.toml)
 selects the version prepared for the checkout. YT-288 removes the
 composition feature opt-in. [YT-289](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#17-yt-289--optional-view-and-browser-feature-isolation)
@@ -94,7 +94,7 @@ the [compatibility guide](COMPATIBILITY.md).
 |---|---|---|---|
 | `yetlet::view` | Renderer-neutral Views/components and bounded binding vocabulary; M9 classification applies | Yes | [Core guide](../crates/yetlet/guides/core.md) |
 | `yetlet::html` | Escaped HTML serialization and allowlisted elements/attributes; M9 classification applies | Yes | [HTML guide](../crates/yetlet/guides/html.md) |
-| `yetlet::sfc` | Experimental opt-in build-time compiler for trusted single-file components, with typed props and placement of Rust-built View children | No | [Single-file components](VIEW-COMPONENTS.md#single-file-components-in-the-source-checkout) |
+| `yetlet::sfc` | Experimental opt-in build-time compiler for trusted single-file components, with typed props and, since SDK `1.0.0-rc.7`, placement of Rust-built View children | No | [Single-file components](VIEW-COMPONENTS.md#single-file-components) |
 | `yetlet_browser::dom` | Native validation/Wasm-only owned mount. Since SDKalpha.6:89 default tags,90 with explicit ImagePolicy; SDKalpha.5 has38. Independent per-mount HTTPS link/image policies retain strict defaults and same-origin forms. Not full HTML conformance | Yes | [DOM guide](../crates/yetlet-browser/guides/dom.md), [dated coverage inventory](API-CONTRACTS.md#historical-html-element-and-attribute-inventory) |
 | `yetlet_browser::dom_keyed` | Optional keyed children and disposable listener/entry ownership | Yes | [Keyed DOM guide](../crates/yetlet-browser/guides/dom-keyed.md) |
 | `yetlet::reactive` | Optional synchronous local reducer/commit graph with explicit lifetime | Yes | [Reactive guide](../crates/yetlet/guides/reactive.md) |
