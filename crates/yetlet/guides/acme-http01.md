@@ -95,7 +95,7 @@ authorization.
 
 ## Serve manual and ACME identities on an application-owned listener
 
-SDK `1.0.0-rc.6` adds `AcmeHost::http01_issuer` under the `acme` feature.
+SDK `1.0.0-rc.7` adds `AcmeHost::http01_issuer` under the `acme` feature.
 Use it when the application owns the HTTPS listener and needs to add ACME
 identities alongside manually provisioned certificates.
 

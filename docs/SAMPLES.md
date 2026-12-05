@@ -1,6 +1,6 @@
 # Sample Applications
 
-**Status:** Fifteen catalog applications are locally verified at bounded prototype scope. The original twelve-application M8/M9 compatibility/evidence freeze remains historical. Style Showcase and the source-only SFC samples were added separately.
+**Status:** Fifteen catalog applications are locally verified at bounded prototype scope. The original twelve-application M8/M9 compatibility/evidence freeze remains historical. Style Showcase and the SFC samples were added separately.
 
 Yetlet samples exist to validate application ergonomics, dependency isolation and security boundaries. They are not a parallel tutorial framework and do not authorize new core abstractions merely to make a demo look shorter.
 
@@ -16,8 +16,9 @@ Begin with [Hello World](../examples/hello-world/README.md) for native SSR or [R
 
 Use [SFC Todo](../examples/sfc-todo/README.md) for native form mutations and
 [SFC Paged Table](../examples/sfc-paged-table/README.md) for native search and
-paging and for the optional app-owned Wasm and Vue trackers. Both samples use typed child placements in the experimental `sfc` feature in
-this source checkout.
+paging and for the optional app-owned Wasm and Vue trackers. Both checkout
+samples use typed child placements from the experimental build-time `sfc`
+feature.
 
 Use [Streamed Jobs](../examples/streamed-jobs/README.md) to send a synthetic file
 between two loopback services and reconnect to a running job over SSE.
@@ -111,8 +112,8 @@ Catalog paths, route sources, build scripts and evidence must resolve inside the
 |---|---|---|---:|---|
 | `hello-world` | `yetlet-hello-world` | Server rendered | No | Minimal native SSR, HTML escaping, strict CSP and zero optional providers |
 | `todo` | `yetlet-todo-server` | Full stack | Yes | SSR, Browser/WASM, Search Island, typed HTTP actions and keyed local updates |
-| `sfc-todo` | `yetlet-sfc-todo` | Server rendered | No | Source-only single-file components, typed list placement and native form mutations |
-| `sfc-paged-table` | `yetlet-sfc-paged-table` | Server rendered | Optional | Source-only component placements for native search and paging, with optional Wasm and Vue trackers on separate routes |
+| `sfc-todo` | `yetlet-sfc-todo` | Server rendered | No | Build-time single-file components, typed list placement and native form mutations |
+| `sfc-paged-table` | `yetlet-sfc-paged-table` | Server rendered | Optional | Typed component slots for native search and paging, with optional Wasm and Vue trackers on separate routes |
 | `rest-api` | `yetlet-rest-api` | API | No | Typed Book CRUD, RequestContext policy, structured errors and request correlation |
 | `session-cart` | `yetlet-cart-server` | Server rendered | No | Opt-in server-side Session, native forms, CSRF boundary and refresh persistence |
 | `auth-notes` | `yetlet-auth-notes` | Server rendered | No | Synthetic authentication, Session rotation, CSRF and per-user note authorization |

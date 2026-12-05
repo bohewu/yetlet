@@ -1,6 +1,6 @@
 # yetlet-browser::dom_keyed
 
-**SDK `1.0.0-rc.6` package contents.** Requires Rust 1.99
+**SDK `1.0.0-rc.7` package contents.** Requires Rust 1.99
 or newer. Select the `dom-keyed` feature of `yetlet-browser` explicitly;
 actual DOM/listener operations require WASM and a browser host. Native
 `validate_keyed_order` is separate from browser execution.
@@ -43,7 +43,7 @@ Desired-key validation and missing-entry creation precede structural changes. Up
 ## License and compatibility
 
 Dual-licensed under [MIT](https://github.com/bohewu/yetlet/blob/master/LICENSE-MIT) or
-[Apache-2.0](https://github.com/bohewu/yetlet/blob/master/LICENSE-APACHE). This guide describes SDK `1.0.0-rc.6` package contents;
+[Apache-2.0](https://github.com/bohewu/yetlet/blob/master/LICENSE-APACHE). This guide describes SDK `1.0.0-rc.7` package contents;
 The documented keyed DOM API follows the [1.0 compatibility scope](https://github.com/bohewu/yetlet/blob/master/docs/RELEASE-READINESS.md#approved-10-compatibility-scope). Read [compatibility](https://github.com/bohewu/yetlet/blob/master/docs/COMPATIBILITY.md),
 the [current API reference](https://github.com/bohewu/yetlet/blob/master/docs/API-REFERENCE.md) and the matching
 source/rustdoc. Repository example execution and historical acceptance retain

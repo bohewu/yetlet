@@ -2,7 +2,7 @@
 
 Opt-in DOM, action transport and GPU integrations. DOM adapters share the single
 View type from `yetlet`.
-Version `1.0.0-rc.6`; see [GitHub releases](https://github.com/bohewu/yetlet/releases)
+Version `1.0.0-rc.7`; see [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 Use Rust 1.99+, `wasm32-unknown-unknown`, and the matching wasm-bindgen toolchain
 when building actual browser assets.
@@ -13,16 +13,16 @@ Use these exact registry dependencies for the Browser DOM default:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.6", default-features = false }
-yetlet-browser = "=1.0.0-rc.6"
+yetlet = { version = "=1.0.0-rc.7", default-features = false }
+yetlet-browser = "=1.0.0-rc.7"
 ```
 
 For the current checkout, select matching source revisions for both crates:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.6", default-features = false }
-yetlet-browser = { path = "/absolute/yetlet/crates/yetlet-browser", version = "=1.0.0-rc.6" }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.7", default-features = false }
+yetlet-browser = { path = "/absolute/yetlet/crates/yetlet-browser", version = "=1.0.0-rc.7" }
 ```
 
 Both configurations select the Browser `dom` default and accept the shared View
@@ -41,6 +41,16 @@ shared HTTP errors/envelopes and adds its target-specific Fetch dependencies.
 It does not enable native `web`, View, HTML or DOM. The executor implements the
 neutral `ActionExecutor` with its associated HTTP error type; local executors
 can use their own domain errors. SDK alpha.8 used a combined Action/HTTP contract.
+
+## Optional browser islands example
+
+The [server-paged table sample](https://github.com/bohewu/yetlet/blob/master/examples/sfc-paged-table/README.md)
+keeps inventory search and paging server-rendered. On `/wasm`, the sample
+loads an optional review tracker on demand and renders it with
+`yetlet_browser::dom::mount`. Closing the tracker removes its click listener
+and clears its container. The separate `/vue` route uses a precompiled Vue
+widget. The sample owns the loader and the separate builds for both routes.
+Native forms remain usable when either widget is unavailable.
 
 ## Features and guides
 

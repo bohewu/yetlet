@@ -1,7 +1,7 @@
 # Yetlet
 
 A small, composable Rust application framework. This guide covers version
-`1.0.0-rc.6`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
+`1.0.0-rc.7`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 
 Core provides application lifetimes. Select View, HTML, Web, native windows, UDP,
@@ -13,14 +13,14 @@ Use Rust 1.99+ and this exact registry dependency for HTML rendering:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.6", default-features = false, features = ["html"] }
+yetlet = { version = "=1.0.0-rc.7", default-features = false, features = ["html"] }
 ```
 
 For the current checkout, enable the same HTML capability explicitly:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.6", default-features = false, features = ["html"] }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.7", default-features = false, features = ["html"] }
 ```
 
 ```rust
@@ -43,7 +43,7 @@ For Core lifetimes alone, select the package without optional features:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.6", default-features = false }
+yetlet = { version = "=1.0.0-rc.7", default-features = false }
 ```
 
 `HostGroup` coordinates startup, observed readiness, admission, original
@@ -68,7 +68,7 @@ and `TagElement<T>` builders, producing the same owned `Element` / `View` tree.
 Typed void tags have no child/text methods; selected setters are scoped to
 applicable tags. `.id` and `.class` replace, `.add_class` merges distinct tokens,
 and dedicated attribute setters upsert; generic `.attribute` remains append-only.
-Renderer validation still applies. No inline-style API or template compiler is added.
+Renderer validation still applies.
 
 ```rust
 use yetlet::view::{View, tags::{div, h1, input}};
@@ -76,6 +76,19 @@ let view: View = div().id("app").child(h1().text("Hello <Yetlet>"))
     .child(input().placeholder("Search")).into();
 assert!(yetlet::html::render_to_string(&view).unwrap().contains("Hello &lt;Yetlet&gt;"));
 ```
+
+## Single-file components
+
+The experimental `sfc` feature compiles trusted `.yetlet` files from the
+application's `build.rs`. Select it on the build dependency and select `html`
+on the runtime dependency for SSR. The compiler generates Rust modules with
+typed props and external stylesheet and script contents. A `views` prop
+accepts a borrowed slice of Rust-built `View` children. A typed
+`<slot views="items"/>` places those children directly in the owned View tree
+for ordinary renderer validation and escaping.
+
+See the [single-file component guide](https://github.com/bohewu/yetlet/blob/master/docs/VIEW-COMPONENTS.md#single-file-components-in-the-source-checkout)
+and the [server-paged table sample](https://github.com/bohewu/yetlet/blob/master/examples/sfc-paged-table/README.md).
 
 ## Native application startup
 
@@ -108,6 +121,7 @@ certificates. See the [application-owned HTTPS guide](https://github.com/bohewu/
 | Core lifetimes | Built in, no feature opt-in | [Lifecycle design](https://github.com/bohewu/yetlet/blob/master/docs/M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md) |
 | Shared HTML/DOM values | `view` | [View](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/core.md) |
 | HTML serializer | `html` (enables `view`) | [HTML](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/html.md) |
+| Experimental build-time single-file components with typed View slots | `sfc` | [Single-file components](#single-file-components) |
 | Neutral commands and caller-selected executor errors | `actions` (no serde) | [Actions](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/actions.md) |
 | Portable HTTP action errors/envelopes | `actions-http` (enables `actions` and serde) | [Actions](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/actions.md) |
 | Local reactive graph | `reactive` | [Reactive](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/reactive.md) |
