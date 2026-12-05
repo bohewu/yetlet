@@ -1,0 +1,8 @@
+<template items="views">
+  <ul class="todo-list" aria-label="Tasks"><slot views="items"/></ul>
+</template>
+<style>
+.todo-list { list-style: none; padding: 0; margin: 0; }
+</style>
+<script>
+</script>

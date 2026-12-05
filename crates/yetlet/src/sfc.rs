@@ -1,7 +1,12 @@
 //! Build-script compilation of trusted single-file components into ordinary Yetlet views.
 
-use roxmltree::{Document, Node};
-use std::{fmt::Write, fs, io, path::Path};
+use roxmltree::{Attribute, Document, Node};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+    fs, io,
+    path::Path,
+};
 
 /// Compile the named components into an existing build output directory (usually `OUT_DIR`).
 ///
@@ -11,7 +16,7 @@ use std::{fmt::Write, fs, io, path::Path};
 /// (filename, contents). The caller owns URL paths, serving, and document references.
 /// Source paths are registered with Cargo for build-script change detection.
 pub fn compile(components: &[(&str, &str)], out_dir: impl AsRef<Path>) -> io::Result<()> {
-    let mut ids = std::collections::BTreeSet::new();
+    let mut ids = BTreeSet::new();
     for &(id, path) in components {
         if !id.starts_with(|c: char| c.is_ascii_lowercase())
             || !id
@@ -104,6 +109,19 @@ impl<'a> Input<'a> {
                 let end = offset;
                 offset += line.len();
                 if line.trim() == closing {
+                    // A literal nested template, comment or CDATA block can contain the
+                    // same closing line. Only ask XML to disambiguate when there is a
+                    // later candidate, keeping the common single-delimiter path simple.
+                    if closing == "</template>"
+                        && lines.clone().any(|line| line.trim() == closing)
+                        && matches!(
+                            Document::parse(&self.source[start..offset]),
+                            Err(roxmltree::Error::UnclosedRootNode
+                                | roxmltree::Error::InvalidString("]]>" | "-->" | "?>", _))
+                        )
+                    {
+                        continue;
+                    }
                     match closing {
                         "</style>" => style = Some(&self.source[content..end]),
                         "</script>" => script = Some(&self.source[content..end]),
@@ -131,7 +149,7 @@ impl<'a> Input<'a> {
             )
         })?;
         let template = doc.root_element();
-        let mut props = std::collections::BTreeMap::new();
+        let mut props = BTreeMap::new();
         for attr in template.attributes() {
             let name = attr.name();
             if !name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -146,26 +164,32 @@ impl<'a> Input<'a> {
                 ));
             }
             let ty = match attr.value() {
-                "text" => "&'a str",
-                "bool" => "bool",
+                "text" => PropType::Text,
+                "bool" => PropType::Bool,
+                "views" => PropType::Views,
                 _ => {
                     return Err(self.error(
                         start + attr.range_value().start,
-                        "expected prop type text or bool",
+                        "expected prop type text, bool or views",
                     ));
                 }
             };
             props.insert(name, ty);
         }
         let mut rust = String::new();
-        let lifetime = if props.values().any(|&t| t == "&'a str") {
+        let lifetime = if props.values().any(|&ty| ty != PropType::Bool) {
             "<'a>"
         } else {
             ""
         };
         writeln!(rust, "pub struct Props{lifetime} {{").unwrap();
         for (name, ty) in &props {
-            writeln!(rust, "pub r#{name}: {ty},").unwrap();
+            let rust_type = match ty {
+                PropType::Text => "&'a str",
+                PropType::Bool => "bool",
+                PropType::Views => "&'a [::yetlet::View]",
+            };
+            writeln!(rust, "pub r#{name}: {rust_type},").unwrap();
         }
         rust.push_str("}\n");
         let borrow = if lifetime.is_empty() { "" } else { "<'_>" };
@@ -199,11 +223,19 @@ impl<'a> Input<'a> {
                 "template namespaces are unsupported",
             ));
         }
-        let emitter = Emitter {
+        let mut emitter = Emitter {
             input: self,
             start,
+            has_views: props.values().any(|&ty| ty == PropType::Views),
             props,
+            placed: BTreeSet::new(),
         };
+        if emitter.placement(root).is_some() {
+            return Err(self.error(
+                start + root.range().start,
+                "child placement needs a parent element",
+            ));
+        }
         emitter.element(root, &mut rust)?;
         rust.push_str(".into()\n}\n");
         for (kind, ext) in [("STYLE", "css"), ("SCRIPT", "js")] {
@@ -218,24 +250,42 @@ impl<'a> Input<'a> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PropType {
+    Text,
+    Bool,
+    Views,
+}
+
 struct Emitter<'a, 's> {
     input: &'a Input<'s>,
     start: usize,
-    props: std::collections::BTreeMap<&'a str, &'static str>,
+    props: BTreeMap<&'a str, PropType>,
+    has_views: bool,
+    placed: BTreeSet<String>,
 }
 
 impl Emitter<'_, '_> {
-    fn binding(&self, name: &str, boolean: bool, offset: impl Fn() -> usize) -> io::Result<String> {
+    fn binding(
+        &self,
+        name: &str,
+        expected: PropType,
+        offset: impl Fn() -> usize,
+    ) -> io::Result<String> {
         let ty = self
             .props
             .get(name)
             .ok_or_else(|| self.input.error(offset(), format!("unknown prop {name:?}")))?;
-        if (*ty == "bool") != boolean {
+        if *ty != expected {
             return Err(self.input.error(
                 offset(),
                 format!(
                     "expected {} prop at {name:?}",
-                    if boolean { "bool" } else { "text" }
+                    match expected {
+                        PropType::Text => "text",
+                        PropType::Bool => "bool",
+                        PropType::Views => "views",
+                    }
                 ),
             ));
         }
@@ -290,7 +340,7 @@ impl Emitter<'_, '_> {
         }
         let before = &value[..open];
         let after = &value[close + 1..];
-        let prop = self.binding(&value[open + 1..close], false, || offset(open))?;
+        let prop = self.binding(&value[open + 1..close], PropType::Text, || offset(open))?;
         if before.is_empty() && after.is_empty() {
             Ok(prop)
         } else {
@@ -300,7 +350,40 @@ impl Emitter<'_, '_> {
         }
     }
 
-    fn element(&self, node: Node, rust: &mut String) -> io::Result<()> {
+    fn placement<'n, 'i>(&self, node: Node<'n, 'i>) -> Option<Attribute<'n, 'i>> {
+        if self.has_views && node.tag_name().name() == "slot" {
+            node.attribute_node("views")
+        } else {
+            None
+        }
+    }
+
+    fn emit_placement(&mut self, node: Node, attr: Attribute, rust: &mut String) -> io::Result<()> {
+        if let Some(extra) = node.attributes().find(|a| a.name() != "views") {
+            return Err(self.input.error(
+                self.start + extra.range().start,
+                "child placement accepts only the views attribute",
+            ));
+        }
+        if let Some(child) = node.first_child() {
+            return Err(self.input.error(
+                self.start + child.range().start,
+                "child placement must be empty",
+            ));
+        }
+        let name = attr.value();
+        let offset = self.start + attr.range_value().start;
+        let prop = self.binding(name, PropType::Views, || offset)?;
+        if !self.placed.insert(name.to_owned()) {
+            return Err(self
+                .input
+                .error(offset, format!("duplicate child placement for {name:?}")));
+        }
+        writeln!(rust, "el = el.children({prop}.iter().cloned());").unwrap();
+        Ok(())
+    }
+
+    fn element(&mut self, node: Node, rust: &mut String) -> io::Result<()> {
         let tag = node.tag_name().name();
         let attributes = || node.attributes().filter(|attr| attr.name() != "when");
         if attributes().next().is_none() && node.children().all(|child| child.is_comment()) {
@@ -318,10 +401,15 @@ impl Emitter<'_, '_> {
                 let value = self.value(child.text().unwrap(), child.range().start)?;
                 writeln!(rust, "el = el.child(::yetlet::View::text({value}));").unwrap();
             } else if child.is_element() {
+                if let Some(attr) = self.placement(child) {
+                    self.emit_placement(child, attr, rust)?;
+                    continue;
+                }
                 let when = child.attribute_node("when");
                 if let Some(attr) = when {
-                    let condition =
-                        self.binding(attr.value(), true, || self.start + attr.range_value().start)?;
+                    let condition = self.binding(attr.value(), PropType::Bool, || {
+                        self.start + attr.range_value().start
+                    })?;
                     write!(rust, "if {condition} {{ ").unwrap();
                 }
                 rust.push_str("el = el.child(");
@@ -413,6 +501,96 @@ mod tests {
         assert!(rust.contains("::yetlet::View::text(_props.r#type)"));
         assert!(rust.contains(r#"el.child(::yetlet::Element::new("br"))"#));
         assert!(rust.contains(r#"("sfc-card.css", include_str!("sfc-card.css"))"#));
+    }
+
+    #[test]
+    fn places_borrowed_views_in_order_among_literal_siblings() {
+        let template = "<template rows='views'>\n<table><tbody><tr/><slot views='r&#111;ws'/><tr/></tbody></table>\n</template>";
+        let rust = output(template).unwrap();
+        assert!(rust.contains("pub struct Props<'a>"));
+        assert!(rust.contains("pub r#rows: &'a [::yetlet::View],"));
+        assert!(rust.contains("pub fn render(_props: &Props<'_>) -> ::yetlet::View"));
+        assert!(rust.contains(concat!(
+            "el = el.child(::yetlet::Element::new(\"tr\"));\n",
+            "el = el.children(_props.r#rows.iter().cloned());\n",
+            "el = el.child(::yetlet::Element::new(\"tr\"));"
+        )));
+    }
+
+    #[test]
+    fn distinguishes_native_slots_and_template_markup_from_placements() {
+        let legacy =
+            output("<template>\n<template><slot views='rows'/></template>\n</template>").unwrap();
+        assert!(legacy.contains(r#"Element::new("template")"#));
+        assert!(legacy.contains(r#"attribute("views", "rows")"#));
+
+        let template = "<template rows='views'>\n<section><template><slot name='rows'/>\n</template>\n<!-- <slot views='rows'/>\n</template>\n--><![CDATA[<slot views='rows'/>]]><slot views='rows'/></section>\n</template>";
+        let rust = output(template).unwrap();
+        assert!(rust.contains(r#"Element::new("template")"#));
+        assert!(rust.contains(r#"attribute("name", "rows")"#));
+        assert!(rust.contains(r#"View::text("<slot views='rows'/>")"#));
+        assert_eq!(rust.matches("el.children(").count(), 1);
+    }
+
+    #[test]
+    fn locates_invalid_placements_and_collection_bindings() {
+        for (root, column, message) in [
+            (
+                "  <slot views='rows'/>",
+                3,
+                "child placement needs a parent element",
+            ),
+            (
+                "  <div>é&amp;<slot views='m&#105;ssing'/></div>",
+                27,
+                "unknown prop \"missing\"",
+            ),
+            (
+                "  <div><slot views='title'/></div>",
+                21,
+                "expected views prop at \"title\"",
+            ),
+            (
+                "  <div><slot views='show'/></div>",
+                21,
+                "expected views prop at \"show\"",
+            ),
+            (
+                "  <div><slot views='rows'/><slot views='rows'/></div>",
+                41,
+                "duplicate child placement for \"rows\"",
+            ),
+            (
+                "  <div><slot views='rows' when='show'/></div>",
+                27,
+                "child placement accepts only the views attribute",
+            ),
+            (
+                "  <div><slot views='rows'>fallback</slot></div>",
+                27,
+                "child placement must be empty",
+            ),
+            (
+                "  <div title='{rows}'/>",
+                15,
+                "expected text prop at \"rows\"",
+            ),
+            (
+                "  <div><b when='rows'/></div>",
+                17,
+                "expected bool prop at \"rows\"",
+            ),
+        ] {
+            let error = output(&format!(
+                "<template rows='views' title='text' show='bool'>\n{root}\n</template>"
+            ))
+            .unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("src/Card.yetlet:8:{column}: {message}"),
+                "{root}"
+            );
+        }
     }
 
     #[test]

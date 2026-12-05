@@ -9,10 +9,7 @@ use axum::{
     middleware::{Next, from_fn},
 };
 use serde::Deserialize;
-use yetlet::{
-    html::render_to_string,
-    web::{http::header, prelude::*},
-};
+use yetlet::web::{DocumentMetadata, LanguageTag, http::header, prelude::*};
 
 mod todo_form {
     include!(concat!(env!("OUT_DIR"), "/sfc-todo-form.rs"));
@@ -20,6 +17,10 @@ mod todo_form {
 
 mod todo_item {
     include!(concat!(env!("OUT_DIR"), "/sfc-todo-item.rs"));
+}
+
+mod todo_list {
+    include!(concat!(env!("OUT_DIR"), "/sfc-todo-list.rs"));
 }
 
 const MAX_TITLE_UNITS: usize = 120;
@@ -32,8 +33,10 @@ fn assets() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> 
         (("page.css", include_str!("page.css")), CSS),
         (todo_form::STYLE, CSS),
         (todo_item::STYLE, CSS),
+        (todo_list::STYLE, CSS),
         (todo_form::SCRIPT, JS),
         (todo_item::SCRIPT, JS),
+        (todo_list::SCRIPT, JS),
     ]
     .into_iter()
     .filter(|((_, body), _)| !body.trim().is_empty())
@@ -84,12 +87,7 @@ struct TodoChange {
     change: Change,
 }
 
-fn page(
-    todos: &Todos,
-    draft: &str,
-    error: &str,
-    status: StatusCode,
-) -> Result<Response, HtmlPageError> {
+fn page(todos: &Todos, draft: &str, error: &str, status: StatusCode) -> Response {
     let form = todo_form::render(&todo_form::Props {
         draft,
         limit: &MAX_TITLE_UNITS.to_string(),
@@ -100,11 +98,12 @@ fn page(
         Element::new("p")
             .attribute("class", "todo-empty")
             .child(View::text("No tasks yet."))
+            .into()
     } else {
-        Element::new("ul")
-            .attribute("class", "todo-list")
-            .attribute("aria-label", "Tasks")
-            .children(todos.tasks.iter().map(|todo| {
+        let items: Vec<View> = todos
+            .tasks
+            .iter()
+            .map(|todo| {
                 let (change, button, state) = if todo.completed {
                     ("reopen", "Reopen", "done")
                 } else {
@@ -118,49 +117,36 @@ fn page(
                     change,
                     button,
                 })
-            }))
+            })
+            .collect();
+        todo_list::render(&todo_list::Props { items: &items })
     };
-    let body = render_to_string(
-        &Element::new("main")
-            .child(Element::new("h1").child(View::text("Todo")))
-            .child(form)
-            .child(list)
-            .into(),
-    )?;
-    let head: String = assets()
-        .map(|(name, _, kind)| {
-            if kind == CSS {
-                format!(r#"<link rel="stylesheet" href="/assets/{name}">"#)
-            } else {
-                format!(r#"<script src="/assets/{name}" defer></script>"#)
-            }
-        })
-        .collect();
-    let document = format!(
-        r#"<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Todo · Yetlet SFC</title>
-{head}
-</head>
-<body>{body}</body>
-</html>"#
-    );
-    Ok((
-        status,
-        [
-            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (header::CONTENT_SECURITY_POLICY, DEFAULT_CSP),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        document,
-    )
-        .into_response())
+    let main = Element::new("main")
+        .child(Element::new("h1").child(View::text("Todo")))
+        .child(form)
+        .child(list);
+    let metadata =
+        DocumentMetadata::with_language("Todo · Yetlet SFC", LanguageTag::new("en").unwrap());
+    let mut page = Page::with_metadata(metadata, main);
+    for (name, _, kind) in assets() {
+        let path = format!("/assets/{name}");
+        page = if kind == CSS {
+            page.stylesheet(path)
+        } else {
+            page.deferred_script(path)
+        };
+    }
+    let mut response = page.into_response();
+    if response.status() == StatusCode::OK {
+        *response.status_mut() = status;
+    }
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
-async fn home(State(board): State<Board>) -> Result<Response, HtmlPageError> {
+async fn home(State(board): State<Board>) -> Response {
     page(&board.todos.lock().unwrap(), "", "", StatusCode::OK)
 }
 
@@ -168,9 +154,9 @@ async fn add(
     State(board): State<Board>,
     headers: HeaderMap,
     Form(input): Form<NewTodo>,
-) -> Result<Response, HtmlPageError> {
+) -> Response {
     if !board.allows_post(&headers) {
-        return Ok(StatusCode::FORBIDDEN.into_response());
+        return StatusCode::FORBIDDEN.into_response();
     }
     let title = input.title.trim();
     let mut todos = board.todos.lock().unwrap();
@@ -197,7 +183,7 @@ async fn add(
         title: title.to_owned(),
         completed: false,
     });
-    Ok(Redirect::to("/").into_response())
+    Redirect::to("/").into_response()
 }
 
 async fn change(

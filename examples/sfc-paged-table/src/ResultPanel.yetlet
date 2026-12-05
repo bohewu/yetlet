@@ -1,0 +1,13 @@
+<template instance="text" heading="text" count="text" summary="text">
+  <section class="result-panel" id="{instance}" data-version="1" data-count="{count}">
+    <h2>{heading}</h2>
+    <p>{summary}</p>
+    <button type="button" class="toggle-review" hidden="">Open tracker</button>
+    <div class="review-target"></div>
+    <p class="review-status" role="status"></p>
+  </section>
+</template>
+<style>
+</style>
+<script>
+</script>
