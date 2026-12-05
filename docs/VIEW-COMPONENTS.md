@@ -282,13 +282,16 @@ a current general component, forms, signals or resumability API.
 
 ## Single-file components in the source checkout
 
-The checkout adds an experimental, default-off `sfc` build feature. Use the
-same local `yetlet` path in both Cargo sections. Select `features = ["html"]`
-in `[dependencies]` for SSR and `features = ["sfc"]` in
-`[build-dependencies]`. The published SDK walkthrough above uses plain Rust.
+The experimental `sfc` feature is off by default. To try the examples
+from the checkout, use the same local `yetlet` path in both Cargo sections.
+For SSR, select `features = ["html"]` in `[dependencies]`. For the compiler,
+select `features = ["sfc"]` in `[build-dependencies]`.
 
 The runnable [SFC Todo sample](../examples/sfc-todo/README.md) shows an add
-form and repeated task items built from separate component files.
+form and repeated task items built from separate component files. The
+[SFC Paged Table sample](../examples/sfc-paged-table/README.md) uses typed
+slots for server-rendered rows and controls and offers optional Wasm and Vue
+trackers on separate routes.
 
 For example, save this trusted source as `src/Notice.yetlet`.
 
@@ -308,7 +311,7 @@ for (const notice of document.querySelectorAll(".notice")) {
 
 Give all three sections opening and closing tags on separate lines. Each
 template has one XML-style root element. Template attributes declare props of type
-`text`, `bool` or, in this checkout, `views`. Write one `{text_prop}` per text node or attribute value,
+`text`, `bool` or `views`. Write one `{text_prop}` per text node or attribute value,
 optionally surrounded by literal text. Use `when="bool_prop"` on a child to
 conditionally include its subtree. The existing View renderer handles escaping.
 The compiler copies the style and script bodies verbatim. Scope selectors and
@@ -344,8 +347,8 @@ to the application.
 
 ### Place Rust-built children in a template
 
-In this source checkout, a `views` prop borrows a slice of `View` values. For a
-component built with the ID `task-list`, the template section can look like this.
+A `views` prop borrows a slice of `View` values. For a component built with
+the ID `task-list`, the template section can look like this.
 
 ```html
 <template items="views">

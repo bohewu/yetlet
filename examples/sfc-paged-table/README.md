@@ -6,8 +6,8 @@ order. Previous and Next submit the current filter with the selected page.
 Clear search returns to the first unfiltered page. The sample works with
 JavaScript disabled.
 
-This example uses the experimental `sfc` feature from the source checkout.
-Run it from the repository root with the repository's Rust toolchain.
+This checkout example opts into the experimental `sfc` feature at build
+time. Run it from the repository root with the repository's Rust toolchain.
 
 ```sh
 cargo run -p yetlet-sfc-paged-table --locked
@@ -25,8 +25,9 @@ printed at startup.
 - [main.rs](src/main.rs) reads the `q` and `page` GET parameters, filters before
   slicing the results, builds ordinary `View` children and returns a Yetlet
   SSR `Page` with its same-origin stylesheet and default CSP.
-- [build.rs](build.rs) compiles the single-file component. The `sfc` feature is
-  selected only at build time.
+- [ResultPanel.yetlet](src/ResultPanel.yetlet) provides the server-rendered
+  panel markup for both optional trackers.
+- [build.rs](build.rs) compiles the single-file components.
 
 The search field accepts up to 80 UTF-16 code units and compares ASCII letters
 case insensitively. An out-of-range page number resolves to the closest page.

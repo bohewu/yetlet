@@ -4,7 +4,7 @@ Add a task, mark it done, reopen it, or delete it. Yetlet renders the list on
 the server. Each successful form submission redirects to a fresh copy of the
 list. JavaScript adds a character counter to the new-task field.
 
-This sample uses the experimental `sfc` feature from the source checkout.
+This checkout sample opts into the experimental `sfc` feature at build time.
 With the repository's Rust toolchain, run this command from the repository root.
 
 ```sh
