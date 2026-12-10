@@ -38,7 +38,7 @@ path = "src/bin/ssr.rs"
 axum = "=0.8.9"
 tokio = { version = "=1.53.3", features = ["net", "rt-multi-thread", "signal", "macros"] }
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.151"
+serde_json = "=1.0.157"
 yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.7", default-features = false, features = ["web", "html"] }
 
 sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "postgres"], optional = true }
