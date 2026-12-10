@@ -1,0 +1,2 @@
+# The CLI embeds scaffold templates and matches multi-line anchors using LF.
+tools/yetlet-cli/templates/** text eol=lf
