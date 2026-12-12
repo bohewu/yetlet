@@ -2,7 +2,7 @@
 
 Derived from [`todo-ledger.json`](todo-ledger.json). The project backlog source is [`docs/BACKLOG.md`](docs/BACKLOG.md).
 
-**Items:** 95 — 86 Done, 1 Blocked, 8 Todo.
+**Items:** 95 — 87 Done, 1 Blocked, 7 Todo.
 
 Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing IME, repaired Firefox/Orca speech and final Chrome/Firefox PASS. The owner-amended full 62-minute mixed-load run passed with 45,000 measured requests and zero errors, followed by fresh independent review PASS. The original synchronized-burst failure remains a limitation. GPU is unactivated. See [qualification](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence), [desktop acceptance](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence) and [handoff](docs/PRODUCTION-READINESS-PHASE2.md#m11-board-acceptance-and-original-blocked-journeys).
 
@@ -24,16 +24,11 @@ Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing
 | `YT-080` | medium | Selected renderer target qualification | YT-079 | [GPU plan](docs/ARCHITECTURE.md#m11-product-and-renderer-decisions) |
 | `YT-081` | medium | Selected M11 closeout and unmet gates | YT-074, YT-080 | [M11 plan](docs/ARCHITECTURE.md#m11-product-and-renderer-decisions) |
 
-## Todo — SDK 1.0 follow-ups
-
-| ID | Priority | Work item | Depends on | Plan |
-|---|---|---|---|---|
-| `YT-311` | high | Add opt-in per-SNI TLS policies to the SDK | YT-304 | [SDK 1.0 stabilization and follow-ups](docs/BACKLOG.md#sdk-10-stabilization-and-follow-ups) |
-
 ## Done
 
 | ID | Priority | Work item | Depends on | Evidence |
 |---|---|---|---|---|
+| `YT-311` | high | Add opt-in per-SNI TLS policies to the SDK | YT-304 | [Choose a key exchange policy per DNS name](crates/yetlet/guides/server-axum.md#choose-a-key-exchange-policy-per-dns-name); multiple TLS groups on one listener, delayed ClientHello snapshot timing and existing SSE behavior verified; feature tests and independent review passed. |
 | `YT-310` | high | Restore fresh SDK dependency resolution after the `serde 1.0.229` yank | — | Five lockfiles resolve `serde 1.0.228`; config/Wasm/consumer checks passed. Linux and Windows x64 MSVC used the same unpublished SDK archive pair with unchanged CLI 0.4.2; fresh scaffolds produced identical lockfile SHA-256 and HTTP 200. No publication. |
 | `YT-306` | high | Qualify an independent CLI candidate archive for authored `*.yetlet` watch | YT-310 | Unpublished CLI candidate installed with `--locked` on Linux and Windows x64 MSVC; `.yetlet` edits triggered rebuilds and same-session recovery passed. YT-310 fresh scaffolds with the repaired unpublished SDK had identical unseeded locks and HTTP 200. Public SDK registry recheck remains separate after authorized publication. |
 | `YT-304` | high | Review feasibility of selecting an opt-in TLS configuration by SNI | — | Isolated Ubuntu x86_64 experiment passed 11 baseline and 12 experimental tests; distinct SNI configs, explicit default, rotation and existing SSE behavior verified. Ring defaults/listener limits stayed intact; the bounded-deadline prototype exposed callback and snapshot timing limits. Recommended prepared-config table design remains untested and needs independent SDK API review. |

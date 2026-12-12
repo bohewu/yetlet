@@ -1177,11 +1177,12 @@
     {
       "id": "YT-311",
       "summary": "Add opt-in per-SNI TLS policies to the SDK",
-      "status": "ready",
+      "status": "done",
       "priority": "high",
       "related_task_ids": ["YT-304"],
       "source": "docs/BACKLOG.md",
-      "notes": "Priority P1; size M; milestone unassigned. [SDK 1.0 stabilization and follow-ups](docs/BACKLOG.md#sdk-10-stabilization-and-follow-ups)."
+      "notes": "Priority P1; size M; milestone unassigned. [Choose a key exchange policy per DNS name](crates/yetlet/guides/server-axum.md#choose-a-key-exchange-policy-per-dns-name): multiple TLS groups on one listener, delayed ClientHello snapshot timing and existing SSE behavior verified; feature tests and independent review passed.",
+      "completed_at": "2026-12-12"
     },
     {
       "id": "YT-307",
