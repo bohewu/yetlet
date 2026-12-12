@@ -2,7 +2,7 @@
 
 Derived from [`todo-ledger.json`](todo-ledger.json). The project backlog source is [`docs/BACKLOG.md`](docs/BACKLOG.md).
 
-**Items:** 91 — 83 Done, 1 Blocked, 7 Todo.
+**Items:** 92 — 83 Done, 1 Blocked, 8 Todo.
 
 Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing IME, repaired Firefox/Orca speech and final Chrome/Firefox PASS. The owner-amended full 62-minute mixed-load run passed with 45,000 measured requests and zero errors, followed by fresh independent review PASS. The original synchronized-burst failure remains a limitation. GPU is unactivated. See [qualification](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence), [desktop acceptance](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence) and [handoff](docs/PRODUCTION-READINESS-PHASE2.md#m11-board-acceptance-and-original-blocked-journeys).
 
@@ -23,6 +23,12 @@ Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing
 | `YT-079` | medium | Approved opt-in yetlet-wgpu candidate | YT-078 | [GPU plan](docs/ARCHITECTURE.md#m11-product-and-renderer-decisions) |
 | `YT-080` | medium | Selected renderer target qualification | YT-079 | [GPU plan](docs/ARCHITECTURE.md#m11-product-and-renderer-decisions) |
 | `YT-081` | medium | Selected M11 closeout and unmet gates | YT-074, YT-080 | [M11 plan](docs/ARCHITECTURE.md#m11-product-and-renderer-decisions) |
+
+## Todo — SDK 1.0 follow-ups
+
+| ID | Priority | Work item | Depends on | Plan |
+|---|---|---|---|---|
+| `YT-311` | high | Add opt-in per-SNI TLS policies to the SDK | YT-304 | [SDK 1.0 stabilization and follow-ups](docs/BACKLOG.md#sdk-10-stabilization-and-follow-ups) |
 
 ## Done
 

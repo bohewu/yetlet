@@ -15,6 +15,13 @@ baseline passed review. Selecting a release commit and publishing the pair are
 separate gates. Deployment generation for Web service scaffolds (YT-300) passed
 focused verification and review on its independent CLI release track.
 
+- [ ] **Opt-in per-SNI TLS policies (YT-311).** Following the YT-304 feasibility
+  study, review the public SDK API and add per-name TLS configuration on one
+  managed HTTPS listener. Verify atomic rotation with a single configuration
+  snapshot per accepted connection and preserve the existing HTTPS contract.
+  The [SDK backlog](BACKLOG.md#sdk-10-stabilization-and-follow-ups) defines the
+  acceptance criteria. Release selection remains open.
+
 ## M28 — Composable Application and Multi-Host Research
 
 **The original M28 research preceded the released feature-first SDK.** The
