@@ -166,7 +166,7 @@ probe builders are called, the last one selects the startup check.
 
 ### Bound HTTPS connections
 
-SDK `1.0.0-rc.7` includes a default ceiling of 1,024 accepted connections per
+SDK `1.0.0-rc.8` includes a default ceiling of 1,024 accepted connections per
 managed HTTPS listener and a 10-second HTTP/1 request-header deadline. The
 ceiling covers TLS handshakes, established connections and upgraded
 connections. The listener waits for an available slot before accepting another
@@ -287,7 +287,7 @@ connections, and established connections continue to drain normally.
 
 #### Choose a key exchange policy per DNS name
 
-In this checkout, use `WebTls::fixed_sni_policies` or
+Use `WebTls::fixed_sni_policies` or
 `WebTls::reloadable_sni_policies` when sites need different key exchange
 settings. The existing SNI constructors keep one Host-wide setting and
 strict SNI matching. With `web-tls` alone, each `WebTlsSniPolicy::new`
@@ -504,13 +504,13 @@ Register an HTTP/1.1 upgrade with `App::get` and Axum's native
 [`WebSocketUpgrade`](https://docs.rs/axum/0.8/axum/extract/ws/struct.WebSocketUpgrade.html).
 For managed HTTPS, follow the [HTTP/1.1 upgrade requirement](#enable-http2-over-https).
 Enable `ws` on `axum` and `web` on `yetlet`. This standalone echo server targets
-SDK `1.0.0-rc.7` in a Rust 2024 project.
+SDK `1.0.0-rc.8` in a Rust 2024 project.
 
 ```toml
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["macros", "net", "rt"] }
-yetlet = { version = "=1.0.0-rc.7", default-features = false, features = ["web"] }
+yetlet = { version = "=1.0.0-rc.8", default-features = false, features = ["web"] }
 ```
 
 ```rust

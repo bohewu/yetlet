@@ -1,7 +1,7 @@
 # Yetlet
 
 A small, composable Rust application framework. This guide covers version
-`1.0.0-rc.7`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
+`1.0.0-rc.8`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 
 Core provides application lifetimes. Select View, HTML, Web, native windows, UDP,
@@ -13,14 +13,14 @@ Use Rust 1.99+ and this exact registry dependency for HTML rendering:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.7", default-features = false, features = ["html"] }
+yetlet = { version = "=1.0.0-rc.8", default-features = false, features = ["html"] }
 ```
 
 For the current checkout, enable the same HTML capability explicitly:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.7", default-features = false, features = ["html"] }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.8", default-features = false, features = ["html"] }
 ```
 
 ```rust
@@ -43,7 +43,7 @@ For Core lifetimes alone, select the package without optional features:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.7", default-features = false }
+yetlet = { version = "=1.0.0-rc.8", default-features = false }
 ```
 
 `HostGroup` coordinates startup, observed readiness, admission, original
@@ -113,6 +113,12 @@ The `acme` feature includes `AcmeHost::http01_issuer` for applications that
 own their HTTPS listener. It hands off verified, persisted HTTP-01 identities,
 including valid cached identities, for use alongside manually provisioned
 certificates. See the [application-owned HTTPS guide](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/acme-http01.md#serve-manual-and-acme-identities-on-an-application-owned-listener).
+
+With `web-tls`, the managed HTTPS listener can select certificate and key
+exchange settings by SNI using `WebTls::fixed_sni_policies` or
+`WebTls::reloadable_sni_policies`. Each site can opt in to hybrid key
+exchange when `web-tls-post-quantum` is enabled. See the
+[per-name TLS policy guide](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#choose-a-key-exchange-policy-per-dns-name).
 
 ## Features and guides
 
