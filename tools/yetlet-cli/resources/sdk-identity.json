@@ -1,5 +1,5 @@
 {
-  "build_sdk": "0.9.0-alpha.8",
+  "build_sdk": "1.0.0-rc.8",
   "files": {
     "resources/framework.json": "b042480c6aea04ffdb33ba633a18f2aea66b627dd073797d03bfd6977dd7c45a",
     "resources/framework.lock": "15e5c1618cc8f4277aacd09026d250e7a22e76ad0e19723673449b7b2de1b8c5",

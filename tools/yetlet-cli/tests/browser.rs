@@ -9,7 +9,9 @@ fn new(root: &std::path::Path, name: &str, template: &str, options: &[&str]) -> 
 
 #[test]
 fn browser_creation_is_explicit_finite_and_preserves_native_default() {
-    let cli: toml::Value = include_str!("../Cargo.toml").parse().unwrap();
+    let identity: serde_json::Value =
+        serde_json::from_str(include_str!("../resources/sdk-identity.json")).unwrap();
+    let sdk_requirement = format!("={}", identity["snapshot_sdk"].as_str().unwrap());
     let temp = tempfile::tempdir().unwrap();
     #[cfg(unix)]
     {
@@ -32,8 +34,8 @@ fn browser_creation_is_explicit_finite_and_preserves_native_default() {
         let dependencies = &parsed["target"]["cfg(target_arch = \"wasm32\")"]["dependencies"];
         for name in ["yetlet", "yetlet-browser"] {
             assert_eq!(
-                dependencies[name]["version"],
-                cli["dependencies"]["yetlet"]["version"]
+                dependencies[name]["version"].as_str(),
+                Some(sdk_requirement.as_str())
             );
             assert!(dependencies[name].get("path").is_none());
         }

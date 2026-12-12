@@ -98,9 +98,13 @@ class RegistryTests(unittest.TestCase):
     def test_resolver_cli_binds_versioned_build_sdk_and_shipped_policy_snapshot(self):
         package = HERE.parent / 'tools/yetlet-cli'
         current_policy = (package / 'resources/sdk-compatibility.json').read_bytes()
+        current_manifest = tomllib.loads((package / 'Cargo.toml').read_text())
+        current_cli = current_manifest['package']['version']
+        current_build_sdk = current_manifest['dependencies']['yetlet']['version']
         for version, expected_policy in [('0.3.0', HISTORICAL_POLICY),
                                          ('0.3.1', LATEST_POLICY), ('0.4.0', current_policy),
-                                         ('0.4.1', current_policy), ('0.4.2', current_policy)]:
+                                         ('0.4.1', current_policy), ('0.4.2', current_policy),
+                                         (current_cli, current_policy)]:
             with self.subTest(version=version), tempfile.TemporaryDirectory() as temp:
                 r, subjects = archives(Path(temp), cli=True, cli_version=version)
                 plan, bodies = registry.prepare(r, temp, subjects)
@@ -114,10 +118,10 @@ class RegistryTests(unittest.TestCase):
                     policy_bytes = archive.extractfile(f'yetlet-cli-{version}/resources/sdk-compatibility.json').read()
                 self.assertEqual(policy_bytes, expected_policy)
                 if version == '0.4.0':
-                    # Published CLI 0.4.0 used alpha.7; current source-only README
-                    # describes an alpha.8 checkout and must not become the fixture.
+                    # Published CLI 0.4.0 used alpha.7. The current checkout
+                    # documents its own Build SDK outside this historical fixture.
                     self.assertIn('**Build SDK:** `=0.9.0-alpha.7`.', meta['readme'])
-                    self.assertIn('**Build SDK:** `=0.9.0-alpha.8`.',
+                    self.assertIn(f'**Build SDK:** `{current_build_sdk}`.',
                                   (package / 'README.md').read_text())
                     self.assertNotEqual(meta['readme'], (package / 'README.md').read_text())
                 if version in ('0.4.1', '0.4.2'):

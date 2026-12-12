@@ -100,9 +100,11 @@ fn module_manifest(source: &str, browser: bool) -> Result<String, String> {
             .and_then(|target| target.get_mut("dependencies"))
     } else {
         manifest.get_mut("dependencies")
-    };
+    }
+    .and_then(toml::Value::as_table_mut)
+    .ok_or("feature-module template is missing its dependency table")?;
     let dependency = dependencies
-        .and_then(|dependencies| dependencies.get_mut("yetlet"))
+        .get_mut("yetlet")
         .and_then(toml::Value::as_table_mut)
         .ok_or("feature-module template is missing its yetlet dependency")?;
     if dependency
@@ -127,6 +129,13 @@ fn module_manifest(source: &str, browser: bool) -> Result<String, String> {
         "features".into(),
         toml::Value::Array(features.iter().map(|feature| (*feature).into()).collect()),
     );
+    // Optional native template layers may originate from the legacy snapshot.
+    if let Some(serde) = dependencies
+        .get_mut("serde")
+        .and_then(toml::Value::as_table_mut)
+    {
+        serde.insert("version".into(), "1.0.228".into());
+    }
     toml::to_string_pretty(&manifest).map_err(|e| e.to_string())
 }
 
@@ -196,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn module_conversion_changes_only_owned_sdk_fields_and_lines() {
+    fn module_conversion_changes_only_owned_template_fields_and_lines() {
         let marker = "server-axum-server_axum";
         let mut entries =
             crate::scaffold::selected_files_version(marker, false, true, true, false, "0.10.0")
@@ -227,6 +236,7 @@ mod tests {
                     .as_table_mut()
                     .unwrap()
                     .remove("features");
+                expected["dependencies"]["serde"]["version"] = "1.0.228".into();
                 assert_eq!(actual, expected);
             } else if *path == "README.md" {
                 let (old_prefix, old_suffix) = original.split_once("With `--service`,").unwrap();
