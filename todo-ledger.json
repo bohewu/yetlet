@@ -1172,6 +1172,16 @@
       "related_task_ids": ["YT-304"],
       "source": "docs/BACKLOG.md",
       "notes": "Priority P1; size M; milestone unassigned. [SDK 1.0 stabilization and follow-ups](docs/BACKLOG.md#sdk-10-stabilization-and-follow-ups)."
+    },
+    {
+      "id": "YT-307",
+      "summary": "Demonstrate application-owned outbound HTTPS forwarding for two synthetic Hosts",
+      "status": "done",
+      "priority": "high",
+      "related_task_ids": [],
+      "source": "docs/BACKLOG.md",
+      "notes": "Priority P1; size M; milestone —. The [loopback sample](examples/https-forwarding/README.md) uses existing Yetlet Web Hosts and reqwest 0.12.28. On Ubuntu x86_64 both configured Hosts returned the expected bytes and an unknown Host returned 421. Untrusted-CA and hostname-mismatch fixtures returned 502. A paused reader bounded production before all 64 MiB arrived after resuming; a 300 ms deadline returned 504 during a four-second header stall. All three listeners released on shutdown.",
+      "completed_at": "2026-12-12"
     }
   ]
 }
