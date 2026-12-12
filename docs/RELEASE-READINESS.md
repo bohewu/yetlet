@@ -358,6 +358,45 @@ readback later confirmed both versions are non-yanked. The
 [RC.8 publication record](SDK-RC8-HOSTED-RECORD.md) retains the signed
 publication and the Native and Browser CLI consumer results.
 
+## CLI 0.4.3 hosted qualification
+
+Tag `yetlet-cli-v0.4.3` resolves to `de456136f72b3c5ab193a23ce16b638c4af4db01`.
+Its source tree matches the reviewed head of [PR #166](https://github.com/bohewu/yetlet/pull/166).
+The PR passed CodeQL, and the candidate master commit passed
+[Rust 1.99, native and Chrome CI](https://github.com/bohewu/yetlet/actions/runs/49007376512)
+and the [documentation build](https://github.com/bohewu/yetlet/actions/runs/49007376525).
+
+The [hosted unsigned build](https://github.com/bohewu/yetlet/actions/runs/49008212737/attempts/1)
+produced `yetlet-cli-0.4.3.crate` (553710 bytes), with SHA-256
+`a72e6de6f194c10d020106c891769aae2d0325acf2ed6010ea6608f9f09140c4`.
+All archived files match the locally tested archive from `4f8f3743edf5fc293992cd42eef954118da273b9`;
+the local archive additionally includes Cargo VCS metadata.
+The [original custody verifier](https://github.com/bohewu/yetlet/actions/runs/49008639283/attempts/1)
+verified decryption, the complete inventory and the private manifest for the build.
+
+The CLI compiles against the published Core SDK `1.0.0-rc.8`. Application
+creation still selects an independent SDK through `sdk-latest-v2` and writes
+exact pins, a lock and a resolution receipt. The alpha.8 source snapshot
+and resolver policy retain their recorded hashes.
+
+On Linux x86-64 with Rust 1.99.0, CLI installation from the rehearsal archive
+passed six project selections against the public rc.8 registry, including
+Native Style and Browser Style runtime checks. A separate fresh resolver
+cache verified Native Style, Settings and Vite with non-yanked Serde. A
+plain Service project generated Docker, Compose and Kubernetes configuration
+without changing its lockfile. The [Windows x64 MSVC qualification](https://github.com/bohewu/yetlet/actions/runs/49004834482/job/150729856482)
+ran the CLI Style unit and scaffold tests at the reviewed PR head.
+It covers Windows source qualification. The installed archive runtime
+checks were on Linux.
+
+The exact hosted lock had zero RustSec vulnerabilities and warnings
+with advisory database commit `9af89d8dc6de67777f9d58b78106c8add835ea2b`.
+The repository configuration excludes `RUSTSEC-2023-0071` for an example
+dependency. The CLI lock contains no `rsa`. The historical alpha.8
+generator fixture's fresh lock still fails on yanked Serde 1.0.229 at
+both the baseline and candidate. The tested rc.8 registry generator uses
+the application's fresh accepted lock.
+
 ## M28 release preparation — 2026-11-22
 
 At the 2026-11-22 checkpoint, the local SDK `0.9.0-alpha.9` and CLI `0.4.2`
