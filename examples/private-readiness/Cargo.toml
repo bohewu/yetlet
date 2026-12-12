@@ -11,7 +11,7 @@ publish = false
 [dependencies]
 axum.workspace = true
 tokio = { workspace = true, features = ["signal", "sync", "time"] }
-yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.7", default-features = false, features = ["web"] }
+yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.8", default-features = false, features = ["web"] }
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false }
