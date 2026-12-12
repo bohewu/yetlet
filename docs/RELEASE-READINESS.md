@@ -316,6 +316,45 @@ for exact-source CI, artifact verification and owner approval. Record the commit
 toolchain, archive digests and consumer outcomes together. Public registry
 consumers and the Reader Edition update follow verified publication.
 
+### SDK 1.0.0-rc.8 hosted qualification
+
+The `v1.0.0-rc.8` tag resolves to candidate
+`f4d0b878f6825c0ca04213041a3fe56e448da573`, whose tree matches the reviewed
+head of [PR #163](https://github.com/bohewu/yetlet/pull/163). Candidate master
+CI passed Rust 1.99 MSRV, native tests, samples, Chrome runtime suites,
+documentation and Rust CodeQL.
+[Master Rust CI](https://github.com/bohewu/yetlet/actions/runs/48993395639) ·
+[Master documentation](https://github.com/bohewu/yetlet/actions/runs/48993395612) ·
+[Master CodeQL](https://github.com/bohewu/yetlet/actions/runs/48993395680)
+
+The unsigned build verified Core and Browser in dependency order. The archive
+hashes match the checksum manifest and unsigned provenance. The Browser lock
+records the hosted Core archive checksum. The independent original readback
+verified the encrypted inventory and complete private manifest.
+[Unsigned package build](https://github.com/bohewu/yetlet/actions/runs/48994274870/attempts/1) ·
+[Original evidence verification](https://github.com/bohewu/yetlet/actions/runs/48996513973/attempts/1)
+
+| Unsigned package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `yetlet-1.0.0-rc.8.crate` | 382169 | `6d2ddbb3e2f96fe2adff241b1c27cb18a4743f847c34bcfb667939a924782110` |
+| `yetlet-browser-1.0.0-rc.8.crate` | 54298 | `3bcea20146be66cd05029db2434a6091e089a92561403df519cd0753bdd53712` |
+
+The local rehearsal at `2f864960aacbd368d9fd14a3a5e22a3f24234743` used the same
+source tree on Linux x86-64 with Rust 1.99.0. Its archives include Cargo VCS
+metadata. The lock in each Browser build references its corresponding Core
+checksum. All other archive members match. Thirteen tests passed from the
+unpacked Core archive with `web-tls-post-quantum,web-http2`, including per-name
+negotiation, certificate rotation and SSE continuity. An external consumer
+compiled the packaged Browser DOM adapter with the packaged Core `View` for
+`wasm32-unknown-unknown`. Two source-level Web API compatibility tests passed.
+
+RustSec reported zero vulnerabilities and warnings in both hosted package locks
+at advisory database revision
+`9af89d8dc6de67777f9d58b78106c8add835ea2b`. The repository config
+excludes `RUSTSEC-2023-0071` for an example dependency. Neither packaged lock
+contains `rsa`, so this exclusion does not change those results. The Browser
+audit could not look up the unpublished Core candidate's yank status.
+
 ## M28 release preparation — 2026-11-22
 
 At the 2026-11-22 checkpoint, the local SDK `0.9.0-alpha.9` and CLI `0.4.2`
