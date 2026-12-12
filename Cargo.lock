@@ -5125,6 +5125,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "yetlet-private-readiness"
+version = "1.0.0-rc.7"
+dependencies = [
+ "axum",
+ "reqwest",
+ "tokio",
+ "yetlet",
+]
+
+[[package]]
 name = "yetlet-render-bench"
 version = "1.0.0-rc.7"
 dependencies = [

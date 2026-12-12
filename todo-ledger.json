@@ -1135,6 +1135,16 @@
       "completed_at": "2026-11-29"
     },
     {
+      "id": "YT-309",
+      "summary": "Document a private readiness pattern for a managed Web Host",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [],
+      "source": "docs/BACKLOG.md",
+      "notes": "Priority P2; size S; milestone —. The [private readiness sample](examples/private-readiness/README.md) uses `HostGroup` and `WebHandle::is_admitting()`. On Ubuntu x86_64, the normal and overload readiness probes returned 200; ordinary work overload returned 429. During drain, the probe returned 503 while a held response completed with 200. Both listeners were released in the test and SIGINT smoke.",
+      "completed_at": "2026-12-12"
+    },
+    {
       "id": "YT-310",
       "summary": "Restore fresh SDK dependency resolution after the serde 1.0.229 yank",
       "status": "done",

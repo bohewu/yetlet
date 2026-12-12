@@ -1,6 +1,6 @@
 # Sample Applications
 
-**Status:** Sixteen catalog applications are locally verified at bounded prototype scope. The original twelve-application M8/M9 compatibility/evidence freeze remains historical. Style Showcase, the SFC samples and HTTPS Forwarding were added separately.
+**Status:** Seventeen catalog applications are locally verified at bounded prototype scope. The original twelve-application M8/M9 compatibility/evidence freeze remains historical. Style Showcase, the SFC samples, HTTPS Forwarding and Private Readiness were added separately.
 
 Yetlet samples exist to validate application ergonomics, dependency isolation and security boundaries. They are not a parallel tutorial framework and do not authorize new core abstractions merely to make a demo look shorter.
 
@@ -22,6 +22,12 @@ samples use typed child placements available in the experimental build-time
 
 Use [HTTPS Forwarding](../examples/https-forwarding/README.md) to route two
 synthetic Hosts to verified loopback HTTPS services and stream their responses.
+
+Use [Private Readiness](../examples/private-readiness/README.md) to keep a
+loopback probe available while a `HostGroup` drains its application Web Host.
+The separate listener checks `WebHandle::is_admitting()`. It returns 200 even
+when a busy work slot causes a request to get 429, then 503 while the group
+finishes admitted work. The application closes the probe after drain.
 
 Use [Streamed Jobs](../examples/streamed-jobs/README.md) to send a synthetic file
 between two loopback services and reconnect to a running job over SSE.
@@ -51,6 +57,7 @@ Each catalog application owns its environment and port settings.
 | Hello World | `YETLET_HELLO_LISTEN` | `127.0.0.1:3003` | `from_router(...).serve_on(address)` |
 | REST API | `YETLET_REST_LISTEN` | `127.0.0.1:3001` | `from_router(...).serve_on(address)` |
 | HTTPS Forwarding | None | `127.0.0.1:0` | Three managed Web Hosts with two HTTPS upstreams |
+| Private Readiness | None | `127.0.0.1:0` | Managed Web Host and a separate loopback probe on another port |
 | Session Cart | `YETLET_CART_LISTEN` | `127.0.0.1:3002` | `from_router(...).serve_on(address)` |
 | Middleware Lab | `YETLET_MW_LISTEN` | `127.0.0.1:3004` | `from_router(...).serve_on(address)` |
 | Forms Validation | `YETLET_FORMS_LISTEN` | `127.0.0.1:3005` | `from_router(...).serve_on(address)` |
@@ -120,6 +127,7 @@ Catalog paths, route sources, build scripts and evidence must resolve inside the
 | `sfc-paged-table` | `yetlet-sfc-paged-table` | Server rendered | Optional | Typed component slots for native search and paging, with optional Wasm and Vue trackers on separate routes |
 | `rest-api` | `yetlet-rest-api` | API | No | Typed Book CRUD, RequestContext policy, structured errors and request correlation |
 | `https-forwarding` | `yetlet-https-forwarding` | API | No | Two fixed HTTPS origins, private CA verification, streamed responses and a request deadline |
+| `private-readiness` | `yetlet-private-readiness` | API | No | Observe Web Host admission during overload and drain |
 | `session-cart` | `yetlet-cart-server` | Server rendered | No | Opt-in server-side Session, native forms, CSRF boundary and refresh persistence |
 | `auth-notes` | `yetlet-auth-notes` | Server rendered | No | Synthetic authentication, Session rotation, CSRF and per-user note authorization |
 | `modular-shop` | `yetlet-modular-shop` | Server rendered | No | Explicit modules, Session cart and transactional/idempotent direct-SQL orders |
