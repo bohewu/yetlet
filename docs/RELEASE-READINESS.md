@@ -1,11 +1,11 @@
 # Yetlet Prototype Release Readiness
 
-**Current distribution (2026-12-05):** **Published SDK:** `1.0.0-rc.7` (`yetlet` / `yetlet-browser`).
+**Current distribution (2026-12-13):** **Published SDK:** `1.0.0-rc.8` (`yetlet` / `yetlet-browser`).
 **Published CLI:** `0.4.2` (`yetlet-cli`). The accepted
-[SDK publication record](SDK-RC7-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-05)
+[SDK publication record](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13)
 and [CLI publication record](CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
 record actual GitHub/crates.io delivery, exact archives, signatures and consumer limits.
-SDK rc.7 includes empty-default Core composition, optional View/HTML, the
+SDK rc.8 includes empty-default Core composition, optional View/HTML, the
 Web namespace, and opt-in hybrid TLS 1.3 key agreement. Managed HTTPS
 enforces configurable connection and HTTP/1 request-header limits.
 The `acme` feature offers an opt-in HTTP-01 issuer that hands off verified,
@@ -15,14 +15,14 @@ The experimental build-time `sfc` feature adds typed View slots. The
 them with native paging and optional app-owned Wasm and Vue trackers.
 CLI 0.4.2 builds against alpha.8 and resolves each app's SDK separately
 with exact pins and locks. Both published distributions passed
-their registry consumers. The Reader Edition selects SDK `1.0.0-rc.7`
+their registry consumers. The Reader Edition selects SDK `1.0.0-rc.8`
 and CLI `0.4.2`. The [live guide](https://bohewu.github.io/yetlet/) labels its
 deployed SDK/CLI edition and source commit.
 The support scope remains Experimental.
 
 ## SDK 1.0 release candidate acceptance
 
-**Status:** The published SDK `1.0.0-rc.7` passed its registry consumers.
+**Status:** The published SDK `1.0.0-rc.8` passed its registry consumers.
 The RC.1 source-freeze rehearsal started from
 verified Git commit `f3920d45b0c071976163aa8fa09c5719643262dd`. The two SDK
 packages inherit `0.9.0-alpha.9` at that commit. The release source adds the SDK
@@ -32,7 +32,7 @@ rehearsal record identifies the tested delta and rehearsal archive digests. The
 owner approved the 1.0 compatibility scope below and the local release commit.
 The [accepted publication record](SDK-RC1-HOSTED-RECORD.md) records the completed
 owner gate, registry delivery and public consumer results for RC.1. The
-[RC.7 publication record](SDK-RC7-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-05) retains the current archive and consumer results.
+[RC.8 publication record](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13) retains the current archive and consumer results.
 
 The published alpha.9 pair is the migration baseline. Use the independent CLI
 0.4.2 release to verify the consumer path.
@@ -353,7 +353,10 @@ at advisory database revision
 `9af89d8dc6de67777f9d58b78106c8add835ea2b`. The repository config
 excludes `RUSTSEC-2023-0071` for an example dependency. Neither packaged lock
 contains `rsa`, so this exclusion does not change those results. The Browser
-audit could not look up the unpublished Core candidate's yank status.
+audit could not look up the unpublished Core candidate's yank status. Public
+readback later confirmed both versions are non-yanked. The
+[RC.8 publication record](SDK-RC8-HOSTED-RECORD.md) retains the signed
+publication and the Native and Browser CLI consumer results.
 
 ## M28 release preparation — 2026-11-22
 
@@ -391,7 +394,7 @@ were unpublished then, YT-020 was Blocked and YT-096 trust gates incomplete.
 Exact local Git `42d8856b9acf5ddddab9a4b998b5bdd4c5e59210` retains that dated
 comparison, with remote reachability unverified. It selected no archives,
 registry consumer or new candidate. Current publication is the two-package
-SDK rc.7 / independent CLI 0.4.2 above. Optional app-owned Auth/Session/cache/
+SDK rc.8 / independent CLI 0.4.2 above. Optional app-owned Auth/Session/cache/
 renderer source proof and earlier signing cannot qualify another checkout,
 browser/platform or production deployment.
 [Compatibility](COMPATIBILITY.md) and [release SOP](RELEASING.md).

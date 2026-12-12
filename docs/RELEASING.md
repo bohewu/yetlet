@@ -205,6 +205,12 @@ owner-selected default for subsequent SDK and CLI publication closeouts, not an
 automatic hosted publication or a change to release workflow permissions.
 [YT-249](DOCUMENTATION-SCOPE.md#historical-reader-source-and-rollover-evidence) records its first application.
 
+After live Pages readback, stop release-owned processes and inventory the
+current release's unneeded rebuildable caches. Remove the owner-authorized
+release-only output and record the reclaimed space. Preserve accepted receipts,
+frozen release material and shared or mixed caches. Follow
+[the development artifact rules](DEV-ARTIFACTS.md).
+
 ## Separate one-time setup from each release
 
 | When | Required work |
