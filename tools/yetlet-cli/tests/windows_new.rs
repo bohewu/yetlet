@@ -4,11 +4,9 @@ mod source_scaffold;
 use std::{fs, process::Command};
 
 fn sdk_requirement() -> String {
-    let cli: toml::Value = include_str!("../Cargo.toml").parse().unwrap();
-    cli["dependencies"]["yetlet"]["version"]
-        .as_str()
-        .unwrap()
-        .to_owned()
+    let identity: serde_json::Value =
+        serde_json::from_str(include_str!("../resources/sdk-identity.json")).unwrap();
+    format!("={}", identity["snapshot_sdk"].as_str().unwrap())
 }
 
 #[test]

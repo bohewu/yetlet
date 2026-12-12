@@ -25,7 +25,9 @@ fn inventory(root: &Path) -> BTreeMap<String, Vec<u8>> {
 
 #[test]
 fn all_creation_choices_publish_shared_settings_and_complete_frontend_without_tools() {
-    let cli: toml::Value = include_str!("../Cargo.toml").parse().unwrap();
+    let identity: serde_json::Value =
+        serde_json::from_str(include_str!("../resources/sdk-identity.json")).unwrap();
+    let sdk_requirement = format!("={}", identity["snapshot_sdk"].as_str().unwrap());
     let root = tempfile::tempdir().unwrap();
     #[cfg(target_os = "linux")]
     {
@@ -90,8 +92,8 @@ fn all_creation_choices_publish_shared_settings_and_complete_frontend_without_to
                         .unwrap();
                     let krate = "yetlet";
                     assert_eq!(
-                        manifest["dependencies"][krate]["version"],
-                        cli["dependencies"]["yetlet"]["version"]
+                        manifest["dependencies"][krate]["version"].as_str(),
+                        Some(sdk_requirement.as_str())
                     );
                     assert!(manifest["dependencies"][krate].get("path").is_none());
                     assert_eq!(

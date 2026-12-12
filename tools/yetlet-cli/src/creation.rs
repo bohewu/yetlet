@@ -499,6 +499,16 @@ mod tests {
                 } else {
                     &manifest["dependencies"]
                 };
+                let expected_serde = (!template.browser()
+                    && (template == Template::NativeStyle || options.settings || options.vite))
+                    .then_some("1.0.228");
+                assert_eq!(
+                    dependencies
+                        .get("serde")
+                        .and_then(|serde| serde["version"].as_str()),
+                    expected_serde,
+                    "{name}"
+                );
                 let expected_features = if template.browser() {
                     vec!["reactive", "view"]
                 } else if options.settings || options.vite {

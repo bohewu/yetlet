@@ -21,10 +21,9 @@ fn package_resources_have_a_pinned_sdk_and_closed_relative_names() {
     let version = workspace["workspace"]["package"]["version"]
         .as_str()
         .unwrap();
-    assert_eq!(
-        cli["dependencies"]["yetlet"]["version"].as_str(),
-        Some(format!("={version}").as_str())
-    );
+    let identity: serde_json::Value =
+        serde_json::from_str(include_str!("../resources/sdk-identity.json")).unwrap();
+    assert_eq!(identity["snapshot_sdk"].as_str(), Some(version));
     assert!(cli["dependencies"]["yetlet"].get("path").is_none());
     let files = framework_files();
     assert!(files.contains_key("crates/yetlet/src/lib.rs"));
