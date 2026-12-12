@@ -1182,6 +1182,16 @@
       "source": "docs/BACKLOG.md",
       "notes": "Priority P1; size M; milestone —. The [loopback sample](examples/https-forwarding/README.md) uses existing Yetlet Web Hosts and reqwest 0.12.28. On Ubuntu x86_64 both configured Hosts returned the expected bytes and an unknown Host returned 421. Untrusted-CA and hostname-mismatch fixtures returned 502. A paused reader bounded production before all 64 MiB arrived after resuming; a 300 ms deadline returned 504 during a four-second header stall. All three listeners released on shutdown.",
       "completed_at": "2026-12-12"
+    },
+    {
+      "id": "YT-308",
+      "summary": "Review optional opaque `X-Request-ID` propagation across a trusted gateway boundary",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": ["YT-307"],
+      "source": "docs/BACKLOG.md",
+      "notes": "Priority P2; size S; milestone —. The [request ID guide](crates/yetlet/guides/request-id.md#forwarding-opaque-gateway-ids) recommends application-owned Tower middleware. A disposable Ubuntu x86_64 experiment at `120437f` (patch `458652a5569d`) passed 14 simulated loopback cases. The HTTPS origin saw no public IDs and received both accepted values byte-for-byte through a separately configured trusted listener; missing, duplicate and invalid IDs were omitted. The test simulated ingress without authenticating a gateway. All seven numeric provider tests passed. Documentation only; no SDK or sample default change.",
+      "completed_at": "2026-12-12"
     }
   ]
 }
