@@ -225,14 +225,15 @@ this loader and the existing secret rules; optional application TLS dependencies
 remain outside the configuration crate and Core/browser defaults. This is a
 later development capability, separate from the original YT-090 boundary below.
 
-The adapter pins `toml = 0.9.12` with only std/parse/serde, Serde 1.0.229 and
+The adapter pins `toml = 0.9.12` with only std/parse/serde and
 dotenvy 0.15.7; libc 0.2.186 is Unix-only for the no-follow/nonblocking file open.
 Secrecy 0.10.3, Axum/Tokio/Tower and Yetlet's native SSR crates are example/test
-dependencies only. The nested Cargo.lock pins the resolved graph. Cargo fetched
-and inspected `config` 0.15.27, but its deserializer permits implicit scalar
-coercion. The smaller direct TOML adapter preserves strict Serde scalar types
-and implements only bounded loading, known-key merging and typed overrides;
-it does not implement a format parser or general provider system.
+dependencies only. In this source checkout, the adapter requires Serde 1.0.228
+or a compatible version. The root `Cargo.lock` resolves Serde to 1.0.228.
+Cargo fetched and inspected `config` 0.15.27, but its deserializer permits
+implicit scalar coercion. The smaller direct TOML adapter preserves strict Serde
+scalar types and implements only bounded loading, known-key merging and typed
+overrides; it does not implement a format parser or general provider system.
 
 <details>
 <summary>Original YT-090/097 delivery checkpoint — historical, not current CLI usage</summary>

@@ -1133,6 +1133,16 @@
       "source": "docs/BACKLOG.md",
       "notes": "Priority P2; size M; milestone SDK 1.0. First Web Assets uses typed same-origin stylesheet and deferred-script Page paths. Fifty-two SDK/sample tests passed; Linux Chrome confirmed native form submission with JavaScript off and enabled-only preview with JavaScript on. Default CSP ran with zero normal violations; independent review passed.",
       "completed_at": "2026-11-29"
+    },
+    {
+      "id": "YT-310",
+      "summary": "Restore fresh SDK dependency resolution after the serde 1.0.229 yank",
+      "status": "done",
+      "priority": "high",
+      "related_task_ids": [],
+      "source": "docs/BACKLOG.md",
+      "notes": "Priority P0; size M; milestone SDK 1.0. SDK normal, optional and dev dependencies use a compatible serde 1.0.228 requirement, with five lockfiles resolving 1.0.228. Eighteen config tests, a Wasm actions check and four direct-source consumers passed. On Linux and Windows x64 MSVC, unchanged CLI 0.4.2 used the same exact unpublished 1.0.0-rc.7 SDK archive pair from an isolated offline source with trusted expected SDK checksum verification. Fresh native scaffolds started with no app or seeded lockfile, produced identical lockfile SHA-256 digests and served HTTP 200. Browser evidence covers package pairing and compilation. The CLI build cohort retained its separate lock; the SDK candidates remain unpublished.",
+      "completed_at": "2026-12-12"
     }
   ]
 }

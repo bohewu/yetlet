@@ -2,7 +2,7 @@
 
 Derived from [`todo-ledger.json`](todo-ledger.json). The project backlog source is [`docs/BACKLOG.md`](docs/BACKLOG.md).
 
-**Items:** 87 — 80 Done, 1 Blocked, 6 Todo.
+**Items:** 89 — 81 Done, 1 Blocked, 7 Todo.
 
 Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing IME, repaired Firefox/Orca speech and final Chrome/Firefox PASS. The owner-amended full 62-minute mixed-load run passed with 45,000 measured requests and zero errors, followed by fresh independent review PASS. The original synchronized-burst failure remains a limitation. GPU is unactivated. See [qualification](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence), [desktop acceptance](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence) and [handoff](docs/PRODUCTION-READINESS-PHASE2.md#m11-board-acceptance-and-original-blocked-journeys).
 
@@ -28,6 +28,7 @@ Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing
 
 | ID | Priority | Work item | Depends on | Evidence |
 |---|---|---|---|---|
+| `YT-310` | high | Restore fresh SDK dependency resolution after the `serde 1.0.229` yank | — | Five lockfiles resolve `serde 1.0.228`; config/Wasm/consumer checks passed. Linux and Windows x64 MSVC used the same unpublished SDK archive pair with unchanged CLI 0.4.2; fresh scaffolds produced identical lockfile SHA-256 and HTTP 200. No publication. |
 | `YT-299` | high | Requalify the stable SDK candidate after API repairs and Page assets | YT-298, YT-302, YT-303, YT-301 | Frozen local `734b4dab` Core/Browser 1.0.0 archives; release docs, six CLI selections, migrations, Linux Chrome checks, Host/SSE shutdown, both recoveries, 14,004 valid measured responses with zero errors/drops; independent review approved the stable API baseline for the local Linux and Chrome scope (2026-11-29) |
 | `YT-074` | medium | Owner-amended full mixed load, IME, spoken AT, Chrome/Firefox and independent review PASS | YT-073 | [Current results and retained failures](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence) |
 | `YT-301` | medium | Same-origin stylesheet and script support to Page | YT-303 | 52 tests; Chrome form submission with JavaScript off/on, enabled preview, default CSP and zero normal violations; independent review passed |

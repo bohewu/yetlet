@@ -24,7 +24,7 @@ yetlet = { version = "=1.0.0-rc.7", path = "../yetlet", default-features = false
 wasm-bindgen = { version = "=0.2.129", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 web-sys = { version = "=0.3.106", optional = true }
-serde = { version = "=1.0.229", optional = true }
+serde = { version = "1.0.228", optional = true }
 serde_json = { version = "=1.0.157", optional = true }
 wgpu-backend = { version = "=27.0.1", package = "wgpu", default-features = false, features = ["std", "webgpu", "wgsl"], optional = true }
 

@@ -39,7 +39,7 @@ signing = ["dep:openssl", "dep:openssl-sys", "dep:foreign-types", "dep:serde"]
 rate-limit = ["dep:axum", "dep:tower", "dep:governor"]
 
 [dependencies]
-serde = { version = "=1.0.229", features = ["derive"], optional = true }
+serde = { version = "1.0.228", features = ["derive"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 roxmltree = { version = "=0.21.2", optional = true }
@@ -83,7 +83,7 @@ tower = { version = "=0.5.3", features = ["util"] }
 tower-http = { version = "0.6", features = ["set-header"] }
 http-body = "1"
 http-body-util = "0.1"
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "=1.0.157"
 secrecy = { version = "=0.10.3", features = ["serde"] }
 reqwest = { version = "=0.12.28", default-features = false, features = ["cookies"] }
