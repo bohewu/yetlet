@@ -30,7 +30,7 @@ pub use response::Page;
 #[cfg(feature = "web-tls")]
 pub use tls::{
     WebTls, WebTlsBuilder, WebTlsConnectionInfo, WebTlsReloader, WebTlsSniIdentity,
-    WebTlsSniReloader,
+    WebTlsSniPolicy, WebTlsSniPolicyReloader, WebTlsSniReloader,
 };
 pub use worker::HttpWorker;
 

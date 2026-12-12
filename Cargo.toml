@@ -12,6 +12,8 @@ members = [
     "examples/webgpu-scene-research",
     "examples/keyed-bindings",
     "examples/rest-api",
+    "examples/https-forwarding",
+    "examples/private-readiness",
     "examples/cart-server",
     "examples/hello-world",
     "examples/middleware-lab",

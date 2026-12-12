@@ -103,6 +103,43 @@ optional_dependencies = ["yetlet"]
 evidence = "docs/SAMPLES.md"
 
 [[sample]]
+id = "https-forwarding"
+title = "Loopback HTTPS Forwarding"
+package = "yetlet-https-forwarding"
+path = "examples/https-forwarding"
+kind = "api"
+status = "verified"
+command = "cargo run -p yetlet-https-forwarding --locked"
+companion_packages = []
+routes = [
+  { path = "/", source = "examples/https-forwarding/src/main.rs", markers = ['.get("/", forward)'] },
+]
+browser_runtime = false
+browser_packages = []
+browser_build = ""
+optional_dependencies = ["yetlet"]
+evidence = "examples/https-forwarding/README.md"
+
+[[sample]]
+id = "private-readiness"
+title = "Private Web Host Readiness"
+package = "yetlet-private-readiness"
+path = "examples/private-readiness"
+kind = "api"
+status = "verified"
+command = "cargo run -p yetlet-private-readiness --locked"
+companion_packages = []
+routes = [
+  { path = "/work", source = "examples/private-readiness/src/main.rs", markers = ['.get("/work", move || async move'] },
+  { path = "/ready", source = "examples/private-readiness/src/main.rs", markers = ['.route("/ready", get(ready))'] },
+]
+browser_runtime = false
+browser_packages = []
+browser_build = ""
+optional_dependencies = ["yetlet"]
+evidence = "examples/private-readiness/README.md"
+
+[[sample]]
 id = "session-cart"
 title = "SSR Session Cart"
 package = "yetlet-cart-server"

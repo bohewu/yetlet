@@ -42,7 +42,7 @@ use yetlet::{
     composition::{HostBuildError, HostOperation, StartStatus},
     web::{
         App, HttpProbe, HttpsProbe, WebDriver, WebHandle, WebHost, WebTls, WebTlsBuilder,
-        WebTlsConnectionInfo, WebTlsSniIdentity,
+        WebTlsConnectionInfo, WebTlsSniIdentity, WebTlsSniPolicy,
         middleware::{Hsts, with_hsts},
     },
 };
@@ -63,8 +63,12 @@ fn leaf(ca: &CertifiedIssuer<'_, KeyPair>) -> (Certificate, String) {
 }
 
 fn leaf_for(ca: &CertifiedIssuer<'_, KeyPair>, name: &str) -> (Certificate, String) {
+    leaf_for_names(ca, &[name])
+}
+
+fn leaf_for_names(ca: &CertifiedIssuer<'_, KeyPair>, names: &[&str]) -> (Certificate, String) {
     let key = KeyPair::generate().unwrap();
-    let cert = CertificateParams::new(vec![name.to_owned()])
+    let cert = CertificateParams::new(names.iter().map(|s| s.to_string()).collect::<Vec<_>>())
         .unwrap()
         .signed_by(&key, ca)
         .unwrap();
@@ -730,6 +734,227 @@ fn sni_rejects_invalid_identity_maps() {
 
     let mismatched = WebTlsSniIdentity::new(NAME_A, pem_a.as_bytes(), key_b.as_bytes());
     assert!(WebTls::fixed_sni(&[mismatched]).is_err());
+}
+
+#[test]
+fn sni_policies_validate_the_whole_table_and_default_before_publication() {
+    let ca = authority();
+    let (a, key) = leaf_for(&ca, NAME_A);
+    let (_, other) = leaf_for(&ca, NAME_B);
+    let pem = a.pem();
+    let policy =
+        |name| WebTlsSniPolicy::new(WebTlsSniIdentity::new(name, pem.as_bytes(), key.as_bytes()));
+    let valid = policy(NAME_A);
+    assert!(WebTls::fixed_sni_policies(&[valid], Some("A.Example.Test")).is_ok());
+    let (tls, reload) = WebTls::reloadable_sni_policies(&[valid], None).unwrap();
+    let reject = |entries: &[WebTlsSniPolicy<'_>], default: Option<&str>| {
+        let error = WebTls::fixed_sni_policies(entries, default).err().unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            reload.reload(entries, default).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+    };
+    reject(&[], None);
+    reject(&[valid, policy("A.Example.Test")], None);
+    for name in [NAME_B, "a.example.test.", "*.example.test", "127.0.0.1", ""] {
+        reject(&[policy(name)], None);
+        reject(&[valid], Some(name));
+    }
+    for (chain, key) in [
+        (pem.as_bytes(), other.as_bytes()),
+        (b"", key.as_bytes()),
+        (pem.as_bytes(), b""),
+    ] {
+        reject(
+            &[WebTlsSniPolicy::new(WebTlsSniIdentity::new(
+                NAME_A, chain, key,
+            ))],
+            None,
+        );
+    }
+    drop(tls);
+    assert_eq!(
+        reload.reload(&[valid], None).unwrap_err().kind(),
+        io::ErrorKind::NotConnected
+    );
+}
+
+#[tokio::test]
+async fn sni_policies_negotiate_by_name_and_rotate_with_the_default_during_sse() {
+    const ALIAS: &str = "alias.example.test";
+    let ca = authority();
+    // Even the unmapped name passes ordinary certificate verification on A.
+    let (a, key_a) = leaf_for_names(&ca, &[NAME_A, ALIAS]);
+    let (next, key_next) = leaf_for_names(&ca, &[NAME_A, ALIAS, NAME_B]);
+    let (b, key_b) = leaf_for(&ca, NAME_B);
+    let (pem_a, pem_next, pem_b) = (a.pem(), next.pem(), b.pem());
+    let [first, replacement] = [(&pem_a, &key_a), (&pem_next, &key_next)].map(|(pem, key)| {
+        let policy = WebTlsSniPolicy::new(WebTlsSniIdentity::new(
+            NAME_A,
+            pem.as_bytes(),
+            key.as_bytes(),
+        ));
+        #[cfg(feature = "web-tls-post-quantum")]
+        let policy = policy.with_post_quantum_key_exchange();
+        policy
+    });
+    let classical = WebTlsSniPolicy::new(WebTlsSniIdentity::new(
+        NAME_B,
+        pem_b.as_bytes(),
+        key_b.as_bytes(),
+    ));
+    let (tls, reload) = WebTls::reloadable_sni_policies(&[first, classical], None).unwrap();
+    let (events, receiver) = mpsc::unbounded::<&'static str>();
+    let receiver = Arc::new(Mutex::new(Some(receiver)));
+    let router = Router::new()
+        .route(
+            "/",
+            get(
+                |Extension(info): Extension<WebTlsConnectionInfo>| async move {
+                    info.server_name().unwrap_or("no-sni").to_owned()
+                },
+            ),
+        )
+        .route(
+            "/events",
+            get(move || {
+                let events = receiver.lock().unwrap().take().expect("one SSE request");
+                async move {
+                    Sse::new(events.map(|text| Ok::<_, Infallible>(Event::default().data(text))))
+                }
+            }),
+        );
+    let host = WebHost::new(router)
+        .with_tls(tls)
+        .with_address("127.0.0.1:0");
+    let handle = host.handle();
+    let mut hosts = HostGroup::new().with_host(host).build().unwrap();
+    let stop = hosts.shutdown_handle();
+    timeout(LIMIT, async {
+        assert_eq!(
+            poll_fn(|cx| hosts.poll_start(cx)).await,
+            StartStatus::Running
+        );
+        let exchange = async {
+            let addr = handle.local_addr().unwrap();
+            let capable = configured_client(&ca, true, &[b"http/1.1"]);
+            let unnamed = configured_client(&ca, false, &[b"http/1.1"]);
+            assert!(connect(&capable, addr, ALIAS).await.is_err());
+            assert!(connect(&unnamed, addr, NAME_A).await.is_err());
+            let mut stream = connect(&capable, addr, "A.Example.Test").await.unwrap();
+            assert_leaf(&stream, &a);
+            assert_group(&stream, ROTATION_GROUP);
+            let site_b = connect(&capable, addr, NAME_B).await.unwrap();
+            assert_leaf(&site_b, &b);
+            assert_group(&site_b, NamedGroup::X25519);
+            let ring_only = connect(&client(&ca), addr, NAME_A).await.unwrap();
+            assert_leaf(&ring_only, &a);
+            assert_group(&ring_only, NamedGroup::X25519);
+
+            request(&mut stream, "/events", NAME_A).await;
+            let mut sse = BufReader::new(stream);
+            events.unbounded_send("before").unwrap();
+            headers(&mut sse).await;
+            assert_eq!(line(&mut sse).await, "data: before");
+            assert!(line(&mut sse).await.is_empty());
+
+            reload
+                .reload(&[replacement, classical], Some("A.Example.Test"))
+                .unwrap();
+            let fresh = configured_client(&ca, true, &[b"http/1.1", b"h2"]);
+            let rotated = connect(&fresh, addr, NAME_A).await.unwrap();
+            assert_leaf(&rotated, &next);
+            assert_group(&rotated, ROTATION_GROUP);
+            assert_eq!(
+                rotated.get_ref().1.alpn_protocol(),
+                cfg!(feature = "web-http2").then_some(b"h2".as_slice())
+            );
+            #[cfg(feature = "web-http2")]
+            {
+                let (mut sender, driver) = h2::client::handshake(rotated).await.unwrap();
+                let fetch = async {
+                    let req = axum::http::Request::get(format!("https://{NAME_A}/"))
+                        .body(())
+                        .unwrap();
+                    let (response, _) = sender.send_request(req, true).unwrap();
+                    let response = response.await.unwrap();
+                    assert_eq!(response.status(), StatusCode::OK);
+                    assert_eq!(response.version(), axum::http::Version::HTTP_2);
+                    let mut stream = response.into_body();
+                    let mut body = Vec::new();
+                    while let Some(chunk) = stream.data().await {
+                        body.extend_from_slice(&chunk.unwrap());
+                    }
+                    assert_eq!(body, NAME_A.as_bytes());
+                };
+                tokio::select! {
+                    result = driver => panic!("HTTP/2 closed before response: {result:?}"),
+                    () = fetch => {}
+                }
+            }
+
+            // An invalid second key must not publish the first entry or clear the default.
+            let invalid = WebTlsSniPolicy::new(WebTlsSniIdentity::new(
+                NAME_B,
+                pem_b.as_bytes(),
+                key_a.as_bytes(),
+            ));
+            assert!(reload.reload(&[first, invalid], None).is_err());
+            for (connector, name, expected) in [
+                (&capable, ALIAS, ALIAS),
+                (&unnamed, NAME_A, "no-sni"),
+                (&capable, NAME_A, NAME_A),
+            ] {
+                let mut stream = connect(connector, addr, name).await.unwrap();
+                assert_leaf(&stream, &next);
+                assert_group(&stream, ROTATION_GROUP);
+                assert_eq!(
+                    stream.get_ref().1.alpn_protocol(),
+                    cfg!(feature = "web-http2").then_some(b"http/1.1".as_slice())
+                );
+                stream
+                    .write_all(
+                        format!("GET / HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n")
+                            .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+                let mut response = String::new();
+                stream.read_to_string(&mut response).await.unwrap();
+                assert!(response.starts_with("HTTP/1.1 200 OK"));
+                assert_eq!(response.split_once("\r\n\r\n").unwrap().1, expected);
+            }
+            let retained = connect(&fresh, addr, NAME_B).await.unwrap();
+            assert_leaf(&retained, &b);
+            assert_group(&retained, NamedGroup::X25519);
+            #[cfg(feature = "web-tls-post-quantum")]
+            {
+                use rustls::crypto::aws_lc_rs::{self, kx_group};
+                let mut provider = aws_lc_rs::default_provider();
+                provider.kx_groups = vec![kx_group::X25519MLKEM768];
+                let hybrid_only = client_with_provider(&ca, true, &[], provider);
+                // The default covers B too, but negotiation failure on B cannot retry A.
+                assert!(connect(&hybrid_only, addr, NAME_B).await.is_err());
+                assert_group(
+                    &connect(&hybrid_only, addr, ALIAS).await.unwrap(),
+                    ROTATION_GROUP,
+                );
+            }
+            reload.reload(&[replacement], None).unwrap();
+            assert!(connect(&capable, addr, NAME_B).await.is_err());
+            assert_leaf(sse.get_ref(), &a);
+            events.unbounded_send("after").unwrap();
+            assert_eq!(line(&mut sse).await, "data: after");
+            stop.request_shutdown();
+            drop(events);
+        };
+        let (result, ()) = tokio::join!(hosts.run_async(), exchange);
+        result.unwrap();
+    })
+    .await
+    .unwrap();
+    assert_released(&handle);
 }
 
 #[tokio::test]

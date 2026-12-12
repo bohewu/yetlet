@@ -285,6 +285,53 @@ certificate validity during the handshake. A rejected reload preserves
 the entire previous map. The replacement applies to newly accepted TCP
 connections, and established connections continue to drain normally.
 
+#### Choose a key exchange policy per DNS name
+
+In this checkout, use `WebTls::fixed_sni_policies` or
+`WebTls::reloadable_sni_policies` when sites need different key exchange
+settings. The existing SNI constructors keep one Host-wide setting and
+strict SNI matching. With `web-tls` alone, each `WebTlsSniPolicy::new`
+uses Ring's classical defaults. This example also enables
+`web-tls-post-quantum` and opts in only site A. A offers
+`X25519MLKEM768` alongside classical groups, so a classical client can
+still negotiate `X25519`. Enabling the feature alone leaves B unchanged.
+
+```rust
+use yetlet::web::{WebError, WebTls, WebTlsSniIdentity, WebTlsSniPolicy, WebTlsSniPolicyReloader};
+
+fn site_tls(
+    a: WebTlsSniIdentity<'_>,
+    b: WebTlsSniIdentity<'_>,
+) -> Result<(WebTls, WebTlsSniPolicyReloader), WebError> {
+    let a = WebTlsSniPolicy::new(a).with_post_quantum_key_exchange();
+    let b = WebTlsSniPolicy::new(b);
+    WebTls::reloadable_sni_policies(&[a, b], None)
+}
+```
+
+For a fixed table, use `WebTls::fixed_sni_policies(&[a, b], None)?`.
+With either constructor, `None` rejects missing or unmapped SNI.
+`Some("a.example.com")` selects that site's entire policy in those cases
+and requires a matching entry in the same table. An exact match wins even
+if negotiation then fails. Clients still verify the server certificate's
+trust, validity and coverage of the requested name. Connection metadata
+reports the actual SNI or its absence. The application must check HTTP
+authority and authorize each request.
+
+Call `reloader.reload(&policies, default_sni)` with the complete nonempty
+table. The SDK checks DNS names, case-insensitive uniqueness, certificate
+coverage, key matches and the optional default before swapping everything
+atomically. Omitted entries disappear. A failed reload keeps the previous
+table. Each entry has independent TLS resumption state, reset on every
+successful replacement even for unchanged entries.
+
+The listener snapshots the table at TCP accept. A delayed ClientHello
+uses that snapshot, and established streams continue across rotation.
+Only new accepts see the replacement. One 10-second deadline covers
+ClientHello, bounded name lookup and handshake completion. All sites share
+the listener's 64 pending handshake slots and default 1,024 connection
+limit. The default HTTP/1 header timeout remains 10 seconds.
+
 ## Execution ownership
 
 `App::serve` and `serve_on` use the caller's Tokio runtime and create no dedicated
