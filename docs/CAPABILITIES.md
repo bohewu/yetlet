@@ -18,7 +18,7 @@ classifies reader inputs and retained evidence; this inventory does not select
 publication of its linked execution records.
 
 The published SDK provides [simple startup and the optional Web Prelude](API-REFERENCE.md#published-application-startup)
-through `web`; add `html` for SSR. CLI `0.4.2` generates
+through `web`; add `html` for SSR. CLI `0.4.3` generates
 `App::serve()` with those features for Native and Native Style with compatible
 options. The receipt records the `web-app-serve` startup profile. [CLI startup profiles](CLI-GUIDE.md#sdk-resolution-yt-247)
 
@@ -32,7 +32,7 @@ The original YT-245 preparation selects local SDK `0.9.0-alpha.7` contents;
 these typed constructors are now distributed rather than checkout-only.
 
 
-Published SDKrc.8/CLI0.4.2 artifacts serve separate roles. The independent CLI
+Published SDKrc.8/CLI0.4.3 artifacts serve separate roles. The independent CLI
 ships native/browser Style templates and a private app generator. The Style
 walkthroughs verify SDK alpha.7 with exact app pins and locks. The
 [Style Showcase](../examples/style-showcase/README.md) remains a checkout sample.

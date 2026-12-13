@@ -3,7 +3,7 @@
 Date: 2026-10-18 (Asia/Taipei). Task: YT-102, accepted CLI contract and authorized local implementation slice.
 
 - **Present distribution:** the [CLI guide](CLI-GUIDE.md#current-command-and-capability-inventory)
-  describes current public CLI behavior; the independent [CLI 0.4.2 release](CLI-042-HOSTED-RECORD.md)
+  describes current public CLI behavior; the independent [CLI 0.4.3 release](CLI-043-HOSTED-RECORD.md)
   and [SDK rc.8 release](SDK-RC8-HOSTED-RECORD.md) establish verified distribution.
 - **Original contract design:** this settings-first grammar superseded the earlier
   `dev` naming and opt-in flags, with `new --vite` implying Settings while
@@ -124,12 +124,12 @@ generates an app Cargo.lock and records provenance before publication. Build,
 run and watch retain their frozen lock behavior. These capabilities first shipped in
 [CLI 0.3.0](CLI-030-HOSTED-RECORD.md); that checkpoint's Reader Edition had
 the older SDK alpha.6 / CLI 0.2.0 pair. The **current selected Reader Edition**
-is SDK `1.0.0-rc.8` / CLI `0.4.2` (see `site/pages.toml`), and the
+is SDK `1.0.0-rc.8` / CLI `0.4.3` (see `site/pages.toml`), and the
 [CLI 0.4.0 publication](CLI-040-HOSTED-RECORD.md) additionally qualifies the
 finite generated-startup policy. Earlier releases keep their exact source-
 bound behavior; the CLI's own source snapshot does not float with app SDK.
 
-CLI `0.4.2` provides [feature-module SDK profiles](CLI-GUIDE.md#published-feature-module-profiles)
+CLI `0.4.2` introduced [feature-module SDK profiles](CLI-GUIDE.md#published-feature-module-profiles)
 without changing the resolver policy or historical checksum capabilities. The
 selected metadata determines required features, canonical generated imports and
 truthful startup labels. New profile failures retain the selected SDK identity;
@@ -490,10 +490,9 @@ Invoke `yetlet watch` to enable Rust watch for this invocation. It shares the `r
 Watchexec emits JSON file events only. The parent CLI owns the initial frozen/offline Cargo run and each later Rust generation, separately from the watcher and optional Vite tree. A relevant event stops and reaps the old Rust tree before starting its replacement. A compile error or Rust runtime exit is reported and leaves watch waiting for the next change. Rust restarts retain the same Vite process. User cancellation, Vite exit or watcher death ends the session and cleans up all owned trees; cleanup uncertainty remains failure.
 
 Watch scope is the selected app root and includes Rust `*.rs` files (including
-`build.rs`), `Cargo.toml` and `Cargo.lock`. The CLI built from this checkout adds
-authored `*.yetlet` single-file components. A corrected component save after a
-compile error starts a new generation in the same watch session. The published
-CLI 0.4.2 does not trigger a rebuild on component saves alone.
+`build.rs`), `Cargo.toml` and `Cargo.lock`. CLI `0.4.3` also watches authored
+`*.yetlet` single-file components. A corrected component save after a compile
+error starts a new generation in the same watch session.
 
 Watch excludes the configured frontend root, `target`, `node_modules`, `dist`,
 the `.yetlet/` metadata directory and `CARGO_TARGET_DIR` when under the app root.
@@ -631,7 +630,7 @@ M12 migrated internal repository automation before the independent public CLI.
 Use [Development](DEVELOPMENT.md#rust-tooling-migration-contracts-and-historical-inventory)
 and [xtask usage](../xtask/README.md) for repository command/argv/cwd/environment,
 exit/signal/process and fixture contracts; those are not additional published
-CLI commands or promises. Current accepted CLI0.4.0 and SDKalpha.8 retain their
+CLI commands or promises. The CLI 0.4.0 and SDK alpha.8 releases retain their
 own immutable release inputs and qualification. Original52-file/three-workflow
 migration evidence is historical, with source graph/runtime/platform limitations
 in the [qualification matrix](QUALIFICATION-MATRIX.md#m12-migration-acceptance-and-unexecuted-paths).
@@ -644,7 +643,7 @@ MSVC signing build125 to0. Fixed CLI_PROCESS stage=executable diagnostics retain
 kind/optional native code and omit raw path/argv/env/error text. Native console
 C/Break and protected-tool build/run evidence have their own
 [source-bound result matrix](QUALIFICATION-MATRIX.md#windows-exit-125-diagnosis-and-native-results).
-Later GNU Vite results and current published CLI0.4.0 keep separate identities.
+Later GNU Vite results and the published CLI 0.4.0 keep separate identities.
 
 N01–N08's2026-10-22 naming acceptance preserved argv/settings/runtime behavior
 and intentionally renamed Rust support fields. It first exposed the pre-existing
