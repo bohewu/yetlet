@@ -180,7 +180,7 @@ feature and `server_axum` module without aliases; see the
 [checkout migration](COMPATIBILITY.md#current-checkout--web-and-http-protocol-ownership).
 Pinned alpha.8 consumers retain the historical startup API shown above.
 
-Published CLI 0.4.2 recognizes the selected SDK's feature-module vocabulary.
+Published CLI 0.4.3 recognizes the selected SDK's feature-module vocabulary.
 Native HTTP/SSR starters choose web+html and import yetlet::web; Browser starters
 choose view+reactive, with DOM/keyed-DOM in yetlet-browser. Settings and Vite add
 config. An incomplete new profile is rejected rather than using legacy imports.
@@ -196,7 +196,7 @@ companion. Both packages are built from the repository.
 
 ## CLI Style authoring and checkout Showcase
 
-Published SDKrc.8/CLI0.4.2 artifacts serve separate roles. The Reader
+Published SDKrc.8/CLI0.4.3 artifacts serve separate roles. The Reader
 Edition uses the pair selected in the site manifest.
 Application-owned Rust CSS first shipped in CLI `0.3.0`. The CLI ships Native
 and Browser Style templates with a private build-time generator, build/watch

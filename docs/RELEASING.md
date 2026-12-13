@@ -797,7 +797,7 @@ selected source/output hashes and links using a dirty documentation checkout.
 Only accepted publication/consumer evidence promotes the edition through the
 required reader-update procedure above. Same-version rustdoc links retain
 native/browser target and feature labels, with no implied hosted rustdoc build.
-The current pair stays SDKalpha.8/CLI0.4.0. Website source/Pages authority,
+The current pair is selected in [the reader manifest](../site/pages.toml). Website source/Pages authority,
 SDK/CLI signing/registry authority and local preview results are independently
 recorded. Historical proof is locally Git-recoverable, with remote SHA access
 unverified until separately authorized delivery/readback.

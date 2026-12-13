@@ -69,7 +69,7 @@ the pre-review archive and compatibility evidence. The independent
 delivered the README and Pages sources. Public readback matched the deployment.
 
 [SDK rc.8 publication and registry consumers](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13)
-passed. The Reader Edition selects rc.8 with CLI 0.4.2. The live guide
+passed. The Reader Edition selects rc.8 with [CLI 0.4.3](CLI-043-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-13). The live guide
 labels its deployed edition and source commit.
 
 ### Planned delivery follow-through

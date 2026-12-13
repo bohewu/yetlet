@@ -24,13 +24,14 @@ Rust Views with optional browser WASM when a screen needs local interaction.
 ## Current published releases
 
 **Published SDK:** `1.0.0-rc.8` (`yetlet` / `yetlet-browser`).
-**Published CLI:** `0.4.2` (`yetlet-cli`).
+**Published CLI:** `0.4.3` (`yetlet-cli`).
 The [SDK publication record](docs/SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13)
-and [CLI publication record](docs/CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
+and [CLI publication record](docs/CLI-043-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-13)
 retain exact GitHub/crates.io archives, signatures and consumer evidence. The SDK
 uses an empty Core feature default and exposes native HTTP through `yetlet::web`.
-The independent CLI still builds against SDK alpha.8. It resolves each generated
-app's SDK separately, writes exact pins and locks, and generates native startup
+The independent CLI builds against Core SDK `1.0.0-rc.8` and retains the alpha.8
+source-export snapshot. It resolves each app's SDK separately, writes exact
+pins and locks, and generates native startup
 for SDK `1.0.0-rc.8` with `web` and `html`. The SDK also offers
 [opt-in hybrid TLS 1.3 key agreement](crates/yetlet/guides/server-axum.md#enable-hybrid-post-quantum-key-agreement)
 for managed HTTPS. Managed HTTPS now defaults to 1,024 accepted connections
@@ -57,21 +58,21 @@ before release closeout. Development manifest changes alone do not promote it.
 ## Start with native SSR
 
 **Experimental release candidate.** This quickstart uses SDK `1.0.0-rc.8` and the
-independently versioned CLI `0.4.2`. The SDK is available
+independently versioned CLI `0.4.3`. The SDK is available
 on crates.io:
 [`yetlet`](https://crates.io/crates/yetlet/1.0.0-rc.8) and
 [`yetlet-browser`](https://crates.io/crates/yetlet-browser/1.0.0-rc.8), version
 `1.0.0-rc.8`. The [matching GitHub pre-release](https://github.com/bohewu/yetlet/releases/tag/v1.0.0-rc.8)
 contains the archives and verification material. To create a standalone app,
 follow [Build your first Yetlet app](docs/FIRST-APP.md). The independently
-published CLI `0.4.2` creates apps without a repository clone:
+published CLI `0.4.3` creates apps without a repository clone:
 
 ```sh
-cargo +1.99.0 install yetlet-cli --version 0.4.2 --locked
+cargo +1.99.0 install yetlet-cli --version 0.4.3 --locked
 yetlet --version
 ```
 
-Expected output: `yetlet 0.4.2`. Cargo builds the CLI from source; see the
+Expected output: `yetlet 0.4.3`. Cargo builds the CLI from source; see the
 [native build prerequisites](docs/CLI-GUIDE.md#first-use-prerequisites),
 including its OpenSSL dependency, before installing.
 

@@ -1,9 +1,9 @@
 # Yetlet Prototype Release Readiness
 
 **Current distribution (2026-12-13):** **Published SDK:** `1.0.0-rc.8` (`yetlet` / `yetlet-browser`).
-**Published CLI:** `0.4.2` (`yetlet-cli`). The accepted
+**Published CLI:** `0.4.3` (`yetlet-cli`). The accepted
 [SDK publication record](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13)
-and [CLI publication record](CLI-042-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-11-23)
+and [CLI publication record](CLI-043-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-13)
 record actual GitHub/crates.io delivery, exact archives, signatures and consumer limits.
 SDK rc.8 includes empty-default Core composition, optional View/HTML, the
 Web namespace, and opt-in hybrid TLS 1.3 key agreement. Managed HTTPS
@@ -13,10 +13,10 @@ persisted identities to application-owned HTTPS alongside manual identities.
 The experimental build-time `sfc` feature adds typed View slots. The
 [paged table source example](../examples/sfc-paged-table/README.md) uses
 them with native paging and optional app-owned Wasm and Vue trackers.
-CLI 0.4.2 builds against alpha.8 and resolves each app's SDK separately
+CLI 0.4.3 builds against SDK `1.0.0-rc.8` and resolves each app's SDK separately
 with exact pins and locks. Both published distributions passed
 their registry consumers. The Reader Edition selects SDK `1.0.0-rc.8`
-and CLI `0.4.2`. The [live guide](https://bohewu.github.io/yetlet/) labels its
+and CLI `0.4.3`. The [live guide](https://bohewu.github.io/yetlet/) labels its
 deployed SDK/CLI edition and source commit.
 The support scope remains Experimental.
 
@@ -34,8 +34,8 @@ The [accepted publication record](SDK-RC1-HOSTED-RECORD.md) records the complete
 owner gate, registry delivery and public consumer results for RC.1. The
 [RC.8 publication record](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13) retains the current archive and consumer results.
 
-The published alpha.9 pair is the migration baseline. Use the independent CLI
-0.4.2 release to verify the consumer path.
+The published alpha.9 pair is the migration baseline. The independent CLI
+0.4.3 release covers the current SDK consumer path.
 
 ### Hosted RC source and package evidence
 
@@ -305,7 +305,7 @@ Other opt-ins remain experimental under this scope. For `yetlet`, these are
 |---|---|
 | Public contract | Compare the candidate manifests and documented API paths with the approved feature boundaries and minimum Rust version above. |
 | Lifecycle and service | Verify readiness, rollback, draining and resource release for the documented Host paths. The [external Web Host consumer](../examples/external-consumers/web-hosts/README.md) covers shutdown with an active SSE stream and a task awaiting a TCP receipt. Use the [Production Starter controlled-arrival scenario](../examples/production-starter/deployment/performance/README.md) for bounded load and recovery evidence, with the workload, limits and observed errors recorded. |
-| Clean consumers and upgrade | Build the `yetlet` archive first, then `yetlet-browser` against that exact Core archive and checksum. Build clean Native, Service and Browser consumers from the pair. Migrate an existing alpha.9 app, recording changed imports, features and lock entries. Check CLI 0.4.2 with explicit `--sdk-version` and its default resolver against the candidate metadata. A higher non-yanked prerelease can become the default selection, so verify the chosen version and generated locks. |
+| Clean consumers and upgrade | Build the `yetlet` archive first, then `yetlet-browser` against that exact Core archive and checksum. Build clean Native, Service and Browser consumers from the pair. Migrate an existing alpha.9 app, recording changed imports, features and lock entries. Check the published CLI with explicit `--sdk-version` and its default resolver against the candidate metadata. A higher non-yanked prerelease can become the default selection, so verify the chosen version and generated locks. |
 | Browser and native targets | On a supported browser, verify the generated Wasm app, the no-JS SSR path, CSP and keyed reordering. Qualify native behavior on the platforms in the selected support scope. Reuse exact-source results where they cover the same contract and record unverified limits in the [qualification matrix](QUALIFICATION-MATRIX.md). |
 
 Before selecting the candidate commit or packaging, run the
@@ -433,7 +433,7 @@ were unpublished then, YT-020 was Blocked and YT-096 trust gates incomplete.
 Exact local Git `42d8856b9acf5ddddab9a4b998b5bdd4c5e59210` retains that dated
 comparison, with remote reachability unverified. It selected no archives,
 registry consumer or new candidate. Current publication is the two-package
-SDK rc.8 / independent CLI 0.4.2 above. Optional app-owned Auth/Session/cache/
+SDK rc.8 / independent CLI 0.4.3 above. Optional app-owned Auth/Session/cache/
 renderer source proof and earlier signing cannot qualify another checkout,
 browser/platform or production deployment.
 [Compatibility](COMPATIBILITY.md) and [release SOP](RELEASING.md).
