@@ -1,9 +1,9 @@
 # Yetlet Prototype Release Readiness
 
-**Current distribution (2026-12-13):** **Published SDK:** `1.0.0-rc.8` (`yetlet` / `yetlet-browser`).
-**Published CLI:** `0.4.3` (`yetlet-cli`). The accepted
+**Current distribution (2026-12-22):** **Published SDK:** `1.0.0-rc.8` (`yetlet` / `yetlet-browser`).
+**Published CLI:** `0.4.4` (`yetlet-cli`). The accepted
 [SDK publication record](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13)
-and [CLI publication record](CLI-043-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-13)
+and [CLI publication record](CLI-044-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-22)
 record actual GitHub/crates.io delivery, exact archives, signatures and consumer limits.
 SDK rc.8 includes empty-default Core composition, optional View/HTML, the
 Web namespace, and opt-in hybrid TLS 1.3 key agreement. Managed HTTPS
@@ -13,10 +13,10 @@ persisted identities to application-owned HTTPS alongside manual identities.
 The experimental build-time `sfc` feature adds typed View slots. The
 [paged table source example](../examples/sfc-paged-table/README.md) uses
 them with native paging and optional app-owned Wasm and Vue trackers.
-CLI 0.4.3 builds against SDK `1.0.0-rc.8` and resolves each app's SDK separately
+CLI 0.4.4 builds against SDK `1.0.0-rc.8` and resolves each app's SDK separately
 with exact pins and locks. Both published distributions passed
 their registry consumers. The Reader Edition selects SDK `1.0.0-rc.8`
-and CLI `0.4.3`. The [live guide](https://bohewu.github.io/yetlet/) labels its
+and CLI `0.4.4`. The [live guide](https://bohewu.github.io/yetlet/) labels its
 deployed SDK/CLI edition and source commit.
 The support scope remains Experimental.
 
@@ -35,7 +35,7 @@ owner gate, registry delivery and public consumer results for RC.1. The
 [RC.8 publication record](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13) retains the current archive and consumer results.
 
 The published alpha.9 pair is the migration baseline. The independent CLI
-0.4.3 release covers the current SDK consumer path.
+0.4.4 release covers the current SDK consumer path.
 
 ### Hosted RC source and package evidence
 
@@ -465,7 +465,7 @@ were unpublished then, YT-020 was Blocked and YT-096 trust gates incomplete.
 Exact local Git `42d8856b9acf5ddddab9a4b998b5bdd4c5e59210` retains that dated
 comparison, with remote reachability unverified. It selected no archives,
 registry consumer or new candidate. Current publication is the two-package
-SDK rc.8 / independent CLI 0.4.3 above. Optional app-owned Auth/Session/cache/
+SDK rc.8 / independent CLI 0.4.4 above. Optional app-owned Auth/Session/cache/
 renderer source proof and earlier signing cannot qualify another checkout,
 browser/platform or production deployment.
 [Compatibility](COMPATIBILITY.md) and [release SOP](RELEASING.md).

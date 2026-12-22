@@ -3,7 +3,7 @@
 Date: 2026-10-18 (Asia/Taipei). Task: YT-102, accepted CLI contract and authorized local implementation slice.
 
 - **Present distribution:** the [CLI guide](CLI-GUIDE.md#current-command-and-capability-inventory)
-  describes current public CLI behavior; the independent [CLI 0.4.3 release](CLI-043-HOSTED-RECORD.md)
+  describes current public CLI behavior; the independent [CLI 0.4.4 release](CLI-044-HOSTED-RECORD.md)
   and [SDK rc.8 release](SDK-RC8-HOSTED-RECORD.md) establish verified distribution.
 - **Original contract design:** this settings-first grammar superseded the earlier
   `dev` naming and opt-in flags, with `new --vite` implying Settings while
@@ -124,7 +124,7 @@ generates an app Cargo.lock and records provenance before publication. Build,
 run and watch retain their frozen lock behavior. These capabilities first shipped in
 [CLI 0.3.0](CLI-030-HOSTED-RECORD.md); that checkpoint's Reader Edition had
 the older SDK alpha.6 / CLI 0.2.0 pair. The **current selected Reader Edition**
-is SDK `1.0.0-rc.8` / CLI `0.4.3` (see `site/pages.toml`), and the
+is SDK `1.0.0-rc.8` / CLI `0.4.4` (see `site/pages.toml`), and the
 [CLI 0.4.0 publication](CLI-040-HOSTED-RECORD.md) additionally qualifies the
 finite generated-startup policy. Earlier releases keep their exact source-
 bound behavior; the CLI's own source snapshot does not float with app SDK.
@@ -412,10 +412,9 @@ precede child startup. A CLI-owned environment selector chooses development
 inside the browser npm dev script; inherited selectors cannot change `run`.
 
 Vite watches app `src/`, `Cargo.toml`, `Cargo.lock` and `build.rs`;
-external dependency roots are not discovered. The published CLI 0.4.3 pins
-Vite 8.3.4, and the current checkout templates pin the security update 8.3.7
-for a future CLI release. An initial optimized frozen/offline
-Rust/WASM build and exact wasm-bindgen 0.2.129 produce a private complete pair.
+external dependency roots are not discovered. Published CLI 0.4.4 ships the
+Vite 8.3.7 security update in its formal Vite templates. An initial optimized
+frozen/offline Rust/WASM build and exact wasm-bindgen 0.2.129 produce a private complete pair.
 Edits debounce and serialize/coalesce builds; failures wait for edits. Successful
 publication invalidates modules and fully reloads the page, resetting Rust state.
 Vite owns TS/JS/CSS updates; the task entry never self-accepts a live Rust remount.

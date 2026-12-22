@@ -3,7 +3,7 @@
 Create a standalone native SSR app with the published source-installed CLI and
 `yetlet` SDK `1.0.0-rc.8`. This Linux/POSIX walkthrough uses the existing
 scaffold; the app needs no local SDK source or Cargo path overrides. APIs remain
-Experimental. CLI `0.4.3` and SDK `1.0.0-rc.8` have independent versions.
+Experimental. CLI `0.4.4` and SDK `1.0.0-rc.8` have independent versions.
 
 For an app whose UI and state run in the browser without a native HTTP backend,
 choose the separate [browser-only WASM walkthrough](BROWSER-APP.md).
@@ -42,12 +42,12 @@ in Cargo's user install directory.
 Install the independently published CLI from crates.io:
 
 ```sh
-cargo +1.99.0 install yetlet-cli --version 0.4.3 --locked
+cargo +1.99.0 install yetlet-cli --version 0.4.4 --locked
 yetlet --version
 ```
 
 This downloads the CLI source archive from crates.io and compiles the `yetlet`
-executable. Expected version output is exactly `yetlet 0.4.3`. This is a native
+executable. Expected version output is exactly `yetlet 0.4.4`. This is a native
 source installation, so the prerequisites above apply. Maintainers evaluating a
 checkout can use the separate [source-install instructions](CLI-GUIDE.md#build-locally-and-create-an-application).
 
@@ -227,7 +227,7 @@ to pass data and compose the existing home handler. Use the
 ## Next: export a static site
 
 Choose static export when the content can be built ahead of time and served as
-HTML files. Keep the native SSR app above for request-time handlers. CLI `0.4.3`
+HTML files. Keep the native SSR app above for request-time handlers. CLI `0.4.4`
 supports static export; it does not crawl those handlers or turn the plain
 scaffold into an exporter. There is no `yetlet new --static` option.
 
@@ -278,7 +278,7 @@ state and private business data out of exported Views and assets.
 - [Existing sample catalog](SAMPLES.md), [Todo browser setup](../README.md#choose-your-next-step)
   and [Admin reference](../examples/admin-dashboard/README.md) for later paths.
 
-The [CLI 0.4.3 publication record](CLI-043-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-13)
+The [CLI 0.4.4 publication record](CLI-044-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-22)
 records the registry-only installation. The
 [SDK rc.8 consumer](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13)
 records Linux native SSR and Chrome/Wasm verification.
