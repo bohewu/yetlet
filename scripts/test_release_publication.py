@@ -104,6 +104,7 @@ class RegistryTests(unittest.TestCase):
         for version, expected_policy in [('0.3.0', HISTORICAL_POLICY),
                                          ('0.3.1', LATEST_POLICY), ('0.4.0', current_policy),
                                          ('0.4.1', current_policy), ('0.4.2', current_policy),
+                                         ('0.4.3', current_policy),
                                          (current_cli, current_policy)]:
             with self.subTest(version=version), tempfile.TemporaryDirectory() as temp:
                 r, subjects = archives(Path(temp), cli=True, cli_version=version)
