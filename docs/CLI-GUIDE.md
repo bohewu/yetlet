@@ -4,8 +4,8 @@ For registry installation, a native quickstart and the selected release, see the
 [package README](../tools/yetlet-cli/README.md). This guide covers the command
 reference, platform setup, project settings and source maintenance.
 
-Use the [current CLI contract](CLI-CONTRACT.md), [published CLI 0.4.3
-record](CLI-043-HOSTED-RECORD.md) and [published SDK rc.8 record](SDK-RC8-HOSTED-RECORD.md)
+Use the [current CLI contract](CLI-CONTRACT.md), [published CLI 0.4.4
+record](CLI-044-HOSTED-RECORD.md) and [published SDK rc.8 record](SDK-RC8-HOSTED-RECORD.md)
 for version and distribution authority. The CLI build SDK, its immutable
 packaged source snapshot and each generated application's selected SDK are
 **different identities**. The default latest resolver, exact `--sdk-version`,
@@ -94,7 +94,7 @@ archive and remain bound to that archive's checksum and immutable source.
 
 ### Generated startup profiles
 
-For legacy SDK feature maps, CLI `0.4.3` checks the selected exact SDK version against its packaged startup
+For legacy SDK feature maps, CLI `0.4.4` checks the selected exact SDK version against its packaged startup
 capability policy. A matching row must also match the registry index SHA-256 of
 the core `yetlet` archive. The packaged policy lists SDK `0.9.0-alpha.8`.
 An unlisted version, including `0.9.0-alpha.7`, uses the legacy listener for
@@ -129,7 +129,7 @@ creation provenance. The manifest and lockfile govern subsequent builds.
 <a id="source-only-feature-module-profiles"></a>
 ### Published feature-module profiles
 
-Published CLI 0.4.3 also recognizes selected core SDK metadata declaring web
+Published CLI 0.4.4 also recognizes selected core SDK metadata declaring web
 or view. It chooses that API profile before validating its feature closure; an
 incomplete new profile fails with SDK_INCOMPATIBLE and upgrade/explicit-pin
 guidance. It does not fall back to legacy imports or an older SDK. Legacy metadata
@@ -153,8 +153,8 @@ upgrade wording. Installed users can retain the published Native contract with:
 yetlet new my-app --template native --sdk-version 0.9.0-alpha.8
 ```
 
-Use CLI `0.4.3` for SDK `1.0.0-rc.8`. The
-[public CLI consumer](CLI-043-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-13)
+Use CLI `0.4.4` for SDK `1.0.0-rc.8`. The
+[public CLI consumer](CLI-044-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-22)
 records native SSR and Chrome/Wasm verification. See the
 [compatibility assessment](COMPATIBILITY.md#current-checkout--cli-and-selected-sdk)
 and [bounded evidence](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#21-yt-293--cli-consumers-and-minimal-sdk-feature-selection).
@@ -227,7 +227,7 @@ passed anonymous install/version/help/`new` (original SDK
 alpha.5 pin) without rewriting 0.1.0 or claiming that
 generated applications compiled. Current distribution and
 newer versions are governed only by accepted
-[hosted CLI release records](CLI-043-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-13).
+[hosted CLI release records](CLI-044-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-22).
 Original failed, consumed and accepted records are retrievable
 at fixed **local Git**
 `8b3e13004a58380accf16ea440707f84e6271871`;
@@ -1142,9 +1142,9 @@ historical YT-104 qualification describes the earlier static starter scope.
 ## Application-owned Rust CSS
 
 Application-owned Rust CSS first shipped in CLI `0.3.0` and remains available
-in CLI `0.4.3`. The opt-in Style templates generate external CSS at build time
+in CLI `0.4.4`. The opt-in Style templates generate external CSS at build time
 through a private application tool. The current Reader Edition selects SDK
-`1.0.0-rc.8` and CLI `0.4.3`. App SDK selection follows
+`1.0.0-rc.8` and CLI `0.4.4`. App SDK selection follows
 [SDK resolution](#sdk-resolution-yt-247).
 
 `new --template native-style` and `new --template browser-style` opt into a private
