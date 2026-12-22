@@ -9,12 +9,12 @@ Prepare Rust/Cargo 1.99 or later, a native C toolchain and OpenSSL development
 files, then install the CLI from the registry.
 
 ```sh
-cargo +1.99.0 install yetlet-cli --version 0.4.3 --locked
+cargo +1.99.0 install yetlet-cli --version 0.4.4 --locked
 yetlet --version
 ```
 
 `yetlet --version` reports exactly
-`yetlet 0.4.3`.
+`yetlet 0.4.4`.
 
 ## Create a native app
 
@@ -55,13 +55,14 @@ for platform setup, settings and the full command reference, or follow the
 [browser app guide](https://bohewu.github.io/yetlet/browser/) for a Wasm starter.
 [GitHub releases](https://github.com/bohewu/yetlet/releases) record published versions.
 
-**CLI release:** `0.4.3`. **Build SDK:** `=1.0.0-rc.8`.
+**CLI release:** `0.4.4`. **Build SDK:** `=1.0.0-rc.8`.
 
 The CLI builds against SDK `1.0.0-rc.8`. The embedded alpha.8 snapshot
 remains available for the existing source export path. Applications resolve
 their SDK independently. This release watches authored `.yetlet` files in
 native sessions, reports unsafe tool paths in `doctor`, and preserves LF
-in packaged templates for Windows consumers.
+in packaged templates for Windows consumers. The packaged Plain and Tailwind
+Vite frontend templates pin the Vite 8.3.7 security update with reviewed lockfiles.
 
 ## SDK feature profiles
 
