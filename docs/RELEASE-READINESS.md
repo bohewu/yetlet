@@ -358,6 +358,38 @@ readback later confirmed both versions are non-yanked. The
 [RC.8 publication record](SDK-RC8-HOSTED-RECORD.md) retains the signed
 publication and the Native and Browser CLI consumer results.
 
+## CLI 0.4.4 hosted qualification
+
+Tag `yetlet-cli-v0.4.4` resolves to `9a6e181330189e4f8a74ec8df646bd1871603cb4`.
+Its tree matches the reviewed head of [PR #171](https://github.com/bohewu/yetlet/pull/171),
+which passed CodeQL, the Rust baseline and documentation CI. Candidate master
+passed [Rust 1.99, native and Chrome CI](https://github.com/bohewu/yetlet/actions/runs/51031474166)
+and the [documentation workflow](https://github.com/bohewu/yetlet/actions/runs/51031473995).
+
+The [hosted unsigned build](https://github.com/bohewu/yetlet/actions/runs/51033144304/attempts/1)
+produced `yetlet-cli-0.4.4.crate` (555781 bytes), SHA-256
+`8e6a9ae1b186e3474a76cac7c93f310d4dcd327e978b8a653829162566a09424`.
+A normal local package verification at the exact clean tagged source produced
+the same archive member payloads, with the additional local Cargo VCS metadata.
+The earlier dirty rehearsal also contained a local Python bytecode file, which
+is absent from the clean local and hosted archives. Both original local records
+are retained. The [original custody verifier](https://github.com/bohewu/yetlet/actions/runs/51034056966/attempts/1)
+verified decryption, the inventory and the complete original private manifest.
+
+This patch preserves SDK `1.0.0-rc.8` as the CLI build dependency and retains
+`sdk-latest-v2` for generated applications. The packaged Plain and Tailwind
+manifests and lockfiles pin Vite 8.3.7 to address GHSA-p4f5-76q4-ffq7. Their
+bytes match the [reviewed security change](https://github.com/bohewu/yetlet/pull/170),
+including the actual Linux Chrome HMR, CSP, WebSocket and shutdown evidence.
+The candidate CLI version/help and affected local CLI and release-tool tests
+passed. The hosted CLI lock matches the reviewed lock and passed RustSec audit
+without vulnerabilities or warnings (advisory database
+`e333f6553aec20a43f15246f83b2054bc0b64ca2`). This patch changes no native
+Windows-specific implementation or process supervision. The new candidate's
+local archive build and executable evidence is Linux x86-64; the previous
+Windows source qualification retains its original scope. Distribution and
+Reader Edition continue to follow the separate accepted publication record.
+
 ## CLI 0.4.3 hosted qualification
 
 Tag `yetlet-cli-v0.4.3` resolves to `de456136f72b3c5ab193a23ce16b638c4af4db01`.
