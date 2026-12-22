@@ -221,7 +221,7 @@ fn all_creation_choices_publish_shared_settings_and_complete_frontend_without_to
 
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "requires an explicit installed Vite 8.3.4 path via YETLET_TEST_VITE_JS; no install or server"]
+#[ignore = "requires an explicit installed Vite 8.3.7 path via YETLET_TEST_VITE_JS; no install or server"]
 fn selected_vite_dotenv_is_checked_before_load_on_each_build_and_serve_resolution() {
     let vite =
         Path::new(&std::env::var_os("YETLET_TEST_VITE_JS").expect("set YETLET_TEST_VITE_JS"))
@@ -259,7 +259,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const root = process.cwd();
 const { resolveConfig, version } = await import(pathToFileURL(process.argv[1]));
-assert.equal(version, '8.3.4');
+assert.equal(version, '8.3.7');
 const outside = join(root, '..', '.env');
 fs.writeFileSync(outside, 'VITE_OUTSIDE=outside-marker\n');
 const readFileSync = fs.readFileSync;

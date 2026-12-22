@@ -132,7 +132,7 @@ jobs:
           cargo fmt --manifest-path tools/yetlet-cli/Cargo.toml -- --check
           cargo test --locked --manifest-path tools/yetlet-cli/Cargo.toml --lib
           cargo test --locked --manifest-path tools/yetlet-cli/Cargo.toml --test selected_scaffold --test frontend_process --test release_interface
-      - name: RustSec dependency audit
+      - name: RustSec audits for the SDK workspace, CLI and Style generator
         if: steps.scope.outputs.release_only != 'true'
         run: |
           if [[ ! -x "$CI_TOOLS_ROOT/bin/cargo-audit" ]]; then
@@ -140,6 +140,23 @@ jobs:
           fi
           [[ "$("$CI_TOOLS_ROOT/bin/cargo-audit" --version)" == "cargo-audit $AUDIT_VERSION" ]]
           cargo audit
+          # cargo-audit reads .cargo/audit.toml from the working directory.
+          # Keep the workspace OIDC exception out of both independent locks.
+          (cd tools/yetlet-cli && cargo audit)
+          (cd tools/yetlet-cli/templates/styles && cargo audit)
+      - name: Audit shipped Vite templates including development dependencies
+        if: steps.scope.outputs.release_only != 'true'
+        working-directory: tools/yetlet-cli/templates/vite
+        run: |
+          status=0
+          for variant in plain tailwind; do
+            echo "Auditing $variant-package-lock.json"
+            audit_dir=$(mktemp -d "$RUNNER_TEMP/vite-$variant.XXXXXX")
+            cp "$variant-package.json" "$audit_dir/package.json"
+            cp "$variant-package-lock.json" "$audit_dir/package-lock.json"
+            (cd "$audit_dir" && npm audit --package-lock-only --include=dev --ignore-scripts) || status=1
+          done
+          exit "$status"
       - name: Native application binaries and smokes
         if: steps.scope.outputs.release_only != 'true'
         run: |
