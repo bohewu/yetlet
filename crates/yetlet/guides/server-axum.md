@@ -570,7 +570,35 @@ directive and preserve the other directives from `DEFAULT_CSP`. For HTTPS,
 connect with `wss://` and list the socket endpoint using that scheme. When
 serving the browser document with `Page` and the `html` feature, pass the full
 policy to `Page::with_csp` to replace the default policy on that response.
-Reconnection and graceful shutdown of upgraded sockets belong to the application.
+
+#### Bound and drain application WebSockets
+
+The echo example limits incoming frames and messages. For a long-lived service,
+choose limits for the whole connection lifetime. These example budgets are
+application choices, separate from Vite's development-only HMR socket.
+
+- **Admission.** Share a semaphore across routes with, for example, 256 slots
+  per process. After authorization and before `on_upgrade`, use
+  `try_acquire_owned` and return HTTP 503 when full or draining. Move the
+  permit into the upgrade callback and keep it with the socket until cleanup.
+  An HTTP request limit alone can release its slot as soon as the 101 response
+  is returned.
+- **Idle and slow peers.** Close after 60 seconds without inbound activity.
+  Bound each send to five seconds and let shutdown interrupt pending I/O.
+  If a send stalls, drop the connection. For push traffic, cap each outbound
+  queue at 32 messages of at most 4 KiB each and disconnect slow consumers
+  when full. Avoid spawning a waiting task for every queued send.
+- **Shutdown.** Stop accepting upgrades, signal every session and stop its
+  producers. Include upgrades still in flight, for example by passing a
+  `tokio::sync::watch` receiver into each callback and checking the current
+  stop flag on entry. Send a Close frame and allow up to five seconds total
+  for the send and peer reply. Drop the socket on expiry. Join session work,
+  release its permit and drain the HTTP server before tearing down shared
+  resources or the runtime.
+
+Axum's `with_graceful_shutdown` and the managed `WebHost` drain cover tracked
+HTTP work. The application must separately track upgraded sessions through
+completion and decide when clients may reconnect.
 
 ### Documents and errors
 

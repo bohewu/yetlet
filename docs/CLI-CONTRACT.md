@@ -411,8 +411,10 @@ is required. The existing protected app/lock/settings/frontend/dotenv checks
 precede child startup. A CLI-owned environment selector chooses development
 inside the browser npm dev script; inherited selectors cannot change `run`.
 
-Vite 8.3.4 watches app `src/`, `Cargo.toml`, `Cargo.lock` and `build.rs`;
-external dependency roots are not discovered. An initial optimized frozen/offline
+Vite watches app `src/`, `Cargo.toml`, `Cargo.lock` and `build.rs`;
+external dependency roots are not discovered. The published CLI 0.4.3 pins
+Vite 8.3.4, and the current checkout templates pin the security update 8.3.7
+for a future CLI release. An initial optimized frozen/offline
 Rust/WASM build and exact wasm-bindgen 0.2.129 produce a private complete pair.
 Edits debounce and serialize/coalesce builds; failures wait for edits. Successful
 publication invalidates modules and fully reloads the page, resetting Rust state.

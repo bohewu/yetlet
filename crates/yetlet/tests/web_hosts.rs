@@ -192,6 +192,76 @@ async fn caller_runtime_serves_two_api_only_hosts_and_keeps_local_timers_progres
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn application_closes_upgraded_websocket_and_releases_its_slot_on_shutdown() {
+    use axum::extract::ws::{Message, WebSocketUpgrade};
+    use futures::{SinkExt, StreamExt};
+    use tokio::sync::{Semaphore, mpsc, oneshot};
+    use tokio_tungstenite::{connect_async, tungstenite::Message as ClientMessage};
+
+    let slots = Arc::new(Semaphore::new(1));
+    let admission = slots.clone();
+    let (handoff, mut connections) = mpsc::channel(1);
+    let host = App::new()
+        .get("/ws", move |upgrade: WebSocketUpgrade| {
+            let slot = admission.clone().try_acquire_owned();
+            let handoff = handoff.clone();
+            async move {
+                let slot = slot.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                Ok::<_, StatusCode>(upgrade.on_upgrade(move |socket| async move {
+                    handoff.send((socket, slot)).await.unwrap();
+                }))
+            }
+        })
+        .into_host()
+        .with_address("127.0.0.1:0");
+    let handle = host.handle();
+    let mut hosts = HostGroup::new().with_host(host).build().unwrap();
+    let shutdown = hosts.shutdown_handle();
+    let (stop, stopping) = oneshot::channel();
+
+    // The application owns this future separately from Axum's HTTP drain.
+    let session = async {
+        let (mut socket, _slot) = connections.recv().await.unwrap();
+        socket.send(Message::Text("ready".into())).await.unwrap();
+        stopping.await.unwrap();
+        socket.send(Message::Close(None)).await.unwrap();
+        assert!(matches!(
+            socket.recv().await,
+            Some(Ok(Message::Close(None)))
+        ));
+    };
+    let peer = async {
+        let address = admitted(&handle).await;
+        let (mut client, response) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
+        assert_eq!(
+            client.next().await.unwrap().unwrap(),
+            ClientMessage::Text("ready".into())
+        );
+        assert_eq!(slots.available_permits(), 0);
+        shutdown.request_shutdown();
+        stop.send(()).unwrap();
+        assert_eq!(
+            client.next().await.unwrap().unwrap(),
+            ClientMessage::Close(None)
+        );
+        // Tungstenite queues the close reply when it reads the server's frame.
+        client.flush().await.unwrap();
+        assert!(client.next().await.is_none());
+    };
+    let (run, (), ()) = timeout(LIMIT, async {
+        tokio::join!(hosts.run_async(), session, peer)
+    })
+    .await
+    .expect("WebSocket shutdown deadline");
+    run.unwrap();
+    assert_eq!(hosts.outcomes()[0].join, JoinStatus::Succeeded);
+    assert!(!handle.is_admitting());
+    assert_eq!(slots.available_permits(), 1);
+    let _rebound = TcpListener::bind(handle.local_addr().unwrap()).unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn cancelled_probe_resumes_the_same_server_and_preserves_its_exact_admission_exception() {
     let entered = Arc::new(Notify::new());
     let release = Arc::new(Notify::new());

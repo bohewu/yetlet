@@ -1,7 +1,9 @@
 [advisories]
-# rsa is transitive through the opt-in openidconnect 4.1.0 client. This consumer
-# only verifies ID Token signatures with public keys; it never performs RSA
+# Workspace only. The Lab Operations Board's opt-in openidconnect 4.1.0 client
+# is the sole path to rsa 0.9.10. It only verifies ID Token signatures with
+# public keys and never performs RSA
 # private-key signing or decryption affected by the Marvin timing attack.
 # This is an applicability exception, not an upstream fix. Reassess before any
-# RSA private-key use or OIDC dependency/consumer change. See docs/PROVIDER-OPERATIONS.md.
+# RSA private-key use, new rsa path or OIDC dependency/consumer change.
+# See "Dependency audits in current CI" in docs/CI-SECURITY-REVIEW.md.
 ignore = ["RUSTSEC-2023-0071"]

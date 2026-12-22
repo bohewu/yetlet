@@ -12,7 +12,7 @@ const assets = /^(?:<link rel="stylesheet" href="\/static\/assets\/[A-Za-z0-9_-]
 const mark = /<img id="local-mark" src="\/static\/assets\/[A-Za-z0-9_-]+\.svg" alt="Local check mark" width="80" height="48">/g;
 const publicPaths = new Set([
   '/', '/@vite/client', '/@vite/env', '/favicon.ico',
-  // Vite 8.3.4 normalizes its internal @vite/env import to this exact app-local module.
+  // Vite 8.3.7 normalizes its internal @vite/env import to this exact app-local module.
   // The sole node_modules exception does not grant access to other packages/files.
   '/node_modules/vite/dist/client/env.mjs',
 ]);

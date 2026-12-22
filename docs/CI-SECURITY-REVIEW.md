@@ -101,6 +101,50 @@ The bounded repair is restricted to the test harness and CI configuration:
 
 No browser runtime, renderer, server endpoint or application behavior changed for this repair. Two local Chrome attempts after a host reboot reached a distinct CDP `Page.navigate` response timeout. Server and Chrome startup were healthy, cleanup left no owned process, and the same operational signature repeated twice, so the local browser lane was stopped rather than repeatedly changing product code. The pushed GitHub Actions run is the required external validation of the original hosted-run failure.
 
+## Dependency audits in current CI
+
+The full Stable job in [rust.yml](../.github/workflows/rust.yml) audits the
+following checked-in inputs. The existing [release-only policy](../scripts/release_ci.py)
+can reuse a verified baseline for eligible tooling and documentation changes.
+Changes to these lockfiles, template manifests or the audit configuration
+require the full job.
+
+| Delivery | Lockfile | Check |
+|---|---|---|
+| SDK workspace, including workspace examples | `Cargo.lock` | `cargo audit` at the repository root |
+| Independent CLI | `tools/yetlet-cli/Cargo.lock` | `cargo audit` in the CLI directory |
+| Native Style and Browser Style generator | `tools/yetlet-cli/templates/styles/Cargo.lock` | `cargo audit` in the generator template directory |
+| Plain Vite frontend | `tools/yetlet-cli/templates/vite/plain-package-lock.json` | `npm audit` with the matching plain manifest |
+| Tailwind Vite frontend | `tools/yetlet-cli/templates/vite/tailwind-package-lock.json` | `npm audit` with the matching Tailwind manifest |
+
+Browser templates and Vite-enabled native templates share the frontend inputs.
+CI copies each pair to a separate temporary directory under the standard npm
+filenames and audits the lock including development dependencies, without
+installing packages or running scripts. Either failure fails the job.
+
+Within this CI job, only the workspace uses the [RustSec exception](../.cargo/audit.toml) for
+`RUSTSEC-2023-0071`. The Lab Operations Board's opt-in `openidconnect 4.1.0`
+uses `rsa 0.9.10` solely to verify ID Token signatures with public keys.
+Reassess before changing that dependency or consumer, adding an RSA path or
+using private keys for signing or decryption. The ignore applies by advisory
+ID across the lock. Run independent audits from their own directories with
+no user-level ignores, since `cargo-audit 0.22.2` reads configuration from
+the working directory even when given another lock with `--file`.
+
+The standalone Admin Dashboard uses the same Board OIDC consumer through its
+local dependency. Its independent lock may use the same advisory exception for
+an explicitly scoped audit after checking the reverse dependency path and
+verification-only usage. Retain the unfiltered audit result; do not apply the
+workspace exception automatically to other independent applications.
+
+Under [ADR 0010](adr/0010-dynamic-sdk-version-resolution.md), the CLI resolves
+the selected SDK and generates a new root `Cargo.lock` for each native,
+browser or Style application. Consumers must audit that resolved lock and any
+updated frontend or generator locks downstream. The older embedded
+`tools/yetlet-cli/resources/framework.lock` snapshot serves test fixtures
+and does not supply the application's lock. Separate research and example
+projects with independent locks are outside this delivery check.
+
 ## 2. CI coverage after the repair
 
 The checked-in workflow uses read-only repository permissions, cancels superseded branch runs and pins external actions to full commit SHAs. It separates a Rust 1.88 MSRV job from the current-stable native/browser job.

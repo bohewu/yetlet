@@ -8,9 +8,9 @@ use axum::{
 };
 use manifest::Snapshot;
 use std::{collections::BTreeMap, net::Ipv4Addr, path::PathBuf, sync::Arc};
-use yetlet_core::{Element, View};
-use yetlet_server_axum::{
-    DEFAULT_CSP, DocumentMetadata, LanguageTag, render_document_with_metadata,
+use yetlet::{
+    Element, View,
+    web::{DEFAULT_CSP, DocumentMetadata, LanguageTag, render_document_with_metadata},
 };
 
 struct Profile {

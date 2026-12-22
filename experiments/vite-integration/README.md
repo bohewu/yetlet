@@ -3,8 +3,9 @@
 **Experimental, unpublished and application-owned.** This is a bounded proof of
 Rust SSR consuming Vite production assets, not a new Yetlet core API, public
 asset crate or supported CLI profile. See the [experiment evidence and future
-work](../../docs/QUALIFICATION-MATRIX.md#browser-and-vite-feasibility-evidence). Existing framework/CLI sources,
-root Cargo workspace and YT-091 standalone Tailwind scaffolding are unchanged.
+work](../../docs/QUALIFICATION-MATRIX.md#browser-and-vite-feasibility-evidence).
+The original feasibility evidence is retained at its recorded revision. The
+current fixture uses the consolidated `yetlet` crate with `web` and `html`.
 
 ## What is demonstrated
 
@@ -41,7 +42,7 @@ The explicit dist argument identifies trusted build output. Missing or invalid
 manifests/assets fail startup with bounded messages. Build both profiles before
 running the Rust test that loads actual emitted manifests.
 
-Pinned development tools: Vite 8.3.4, Tailwind and `@tailwindcss/vite` 4.3.3,
+Pinned development tools: Vite 8.3.7, Tailwind and `@tailwindcss/vite` 4.3.3,
 TypeScript 7.0.2, and Playwright Core 1.64.1. The package lock records transitive
 versions and integrity metadata. TypeScript checking is a separate command, not
 an assumption about Vite transpilation. The Rust package has its own lockfile.

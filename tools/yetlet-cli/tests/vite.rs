@@ -140,7 +140,7 @@ fn eight_vite_profiles_have_exact_finite_sources_locks_and_no_tool_or_overwrite(
                     package["devDependencies"],
                     lock["packages"][""]["devDependencies"]
                 );
-                assert_eq!(package["devDependencies"]["vite"], "8.3.4");
+                assert_eq!(package["devDependencies"]["vite"], "8.3.7");
                 assert_eq!(package["devDependencies"]["typescript"], "7.0.2");
                 for key in lock["packages"]
                     .as_object()
@@ -154,6 +154,20 @@ fn eight_vite_profiles_have_exact_finite_sources_locks_and_no_tool_or_overwrite(
                         tailwind && key.contains("tailwind")
                     );
                     let entry = &lock["packages"][key];
+                    // Bundled files share the parent tarball's integrity check.
+                    if entry["inBundle"] == true {
+                        let (parent, name) = key.rsplit_once("/node_modules/").unwrap();
+                        assert_eq!(parent, "node_modules/@tailwindcss/oxide-wasm32-wasi");
+                        assert!(entry.get("resolved").is_none());
+                        assert!(
+                            lock["packages"][parent]["bundleDependencies"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .any(|item| item == name)
+                        );
+                        continue;
+                    }
                     assert!(
                         entry["resolved"]
                             .as_str()

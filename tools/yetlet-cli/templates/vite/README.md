@@ -7,7 +7,7 @@ The following explicit steps supplement the native/config/cloud instructions
 below. Do not run a standalone CSS compiler for this profile.
 
 Use Rust 1.99+, Node compatible with Vite (tested 24.21.0), and npm. The two
-template lockfiles pin Vite 8.3.4 and TypeScript 7.0.2. Only `--with-tailwind`
+template lockfiles pin Vite 8.3.7 and TypeScript 7.0.2. Only `--with-tailwind`
 selects Tailwind 4.3.3 and its official `@tailwindcss/vite` 4.3.3 plugin; plain
 Vite has neither dependency. Type checking is separate from transpilation.
 
