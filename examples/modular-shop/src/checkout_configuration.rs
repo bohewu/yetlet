@@ -5,6 +5,7 @@ use std::{fmt, path::Path, time::Duration};
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde::Serialize;
+use yetlet::config::revision::{ScopedRevision, TypedIntent};
 
 pub(crate) const MIGRATION: &str = include_str!("../migrations/0002_checkout_configuration.sql");
 
@@ -38,35 +39,13 @@ impl CheckoutLimits {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Revision {
-    store: String,
-    generation: i64,
+fn parse_revision(value: &str) -> Result<ScopedRevision, EditError> {
+    let (scope, generation) = value.split_once('/').ok_or(EditError::InvalidRevision)?;
+    ScopedRevision::parse_parts(scope, generation).map_err(|_| EditError::InvalidRevision)
 }
 
-impl Revision {
-    fn valid_store(value: &str) -> bool {
-        value.len() == 32
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    }
-
-    fn parse(value: &str) -> Result<Self, EditError> {
-        let (store, generation) = value.split_once('/').ok_or(EditError::InvalidRevision)?;
-        let n: i64 = generation.parse().map_err(|_| EditError::InvalidRevision)?;
-        if !Self::valid_store(store) || n <= 0 || n.to_string() != generation {
-            return Err(EditError::InvalidRevision);
-        }
-        Ok(Self {
-            store: store.to_owned(),
-            generation: n,
-        })
-    }
-
-    fn reference(&self) -> String {
-        format!("{}/{}", self.store, self.generation)
-    }
+fn reference(revision: &ScopedRevision) -> String {
+    format!("{}/{}", revision.scope(), revision.generation())
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -94,10 +73,10 @@ fn compare(old: CheckoutLimits, new: CheckoutLimits) -> Vec<LimitChange> {
 }
 
 #[derive(Serialize)]
-struct ReviewPlan {
+struct ReviewPlan<'a> {
     expected_revision: String,
     limits: CheckoutLimits,
-    changes: Vec<LimitChange>,
+    changes: &'a [LimitChange],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,22 +112,19 @@ impl From<rusqlite::Error> for EditError {
     }
 }
 
-fn load(connection: &Connection) -> rusqlite::Result<(Revision, CheckoutLimits)> {
+fn load(connection: &Connection) -> rusqlite::Result<(ScopedRevision, CheckoutLimits)> {
     let (store, generation, units, total_cents): (String, i64, Option<u32>, Option<u32>) = connection.query_row(
         "SELECT store_identity, generation, unit_limit, value_limit_cents FROM checkout_limits WHERE id=1", [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;
-    if !Revision::valid_store(&store)
-        || generation < 1
-        || units.is_some_and(|value| !(1..=1000).contains(&value))
+    let revision =
+        ScopedRevision::new(&store, generation).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    if units.is_some_and(|value| !(1..=1000).contains(&value))
         || total_cents.is_some_and(|value| !(1..=10_000_000).contains(&value))
     {
         return Err(rusqlite::Error::InvalidQuery);
     }
-    Ok((
-        Revision { store, generation },
-        CheckoutLimits { units, total_cents },
-    ))
+    Ok((revision, CheckoutLimits { units, total_cents }))
 }
 
 pub(crate) fn current(connection: &Connection) -> rusqlite::Result<CheckoutLimits> {
@@ -181,42 +157,36 @@ struct Confirmation {
 
 fn commit_limits(
     connection: &mut Connection,
-    expected: Revision,
-    new: CheckoutLimits,
+    intent: &TypedIntent<CheckoutLimits>,
 ) -> Result<Confirmation, EditError> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     crate::database::verify_schema(&tx).map_err(|_| EditError::Storage)?;
     let (actual, prior) = load(&tx)?;
-    if actual != expected {
-        return Err(EditError::Stale);
-    }
+    intent
+        .check_current(&actual)
+        .map_err(|_| EditError::Stale)?;
+    let new = *intent.proposed();
     if new == prior {
         return Ok(Confirmation {
             result: "unchanged",
             current: CurrentLimits {
-                revision: actual.reference(),
+                revision: reference(&actual),
                 limits: prior,
             },
         });
     }
-    let next = Revision {
-        store: actual.store.clone(),
-        generation: actual
-            .generation
-            .checked_add(1)
-            .ok_or(EditError::Exhausted)?,
-    };
-    let count = tx.execute("UPDATE checkout_limits SET generation=?1, unit_limit=?2, value_limit_cents=?3 WHERE id=1 AND store_identity=?4 AND generation=?5", params![next.generation, new.units, new.total_cents, actual.store, actual.generation])?;
+    let next = actual.checked_next().map_err(|_| EditError::Exhausted)?;
+    let count = tx.execute("UPDATE checkout_limits SET generation=?1, unit_limit=?2, value_limit_cents=?3 WHERE id=1 AND store_identity=?4 AND generation=?5", params![next.generation(), new.units, new.total_cents, actual.scope(), actual.generation()])?;
     if count != 1 {
         return Err(EditError::Stale);
     }
     tx.execute("INSERT INTO checkout_limit_history(generation, actor, action, target, outcome, correlation, old_units, new_units, old_value, new_value) VALUES (?1, 'local_operator', 'set_checkout_limits', 'checkout_limits', 'committed', ?2, ?3, ?4, ?5, ?6)",
-        params![next.generation, next.reference(), prior.units, new.units, prior.total_cents, new.total_cents])?;
+        params![next.generation(), reference(&next), prior.units, new.units, prior.total_cents, new.total_cents])?;
     tx.commit().map_err(|_| EditError::CommitUnknown)?;
     Ok(Confirmation {
         result: "committed",
         current: CurrentLimits {
-            revision: next.reference(),
+            revision: reference(&next),
             limits: new,
         },
     })
@@ -239,10 +209,11 @@ fn history(connection: &Connection) -> rusqlite::Result<Vec<HistoryRecord>> {
         .query_map([], |row| {
             let generation: i64 = row.get(10)?;
             let store: String = row.get(11)?;
-            let correlation = Revision { store, generation };
-            if !Revision::valid_store(&correlation.store)
-                || correlation.generation < 2
-                || row.get::<_, String>(4)? != correlation.reference()
+            let revision = ScopedRevision::new(&store, generation)
+                .map_err(|_| rusqlite::Error::InvalidQuery)?;
+            let correlation = reference(&revision);
+            if revision.generation() < 2
+                || row.get::<_, String>(4)? != correlation
                 || row.get::<_, String>(0)? != "local_operator"
                 || row.get::<_, String>(1)? != "set_checkout_limits"
                 || row.get::<_, String>(2)? != "checkout_limits"
@@ -263,7 +234,7 @@ fn history(connection: &Connection) -> rusqlite::Result<Vec<HistoryRecord>> {
                 action: "set_checkout_limits",
                 target: "checkout_limits",
                 outcome: "committed",
-                correlation: correlation.reference(),
+                correlation,
                 changes: compare(before, after),
                 recorded_at: row.get(9)?,
             })
@@ -301,7 +272,7 @@ pub fn command(path: &Path, args: &[String]) -> Result<String, EditError> {
         [verb] if verb == "show" => {
             let (revision, limits) = load(&open_existing(path, false)?)?;
             output(&CurrentLimits {
-                revision: revision.reference(),
+                revision: reference(&revision),
                 limits,
             })
         }
@@ -309,20 +280,21 @@ pub fn command(path: &Path, args: &[String]) -> Result<String, EditError> {
         [verb, units, cents] if verb == "preview" => {
             let limits = CheckoutLimits::parse(units, cents)?;
             let (revision, prior) = load(&open_existing(path, false)?)?;
+            let intent = TypedIntent::new(revision.clone(), limits);
+            let preview = intent
+                .preview(&revision, &prior, |before, after| compare(*before, *after))
+                .map_err(|_| EditError::Stale)?;
             output(&ReviewPlan {
-                expected_revision: revision.reference(),
-                limits,
-                changes: compare(prior, limits),
+                expected_revision: reference(preview.intent().base_revision()),
+                limits: *preview.intent().proposed(),
+                changes: preview.changes(),
             })
         }
         [verb, revision, units, cents] if verb == "apply" => {
-            let expected = Revision::parse(revision)?;
+            let expected = parse_revision(revision)?;
             let new = CheckoutLimits::parse(units, cents)?;
-            output(&commit_limits(
-                &mut open_existing(path, true)?,
-                expected,
-                new,
-            )?)
+            let intent = TypedIntent::new(expected, new);
+            output(&commit_limits(&mut open_existing(path, true)?, &intent)?)
         }
         _ => Err(EditError::Usage),
     }

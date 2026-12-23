@@ -415,3 +415,8 @@ revisioned issue intake and checkout configuration, typed validation,
 preview/apply comparison, conflict and audit evidence, and the resulting
 extraction admission assessment. This historical review retains its original
 source and design-only scope.
+
+The later [concrete scoped revision and typed intent/preview API design](YT-318-SCOPED-REVISION-API-DESIGN.md)
+records the first-stage admission and subsequent checkout implementation.
+The original decision on generic startup validation and the prior source-bound
+evaluation remain historical evidence.

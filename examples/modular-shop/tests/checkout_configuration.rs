@@ -132,6 +132,14 @@ async fn shop_operator_configuration_changes_real_customer_checkout_and_preserve
         json!({"units": null, "total_cents": null})
     );
     let base = original["revision"].as_str().unwrap();
+    let (scope, generation) = base.split_once('/').unwrap();
+    assert_eq!(scope.len(), 32);
+    assert!(
+        scope
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    );
+    assert_eq!(generation, "1");
     // The selected book costs 3999 cents. The first proposal changes only the
     // value limit, so the real checkout must reject it while retaining its cart.
     let preview = policy(&path, &["preview", "unlimited", "3000"]);
@@ -143,6 +151,13 @@ async fn shop_operator_configuration_changes_real_customer_checkout_and_preserve
     );
     assert_eq!(policy(&path, &["show"]), original);
     assert_eq!(policy(&path, &["audit"]), json!([]));
+    // The adopter preserves the shop-specific delimiter and canonical numeral.
+    let malformed = format!("{scope}/01");
+    let invalid = operator(&path, &["apply", &malformed, "unlimited", "3000"])
+        .output()
+        .unwrap();
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid checkout policy revision"));
     let rejected = operator(&path, &["preview", "0", "PRIVATE_INPUT_MARKER"])
         .output()
         .unwrap();
@@ -161,6 +176,7 @@ async fn shop_operator_configuration_changes_real_customer_checkout_and_preserve
     let saved = policy(&path, &["apply", base, "unlimited", "3000"]);
     assert_eq!(saved["result"], "committed");
     let restrictive = saved["current"]["revision"].as_str().unwrap();
+    assert_eq!(restrictive, format!("{scope}/2"));
     let (_, _, cart) = request(&router, Method::GET, "/shop/cart", Some(&alice), None).await;
     let (status, _, response) = request(
         &router,

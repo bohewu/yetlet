@@ -105,6 +105,10 @@ cargo test --locked -p yetlet-modular-shop --features checkout-configuration --a
 
 See the [application case assessment](../../docs/YT-317-318-APPLICATION-CASES.md)
 for the comparison with Issue Tracker intake configuration.
+The app-only `checkout-configuration` feature now selects the checkout-only
+native `yetlet/config` scoped revision and typed intent/preview helper; see
+the [API design](../../docs/YT-318-SCOPED-REVISION-API-DESIGN.md). The existing
+shop token, comparison projection, authority and SQL transaction stay app-owned.
 
 ## Verify
 

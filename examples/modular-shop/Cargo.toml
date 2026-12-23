@@ -10,7 +10,7 @@ publish = false
 
 [features]
 catalog-cache = ["dep:moka", "tokio/time"]
-checkout-configuration = ["dep:serde_json"]
+checkout-configuration = ["dep:serde_json", "yetlet/config"]
 
 [dependencies]
 moka = { version = "=0.12.16", default-features = false, features = ["future"], optional = true }

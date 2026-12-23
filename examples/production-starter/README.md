@@ -298,6 +298,9 @@ cargo test --locked --features intake-configuration --all-targets
 
 See the [application case assessment](../../docs/YT-317-318-APPLICATION-CASES.md)
 for the shared-demand evaluation with Modular Shop.
+The later checkout-only [scoped revision and typed intent API](../../docs/YT-318-SCOPED-REVISION-API-DESIGN.md)
+now supplies the shared pure value and preview operations while retaining the
+original operator token, projection and transaction-owned audit history.
 
 Application routes also admit at most 32 active HTTP handler futures with zero
 waiters and a five-second request deadline. Capacity rejection is 503, separate

@@ -209,3 +209,12 @@ No SDK feature or API is changed. The default example features remain independen
 Native Windows, real browser/CSP enforcement, external delivery, distributed
 coordination, recovery/restore and production qualification are outside this
 application-case verification.
+
+## Subsequent scoped revision implementation
+
+The [concrete YT-318 API design](YT-318-SCOPED-REVISION-API-DESIGN.md) follows
+these reviewed cases, and records the independent design admission and
+checkout adoption of the pure scoped revision and typed intent/preview helper.
+The original verification and extraction assessments above retain their
+source-bound scope. The application-owned audit tables and delivery decisions
+remain separate.

@@ -62,6 +62,21 @@ without raw parser/IO diagnostics or secret values. Read the OS-specific file
 ownership/permission limits before choosing a deployment configuration. Do not
 serialize settings secrets or native handles into browser state.
 
+### Revisioned intent and preview (checkout-only)
+
+The current checkout extends the existing native `config` feature with
+`yetlet::config::revision::{ScopedRevision, TypedIntent, Preview, RevisionError}`.
+This additive source API is separate from the published rc.9 loader contract.
+The application issues an opaque canonical lowercase hexadecimal 128-bit
+scope and positive `i64` generation. A typed intent owns the validated
+proposed value and its expected revision. Preview checks the revision before
+calling the application-selected pure comparison, and exposes the bound
+intent and projection by reference. No automatic serialization, persistence,
+approval, scope issuance or apply is provided. Recheck the expected revision
+inside the app-owned authorization and conditional transaction boundary;
+only the storage owner can confirm a write or handle uncertain outcomes.
+Use rustdoc from the matching checkout for signatures and examples.
+
 ## API reference and license
 
 Rustdoc/source at the same revision owns signatures and feature availability.

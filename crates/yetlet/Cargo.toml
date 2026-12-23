@@ -212,6 +212,10 @@ name = "config_public_naming"
 required-features = ["config"]
 
 [[test]]
+name = "config_revision"
+required-features = ["config"]
+
+[[test]]
 name = "secrets_provider"
 required-features = ["secrets"]
 

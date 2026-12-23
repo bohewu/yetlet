@@ -5,6 +5,7 @@ use std::{fmt, path::Path, time::Duration};
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde::Serialize;
+use yetlet::config::revision::{ScopedRevision, TypedIntent};
 
 pub(crate) const MIGRATION: &str = include_str!("../migrations/0003_intake_configuration.sql");
 
@@ -59,10 +60,10 @@ enum Change {
 }
 
 #[derive(Serialize)]
-struct Preview {
+struct PreviewOutput<'a> {
     base_revision: String,
     proposed: IntakePolicy,
-    changes: Vec<Change>,
+    changes: &'a [Change],
 }
 
 fn changes(before: IntakePolicy, after: IntakePolicy) -> Vec<Change> {
@@ -115,43 +116,31 @@ impl From<rusqlite::Error> for OperatorError {
     }
 }
 
-fn valid_scope(scope: &str) -> bool {
-    scope.len() == 32
-        && scope
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+fn parse_revision(value: &str) -> Result<ScopedRevision, OperatorError> {
+    let (scope, generation) = value
+        .split_once(':')
+        .ok_or(OperatorError::InvalidRevision)?;
+    ScopedRevision::parse_parts(scope, generation).map_err(|_| OperatorError::InvalidRevision)
 }
 
-fn valid_revision(value: &str) -> bool {
-    value.split_once(':').is_some_and(|(scope, number)| {
-        valid_scope(scope)
-            && number
-                .parse::<i64>()
-                .is_ok_and(|v| v > 0 && v.to_string() == number)
-    })
+fn token(revision: &ScopedRevision) -> String {
+    format!("{}:{}", revision.scope(), revision.generation())
 }
 
-fn token(scope: &str, revision: i64) -> String {
-    format!("{scope}:{revision}")
-}
-
-fn read_state(connection: &Connection) -> rusqlite::Result<(String, i64, IntakePolicy)> {
+fn read_state(connection: &Connection) -> rusqlite::Result<(ScopedRevision, IntakePolicy)> {
     let (scope, version, accepting, max_active): (String, i64, i64, Option<u32>) = connection
         .query_row(
             "SELECT scope, revision, accepting, max_active FROM intake_policy WHERE singleton=1",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?;
-    if !valid_scope(&scope)
-        || version < 1
-        || !matches!(accepting, 0 | 1)
-        || max_active.is_some_and(|n| !(1..=100_000).contains(&n))
-    {
+    let revision =
+        ScopedRevision::new(&scope, version).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    if !matches!(accepting, 0 | 1) || max_active.is_some_and(|n| !(1..=100_000).contains(&n)) {
         return Err(rusqlite::Error::InvalidQuery);
     }
     Ok((
-        scope,
-        version,
+        revision,
         IntakePolicy {
             accepting: accepting == 1,
             max_active,
@@ -160,15 +149,15 @@ fn read_state(connection: &Connection) -> rusqlite::Result<(String, i64, IntakeP
 }
 
 fn snapshot(connection: &Connection) -> rusqlite::Result<Snapshot> {
-    let (scope, revision, policy) = read_state(connection)?;
+    let (revision, policy) = read_state(connection)?;
     Ok(Snapshot {
-        revision: token(&scope, revision),
+        revision: token(&revision),
         policy,
     })
 }
 
 pub(crate) fn current(connection: &Connection) -> rusqlite::Result<IntakePolicy> {
-    Ok(read_state(connection)?.2)
+    Ok(read_state(connection)?.1)
 }
 
 pub(crate) fn verify_schema(connection: &Connection) -> rusqlite::Result<()> {
@@ -197,41 +186,38 @@ struct Applied {
 
 fn apply(
     connection: &mut Connection,
-    expected: &str,
-    proposed: IntakePolicy,
+    intent: &TypedIntent<IntakePolicy>,
 ) -> Result<Applied, OperatorError> {
-    if !valid_revision(expected) {
-        return Err(OperatorError::InvalidRevision);
-    }
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     crate::store::verify_schema(&transaction).map_err(|_| OperatorError::Storage)?;
-    let (scope, version, before) = read_state(&transaction)?;
-    if token(&scope, version) != expected {
-        return Err(OperatorError::Conflict);
-    }
+    let (current, before) = read_state(&transaction)?;
+    intent
+        .check_current(&current)
+        .map_err(|_| OperatorError::Conflict)?;
+    let proposed = *intent.proposed();
     if before == proposed {
         return Ok(Applied {
             status: "unchanged",
             snapshot: Snapshot {
-                revision: expected.to_owned(),
+                revision: token(&current),
                 policy: before,
             },
         });
     }
-    let next = version
-        .checked_add(1)
-        .ok_or(OperatorError::RevisionExhausted)?;
-    let correlation = token(&scope, next);
+    let next = current
+        .checked_next()
+        .map_err(|_| OperatorError::RevisionExhausted)?;
+    let correlation = token(&next);
     let updated = transaction.execute(
         "UPDATE intake_policy SET revision=?1, accepting=?2, max_active=?3 WHERE singleton=1 AND scope=?4 AND revision=?5",
-        params![next, proposed.accepting, proposed.max_active, scope, version],
+        params![next.generation(), proposed.accepting, proposed.max_active, current.scope(), current.generation()],
     )?;
     if updated != 1 {
         return Err(OperatorError::Conflict);
     }
     transaction.execute(
         "INSERT INTO intake_audit(revision, actor, action, target, outcome, correlation, before_accepting, before_max_active, after_accepting, after_max_active) VALUES (?1, 'local_operator', 'change_intake_policy', 'issue_intake', 'committed', ?2, ?3, ?4, ?5, ?6)",
-        params![next, correlation, before.accepting, before.max_active, proposed.accepting, proposed.max_active],
+        params![next.generation(), correlation, before.accepting, before.max_active, proposed.accepting, proposed.max_active],
     )?;
     transaction
         .commit()
@@ -263,9 +249,10 @@ fn events(connection: &Connection) -> rusqlite::Result<Vec<Event>> {
         .query_map([], |row| {
             let revision: i64 = row.get(10)?;
             let scope: String = row.get(11)?;
-            let correlation = token(&scope, revision);
-            if !valid_scope(&scope)
-                || revision < 2
+            let revision =
+                ScopedRevision::new(&scope, revision).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            let correlation = token(&revision);
+            if revision.generation() < 2
                 || row.get::<_, String>(4)? != correlation
                 || row.get::<_, String>(0)? != "local_operator"
                 || row.get::<_, String>(1)? != "change_intake_policy"
@@ -328,16 +315,23 @@ pub fn command(path: &Path, args: &[String]) -> Result<String, OperatorError> {
         [verb] if verb == "audit" => json(&events(&connect(path, false)?)?),
         [verb, mode, limit] if verb == "preview" => {
             let proposed = IntakePolicy::parse(mode, limit)?;
-            let base = snapshot(&connect(path, false)?)?;
-            json(&Preview {
-                base_revision: base.revision,
-                proposed,
-                changes: changes(base.policy, proposed),
+            let (revision, current) = read_state(&connect(path, false)?)?;
+            let intent = TypedIntent::new(revision.clone(), proposed);
+            let preview = intent
+                .preview(&revision, &current, |before, after| {
+                    changes(*before, *after)
+                })
+                .map_err(|_| OperatorError::Conflict)?;
+            json(&PreviewOutput {
+                base_revision: token(preview.intent().base_revision()),
+                proposed: *preview.intent().proposed(),
+                changes: preview.changes(),
             })
         }
         [verb, expected, mode, limit] if verb == "apply" => {
             let proposed = IntakePolicy::parse(mode, limit)?;
-            json(&apply(&mut connect(path, true)?, expected, proposed)?)
+            let intent = TypedIntent::new(parse_revision(expected)?, proposed);
+            json(&apply(&mut connect(path, true)?, &intent)?)
         }
         _ => Err(OperatorError::Usage),
     }

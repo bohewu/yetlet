@@ -145,6 +145,14 @@ async fn operator_intake_configuration_controls_the_existing_issue_api_and_audit
     let path = directory.path().join("issues.sqlite3");
     let original = intake_json(&path, &["show"]);
     let base = original["revision"].as_str().unwrap();
+    let (scope, generation) = base.split_once(':').unwrap();
+    assert_eq!(scope.len(), 32);
+    assert!(
+        scope
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    );
+    assert_eq!(generation, "1");
     assert_eq!(
         original["policy"],
         serde_json::json!({"accepting": true, "max_active": null})
@@ -155,6 +163,13 @@ async fn operator_intake_configuration_controls_the_existing_issue_api_and_audit
     assert_eq!(preview["changes"].as_array().unwrap().len(), 2);
     assert_eq!(intake_json(&path, &["show"]), original);
     assert_eq!(intake_json(&path, &["audit"]), serde_json::json!([]));
+    // Legacy command grammar uses a colon and canonical decimal generation.
+    let malformed = format!("{scope}:01");
+    let invalid = intake_command(&path, &["apply", &malformed, "paused", "2"])
+        .output()
+        .unwrap();
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid intake revision"));
     let bad = intake_command(&path, &["preview", "open", "PRIVATE_INPUT_MARKER"])
         .output()
         .unwrap();
@@ -173,7 +188,7 @@ async fn operator_intake_configuration_controls_the_existing_issue_api_and_audit
     let applied = intake_json(&path, &["apply", base, "paused", "2"]);
     assert_eq!(applied["status"], "committed");
     let paused = applied["snapshot"]["revision"].as_str().unwrap();
-    assert_ne!(paused, base);
+    assert_eq!(paused, format!("{scope}:2"));
     let proposal = serde_json::json!({"title":"New issue", "body":"Details"});
     assert_eq!(
         api(&router, "POST", "/api/issues", proposal.clone())
