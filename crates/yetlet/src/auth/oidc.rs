@@ -99,6 +99,8 @@ pub struct OidcConfig {
     pub client_secret_ref: String,
     pub redirect_uri: String,
     #[serde(default)]
+    pub mode: OidcMode,
+    #[serde(default)]
     pub accounts: Vec<AccountMapping>,
     #[serde(default = "root_path")]
     pub after_login: String,
@@ -114,6 +116,17 @@ pub struct OidcConfig {
     pub allow_insecure_local_http: bool,
     #[serde(default)]
     pub provider_ca_pem: Option<String>,
+}
+
+/// Select external authentication or require application-owned account mapping.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OidcMode {
+    /// Establish a session for a verified external identity without a local account.
+    #[default]
+    VerifiedIdentity,
+    /// Require an explicitly mapped local account before sign-in and on rechecks.
+    Mapped,
 }
 
 /// One explicitly assigned verified subject and existing local account reference.
@@ -232,7 +245,8 @@ impl fmt::Debug for VerifiedIdentity {
 }
 
 /// Application-owned local account reference and optional tenant. Also a
-/// required extractor on OIDC-protected routes; contains no permissions.
+/// required extractor on mapped OIDC-protected routes; contains no permissions.
+/// Identity-only sessions reject extraction.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Account {
     id: String,
@@ -288,7 +302,14 @@ impl AccountMapper for StaticAccounts {
 #[derive(Clone, PartialEq, Eq)]
 struct Binding {
     identity: VerifiedIdentity,
-    account: Account,
+    account: Option<Account>,
+}
+
+impl Binding {
+    fn principal(&self) -> Result<Principal, InvalidAuthenticationInput> {
+        self.identity
+            .principal(self.account.as_ref().and_then(Account::tenant))
+    }
 }
 
 #[derive(Clone)]
@@ -459,7 +480,7 @@ struct Inner {
     client: Client,
     http: reqwest::Client,
     sessions: SessionManager<SessionState>,
-    mapper: Arc<dyn AccountMapper>,
+    mapper: Option<Arc<dyn AccountMapper>>,
 }
 
 /// Configured relying party; clones share one provider snapshot and Memory Session store.
@@ -467,11 +488,17 @@ struct Inner {
 pub struct Oidc(Arc<Inner>);
 
 impl Oidc {
-    /// Discover the issuer with the configured static account map.
+    /// Discover the issuer using the selected identity or static mapping mode.
     pub async fn discover(
         config: OidcConfig,
         secrets: &dyn SecretProvider,
     ) -> Result<Self, OidcSetupError> {
+        if config.mode == OidcMode::VerifiedIdentity {
+            if !config.accounts.is_empty() {
+                return Err(OidcSetupError::InvalidConfiguration);
+            }
+            return Self::configure(config, secrets, None).await;
+        }
         let mut accounts = BTreeMap::new();
         for mapping in &config.accounts {
             Principal::from_verified(&config.issuer, &mapping.subject, NAME, None)
@@ -482,25 +509,25 @@ impl Oidc {
                 return Err(OidcSetupError::InvalidConfiguration);
             }
         }
-        Self::configure(config, secrets, Arc::new(StaticAccounts(accounts))).await
+        Self::configure(config, secrets, Some(Arc::new(StaticAccounts(accounts)))).await
     }
 
-    /// Use an application's asynchronous authoritative account mapper.
+    /// Use an application's asynchronous authoritative account mapper in mapped mode.
     pub async fn discover_with_mapper(
         config: OidcConfig,
         secrets: &dyn SecretProvider,
         mapper: Arc<dyn AccountMapper>,
     ) -> Result<Self, OidcSetupError> {
-        if !config.accounts.is_empty() {
+        if config.mode != OidcMode::Mapped || !config.accounts.is_empty() {
             return Err(OidcSetupError::InvalidConfiguration);
         }
-        Self::configure(config, secrets, mapper).await
+        Self::configure(config, secrets, Some(mapper)).await
     }
 
     async fn configure(
         config: OidcConfig,
         secrets: &dyn SecretProvider,
-        mapper: Arc<dyn AccountMapper>,
+        mapper: Option<Arc<dyn AccountMapper>>,
     ) -> Result<Self, OidcSetupError> {
         let validated = config.validate()?;
         let secret = tokio::time::timeout(MAP_TIMEOUT, secrets.get(&config.client_secret_ref))
@@ -601,19 +628,23 @@ impl Oidc {
             .route_layer(from_fn_with_state(self.clone(), protected_authority))
     }
 
-    async fn map(&self, identity: &VerifiedIdentity) -> Result<Account, OidcRequestError> {
-        tokio::time::timeout(MAP_TIMEOUT, self.0.mapper.map(identity))
+    async fn map(&self, identity: &VerifiedIdentity) -> Result<Option<Account>, OidcRequestError> {
+        let Some(mapper) = &self.0.mapper else {
+            return Ok(None);
+        };
+        tokio::time::timeout(MAP_TIMEOUT, mapper.map(identity))
             .await
             .map_err(|_| OidcRequestError::Unavailable)?
             .map_err(|_| OidcRequestError::Unavailable)?
             .ok_or(OidcRequestError::Forbidden)
+            .map(Some)
     }
 
     async fn check_binding(
         &self,
         session: &Session<SessionState>,
         binding: &Binding,
-    ) -> Result<Account, OidcRequestError> {
+    ) -> Result<Principal, OidcRequestError> {
         if session.read()?.binding.as_ref() != Some(binding) {
             return Err(OidcRequestError::Forbidden);
         }
@@ -621,7 +652,9 @@ impl Oidc {
         if current != binding.account || session.read()?.binding.as_ref() != Some(binding) {
             return Err(OidcRequestError::Forbidden);
         }
-        Ok(current)
+        binding
+            .principal()
+            .map_err(|_| OidcRequestError::Misconfigured)
     }
 
     fn start(&self) -> (String, Pending) {
@@ -710,7 +743,7 @@ impl Oidc {
 }
 
 #[derive(Clone)]
-struct ResolvedAccount {
+struct ResolvedSession {
     oidc: Oidc,
     session: Session<SessionState>,
     binding: Binding,
@@ -718,7 +751,7 @@ struct ResolvedAccount {
 
 fn resolve<'a>(parts: &'a mut Parts, oidc: &'a Oidc) -> ResolveFuture<'a> {
     Box::pin(async move {
-        parts.extensions.remove::<ResolvedAccount>();
+        parts.extensions.remove::<ResolvedSession>();
         let session = parts
             .extensions
             .get::<Session<SessionState>>()
@@ -731,15 +764,11 @@ fn resolve<'a>(parts: &'a mut Parts, oidc: &'a Oidc) -> ResolveFuture<'a> {
         else {
             return Ok(None);
         };
-        let account = oidc
+        let principal = oidc
             .check_binding(&session, &binding)
             .await
             .map_err(IntoResponse::into_response)?;
-        let principal = binding
-            .identity
-            .principal(account.tenant())
-            .map_err(|_| OidcRequestError::Misconfigured.into_response())?;
-        parts.extensions.insert(ResolvedAccount {
+        parts.extensions.insert(ResolvedSession {
             oidc: oidc.clone(),
             session,
             binding,
@@ -755,17 +784,16 @@ fn resolve<'a>(parts: &'a mut Parts, oidc: &'a Oidc) -> ResolveFuture<'a> {
 async fn resolved<S: Send + Sync>(
     parts: &mut Parts,
     state: &S,
-) -> Result<ResolvedAccount, Response> {
+) -> Result<ResolvedSession, Response> {
     let auth = Authenticated::from_request_parts(parts, state).await?;
     let resolved = parts
         .extensions
-        .get::<ResolvedAccount>()
+        .get::<ResolvedSession>()
         .cloned()
         .ok_or_else(|| OidcRequestError::Misconfigured.into_response())?;
     let expected = resolved
         .binding
-        .identity
-        .principal(resolved.binding.account.tenant())
+        .principal()
         .map_err(|_| OidcRequestError::Misconfigured.into_response())?;
     let actual = auth.principal();
     if !actual.same_identity(&expected)
@@ -780,13 +808,17 @@ async fn resolved<S: Send + Sync>(
 impl<S: Send + Sync> FromRequestParts<S> for Account {
     type Rejection = Response;
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Response> {
-        Ok(resolved(parts, state).await?.binding.account)
+        resolved(parts, state)
+            .await?
+            .binding
+            .account
+            .ok_or_else(|| OidcRequestError::Forbidden.into_response())
     }
 }
 
 /// Request-bound OIDC session access for native application forms and sensitive
 /// writes. Recheck is a fresh identity observation, not a business transaction.
-pub struct OidcSession(ResolvedAccount);
+pub struct OidcSession(ResolvedSession);
 impl OidcSession {
     pub fn csrf_token(&self) -> Result<String, OidcRequestError> {
         self.0.session.csrf_token().map_err(Into::into)
@@ -798,11 +830,23 @@ impl OidcSession {
             Err(OidcRequestError::Forbidden)
         }
     }
-    pub async fn recheck(&self) -> Result<Account, OidcRequestError> {
+    /// Recheck the currently bound verified identity in either mode.
+    /// Mapped mode also revalidates the account and tenant with its mapper.
+    pub async fn recheck_identity(&self) -> Result<Principal, OidcRequestError> {
         self.0
             .oidc
             .check_binding(&self.0.session, &self.0.binding)
             .await
+    }
+
+    /// Recheck the mapped local account. Identity-only sessions are forbidden.
+    pub async fn recheck(&self) -> Result<Account, OidcRequestError> {
+        self.recheck_identity().await?;
+        self.0
+            .binding
+            .account
+            .clone()
+            .ok_or(OidcRequestError::Forbidden)
     }
 }
 impl<S: Send + Sync> FromRequestParts<S> for OidcSession {

@@ -10,19 +10,28 @@ use tower::ServiceExt;
 const HOST: &str = "127.0.0.1:3012";
 const ORIGIN: &str = "http://127.0.0.1:3012";
 
-fn config() -> OidcConfig {
-    serde_json::from_value(serde_json::json!({
+fn config_value() -> serde_json::Value {
+    serde_json::json!({
         "issuer": "https://idp.example/",
         "client_id": "example-client",
         "client_secret_ref": "example-reference",
         "redirect_uri": "http://127.0.0.1:3012/auth/callback",
-        "allow_insecure_local_http": true,
-        "accounts": [{"subject": "subject-1", "account_id": "operator"}]
-    }))
-    .unwrap()
+        "allow_insecure_local_http": true
+    })
+}
+
+fn config() -> OidcConfig {
+    let mut value = config_value();
+    value["mode"] = serde_json::json!("mapped");
+    value["accounts"] = serde_json::json!([{"subject": "subject-1", "account_id": "operator"}]);
+    serde_json::from_value(value).unwrap()
 }
 
 fn fixture_with(mapper: Arc<dyn AccountMapper>) -> Oidc {
+    fixture_in_mode(Some(mapper))
+}
+
+fn fixture_in_mode(mapper: Option<Arc<dyn AccountMapper>>) -> Oidc {
     let config = config();
     let validated = config.validate().unwrap();
     let metadata: CoreProviderMetadata = serde_json::from_value(serde_json::json!({
@@ -279,6 +288,62 @@ async fn startup_rejects_ambiguous_custom_mapping_and_unavailable_secret() {
 }
 
 #[tokio::test]
+async fn mode_defaults_and_mapping_configuration_fail_closed() {
+    let no_secrets = crate::secrets::SettingsSecrets::new(BTreeMap::new());
+    let default: OidcConfig = serde_json::from_value(config_value()).unwrap();
+    assert_eq!(default.mode, OidcMode::VerifiedIdentity);
+    assert!(default.accounts.is_empty());
+    assert!(matches!(
+        Oidc::discover(default, &no_secrets).await,
+        Err(OidcSetupError::SecretUnavailable)
+    ));
+    let mut value = config_value();
+    value["mode"] = serde_json::json!("verified_identity");
+    let explicit: OidcConfig = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(explicit.mode, OidcMode::VerifiedIdentity);
+    let mapper = Arc::new(StaticAccounts(BTreeMap::new()));
+    assert!(matches!(
+        Oidc::discover_with_mapper(explicit, &no_secrets, mapper.clone()).await,
+        Err(OidcSetupError::InvalidConfiguration)
+    ));
+
+    value["accounts"] = serde_json::json!([{"subject": "subject-1", "account_id": "operator"}]);
+    let conflicting: OidcConfig = serde_json::from_value(value.clone()).unwrap();
+    assert!(matches!(
+        Oidc::discover(conflicting, &no_secrets).await,
+        Err(OidcSetupError::InvalidConfiguration)
+    ));
+    value.as_object_mut().unwrap().remove("mode");
+    let previous: OidcConfig = serde_json::from_value(value.clone()).unwrap();
+    assert!(matches!(
+        Oidc::discover(previous, &no_secrets).await,
+        Err(OidcSetupError::InvalidConfiguration)
+    ));
+    value["mode"] = serde_json::json!("unknown");
+    assert!(serde_json::from_value::<OidcConfig>(value).is_err());
+
+    let mut mapped = config();
+    assert_eq!(mapped.mode, OidcMode::Mapped);
+    mapped.accounts.clear();
+    assert!(matches!(
+        Oidc::discover_with_mapper(mapped, &no_secrets, mapper.clone()).await,
+        Err(OidcSetupError::SecretUnavailable)
+    ));
+    let empty = fixture_with(mapper);
+    assert_eq!(
+        empty.map(&identity()).await,
+        Err(OidcRequestError::Forbidden)
+    );
+    assert!(
+        fixture_in_mode(None)
+            .map(&identity())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn login_preserves_native_form_authority_and_consumes_pending_on_rejection() {
     let oidc = fixture();
     let app = oidc.routes::<()>();
@@ -459,7 +524,7 @@ async fn protected_identity_and_account_recheck_deny_after_revocation_or_remap()
             pending: None,
             binding: Some(Binding {
                 identity: identity(),
-                account: account.clone(),
+                account: Some(account.clone()),
             }),
         },
     )
@@ -483,11 +548,18 @@ async fn protected_identity_and_account_recheck_deny_after_revocation_or_remap()
         Err(OidcRequestError::Forbidden)
     );
     assert!(access.recheck().await.unwrap() == account);
+    let principal = access.recheck_identity().await.unwrap();
+    assert_eq!(principal.subject(), "subject-1");
+    assert_eq!(principal.tenant(), Some("tenant-1"));
 
     *mapper.0.lock().unwrap() = Ok(Some(Account::new("other", Some("tenant-1")).unwrap()));
     let remapped = request(&app, Method::GET, "/required", Some(&cookie), None, "").await;
     assert_eq!(remapped.status(), StatusCode::FORBIDDEN);
     assert_eq!(access.recheck().await, Err(OidcRequestError::Forbidden));
+    assert!(matches!(
+        access.recheck_identity().await,
+        Err(OidcRequestError::Forbidden)
+    ));
     *mapper.0.lock().unwrap() = Err(AccountError::Unavailable);
     let unavailable = request(&app, Method::GET, "/required", Some(&cookie), None, "").await;
     assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -551,7 +623,7 @@ async fn retirement_during_async_account_recheck_denies() {
             pending: None,
             binding: Some(Binding {
                 identity: identity(),
-                account,
+                account: Some(account),
             }),
         },
     )
@@ -593,6 +665,102 @@ async fn retirement_during_async_account_recheck_denies() {
     assert_eq!(logout.status(), StatusCode::SEE_OTHER);
     mapper.resume.notify_one();
     assert_eq!(recheck.await.unwrap(), Err(OidcRequestError::Forbidden));
+}
+
+#[tokio::test]
+async fn identity_only_exposes_verified_principal_without_local_authority() {
+    let oidc = fixture_in_mode(None);
+    let captured = Arc::new(Mutex::new(None::<OidcSession>));
+    let capture = captured.clone();
+    let app = seeded(
+        &oidc,
+        SessionState {
+            pending: None,
+            binding: Some(Binding {
+                identity: VerifiedIdentity {
+                    issuer: "https://idp.example/".into(),
+                    subject: "operator".into(),
+                },
+                account: None,
+            }),
+        },
+    )
+    .merge(oidc.routes())
+    .merge(
+        oidc.protect(
+            Router::new()
+                .route("/required", get(|| async { "required" }))
+                .route("/mapped", get(|_: Account| async { "mapped" }))
+                .route(
+                    "/capture",
+                    get(move |identity: Authenticated, session: OidcSession| {
+                        let capture = capture.clone();
+                        async move {
+                            assert_eq!(identity.principal().issuer(), "https://idp.example/");
+                            assert_eq!(identity.principal().subject(), "operator");
+                            assert_eq!(identity.principal().authentication_name(), "oidc");
+                            assert_eq!(identity.principal().tenant(), None);
+                            *capture.lock().unwrap() = Some(session);
+                            "captured"
+                        }
+                    }),
+                ),
+        ),
+    )
+    .route("/public", get(|| async { "public" }));
+    let anonymous = request(&app, Method::GET, "/required", None, None, "").await;
+    assert_eq!(anonymous.status(), StatusCode::SEE_OTHER);
+    let public = request(&app, Method::GET, "/public", None, None, "").await;
+    assert_eq!(public.status(), StatusCode::OK);
+    assert!(!public.headers().contains_key(header::SET_COOKIE));
+    let seed = request(&app, Method::GET, "/seed", None, None, "").await;
+    let cookie = cookie(&seed);
+    let read = request(&app, Method::GET, "/capture", Some(&cookie), None, "").await;
+    assert_eq!(read.status(), StatusCode::OK);
+    assert_eq!(
+        request(&app, Method::GET, "/required", Some(&cookie), None, "")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(&app, Method::GET, "/mapped", Some(&cookie), None, "")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let access = captured.lock().unwrap().take().unwrap();
+    assert_eq!(access.recheck().await, Err(OidcRequestError::Forbidden));
+    let principal = access.recheck_identity().await.unwrap();
+    assert_eq!(principal.issuer(), "https://idp.example/");
+    assert_eq!(principal.subject(), "operator");
+    assert_eq!(principal.tenant(), None);
+    let token = access.csrf_token().unwrap();
+    assert!(access.verify_csrf(&token).is_ok());
+    assert_eq!(
+        access.verify_csrf("invalid"),
+        Err(OidcRequestError::Forbidden)
+    );
+    let logout = request(
+        &app,
+        Method::POST,
+        LOGOUT,
+        Some(&cookie),
+        Some(ORIGIN),
+        &format!("csrf={token}"),
+    )
+    .await;
+    assert_eq!(logout.status(), StatusCode::SEE_OTHER);
+    assert!(matches!(
+        access.recheck_identity().await,
+        Err(OidcRequestError::Forbidden)
+    ));
+    assert_eq!(
+        request(&app, Method::GET, "/required", Some(&cookie), None, "")
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
 }
 
 #[test]
@@ -646,6 +814,7 @@ client_id = "example-client"
 client_secret_ref = "example-reference"
 redirect_uri = "http://127.0.0.1:3012/auth/callback"
 allow_insecure_local_http = true
+mode = "mapped"
 [[accounts]]
 subject = "user-ABC:456"
 account_id = "operator"
@@ -656,6 +825,7 @@ account_id = "operator"
         .load_with_env([("YT_OIDC_TEST_ENVIRONMENT".into(), "Development".into())])
         .unwrap();
     assert_eq!(config.accounts.len(), 1);
+    assert_eq!(config.mode, OidcMode::Mapped);
     assert_eq!(config.accounts[0].subject, "user-ABC:456");
     assert_eq!(config.accounts[0].account_id, "operator");
     assert!(config.validate().is_ok());

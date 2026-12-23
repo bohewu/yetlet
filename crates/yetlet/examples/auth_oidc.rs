@@ -10,7 +10,7 @@ use yetlet::{
     Element, View,
     auth::{
         Authenticated,
-        oidc::{Account, Oidc, OidcConfig, OidcRequestError, OidcSession},
+        oidc::{Oidc, OidcConfig, OidcRequestError, OidcSession},
     },
     config::Loader,
     secrets::{SecretString, SettingsSecrets},
@@ -31,31 +31,29 @@ async fn home() -> Page {
             .child(
                 Element::new("a")
                     .attribute("href", "/account")
-                    .child(View::text("Private account")),
+                    .child(View::text("Your signed-in identity")),
             ),
     )
 }
 
-async fn account(
-    identity: Authenticated,
-    account: Account,
-    session: OidcSession,
-) -> Result<Page, OidcRequestError> {
-    let mut body = Element::new("main")
-        .child(Element::new("h1").child(View::text("Private account")))
-        .child(Element::new("p").child(View::text(format!("Account {}", account.id()))))
+async fn account(identity: Authenticated, session: OidcSession) -> Result<Page, OidcRequestError> {
+    let principal = identity.principal();
+    // An application can look up its own active account by (issuer, subject)
+    // and enforce admission and resource permissions before accessing business data.
+    let body = Element::new("main")
+        .child(Element::new("h1").child(View::text("Your signed-in identity")))
+        .child(Element::new("p").child(View::text(format!("Issuer: {}", principal.issuer()))))
+        .child(Element::new("p").child(View::text(format!("Subject: {}", principal.subject()))))
         .child(Element::new("p").child(View::text(format!(
             "Authentication: {}",
-            identity.principal().authentication_name()
+            principal.authentication_name()
         ))))
         .child(
             Element::new("a")
                 .attribute("href", "/auth/logout")
                 .child(View::text("Sign out")),
-        );
-    // The application owns its permission checks and validates the CSRF token.
-    if account.id() == "operator" {
-        body = body.child(
+        )
+        .child(
             Element::new("form")
                 .attribute("method", "post")
                 .attribute("action", "/account/action")
@@ -68,11 +66,10 @@ async fn account(
                 .child(
                     Element::new("button")
                         .attribute("type", "submit")
-                        .child(View::text("Confirm action")),
+                        .child(View::text("Confirm identity")),
                 ),
         );
-    }
-    Ok(Page::new("Private account", body))
+    Ok(Page::new("Your signed-in identity", body))
 }
 
 #[derive(Deserialize)]
@@ -85,11 +82,9 @@ async fn action(
     Form(form): Form<ActionForm>,
 ) -> Result<Redirect, OidcRequestError> {
     session.verify_csrf(&form.csrf)?;
-    let account = session.recheck().await?;
-    if account.id() != "operator" {
-        return Err(OidcRequestError::Forbidden);
-    }
-    // A real application performs its authorized business operation here.
+    let _principal = session.recheck_identity().await?;
+    // This demonstration only confirms the current identity. An operation on
+    // application data also requires a current local account and permission check.
     Ok(Redirect::to("/account"))
 }
 
