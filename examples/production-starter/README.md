@@ -236,6 +236,16 @@ budget, so saturation or shutdown returns 503. There are no streaming/SSE routes
 `web::app_with_admission` with `Admission` (1–1024 requests, positive deadline up
 to 60 seconds). Existing settings files need no new keys.
 
+This checkout also provides an optional `sdk-health` build selection for the
+same readiness route. It declares one required `storage` dependency with a
+1,000 ms freshness TTL and continues to use the app-owned SQL probe, deadline,
+admission and drain. The default uses the direct application-local evaluator.
+Both selections preserve the existing liveness and readiness HTTP contracts.
+Run `cargo test --locked --manifest-path examples/production-starter/Cargo.toml
+--features sdk-health` from the repository root to exercise the optional path.
+See the [checkout health guide](../../docs/HEALTH.md). The published SDK
+`1.0.0-rc.9` does not include this feature.
+
 The SQLite busy timeout bounds lock waits, not the whole operation or filesystem
 IO. Dropping a request before SQL dispatch starts no work; once dispatched,
 blocking work may run or commit after a 504, disconnect or shutdown signal.

@@ -589,28 +589,125 @@ async fn bounded_validation_extractor_and_database_errors_do_not_leak_inputs() {
 #[tokio::test]
 async fn liveness_is_independent_of_storage_and_readiness_tracks_drain_and_database() {
     let (directory, _store, readiness, router) = fixture();
-    assert_eq!(
-        call(&router, "GET", "/health/live", &[], "").await.0,
-        StatusCode::OK
-    );
-    assert_eq!(
-        call(&router, "GET", "/health/ready", &[], "").await.0,
-        StatusCode::OK
-    );
+    let path = directory.path().join("issues.sqlite3");
+    let backup = directory.path().join("backup");
+    let probe = || call(&router, "GET", "/health/ready", &[], "");
     readiness.store(false, Ordering::Release);
-    let (status, _, body) = call(&router, "GET", "/health/ready", &[], "").await;
+    let (status, _, body) = probe().await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body, "not ready");
     readiness.store(true, Ordering::Release);
-    std::fs::remove_file(directory.path().join("issues.sqlite3")).unwrap();
+    let (status, _, body) = probe().await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, "ready");
+    std::fs::rename(&path, &backup).unwrap();
+    let (status, _, body) = probe().await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body, "not ready");
+    let (status, _, body) = call(&router, "GET", "/health/live", &[], "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, "live");
+    assert!(!path.exists());
+    std::fs::rename(backup, path).unwrap();
+    assert_eq!(probe().await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn readiness_rechecks_app_and_store_admission_after_successful_pending_sql() {
+    let (directory, store, readiness, _) = fixture();
+    let metrics = Arc::new(Metrics::new().unwrap());
+    let store = store.with_metrics(metrics.clone());
+    let router = app(store.clone(), SecretString::from(TOKEN), readiness.clone()).unwrap();
+    let db = rusqlite::Connection::open(directory.path().join("issues.sqlite3")).unwrap();
+    db.execute_batch("PRAGMA journal_mode=DELETE").unwrap();
+    for close_store in [false, true] {
+        db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let probe = call(&router, "GET", "/health/ready", &[], "");
+        tokio::pin!(probe);
+        tokio::select! {
+            biased;
+            _ = &mut probe => panic!("readiness returned while the database was locked"),
+            _ = tokio::task::yield_now() => {}
+        }
+        let collected = String::from_utf8(metrics.encode().unwrap()).unwrap();
+        assert!(collected.contains("starter_sql_operations_active 1\n"));
+        if close_store {
+            store.close();
+        } else {
+            readiness.store(false, Ordering::Release);
+        }
+        // A second probe sees drain before the admitted SQL check finishes.
+        assert_eq!(
+            call(&router, "GET", "/health/ready", &[], "").await.0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            call(&router, "GET", "/health/live", &[], "").await.0,
+            StatusCode::OK
+        );
+        db.execute_batch("COMMIT").unwrap();
+        assert_eq!(probe.await.0, StatusCode::SERVICE_UNAVAILABLE);
+        readiness.store(true, Ordering::Release);
+    }
+    let collected = String::from_utf8(metrics.encode().unwrap()).unwrap();
+    assert!(collected.contains("starter_sql_operations_total{outcome=\"ok\"} 2\n"));
+    store.drain().await;
+}
+
+#[tokio::test]
+async fn readiness_timeout_keeps_sql_owned_and_late_success_cannot_restore_readiness() {
+    use std::time::Duration;
+
+    let (directory, store, readiness, _) = fixture();
+    let metrics = Arc::new(Metrics::new().unwrap());
+    let store = store.with_metrics(metrics.clone());
+    let router = app(store, SecretString::from(TOKEN), readiness).unwrap();
+    let probe = || call(&router, "GET", "/health/ready", &[], "");
+    let collected = || String::from_utf8(metrics.encode().unwrap()).unwrap();
+    assert_eq!(probe().await.0, StatusCode::OK);
+    let db = rusqlite::Connection::open(directory.path().join("issues.sqlite3")).unwrap();
+    db.execute_batch("PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE")
+        .unwrap();
+    let pending = async { tokio::join!(probe(), probe(), probe(), probe()) };
+    tokio::pin!(pending);
+    tokio::select! {
+        biased;
+        _ = &mut pending => panic!("unexpected completion while locked"),
+        _ = tokio::task::yield_now() => {}
+    }
+    assert!(collected().contains("starter_sql_operations_active 4\n"));
+    let refused = tokio::time::timeout(Duration::from_millis(500), probe())
+        .await
+        .unwrap();
+    assert_eq!(refused.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(refused.2, "not ready");
+    assert!(collected().contains("starter_sql_admission_total{outcome=\"saturated\"} 1\n"));
     assert_eq!(
         call(&router, "GET", "/health/live", &[], "").await.0,
         StatusCode::OK
     );
-    assert_eq!(
-        call(&router, "GET", "/health/ready", &[], "").await.0,
-        StatusCode::SERVICE_UNAVAILABLE
-    );
+    let (a, b, c, d) = pending.await;
+    for (status, _, body) in [a, b, c, d] {
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body, "not ready");
+    }
+    // The one-second callers have ended. The two-second SQLite waits still own all permits.
+    assert!(collected().contains("starter_sql_operations_active 4\n"));
+    assert_eq!(probe().await.0, StatusCode::SERVICE_UNAVAILABLE);
+    db.execute_batch("COMMIT").unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !collected().contains("starter_sql_operations_active 0\n") {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let late = collected();
+    assert!(late.contains("starter_sql_operations_total{outcome=\"ok\"} 5\n"));
+    assert!(late.contains("starter_readiness_last_probe 0\n"));
+    assert!(late.contains("starter_readiness_checks_total{outcome=\"not_ready\"} 6\n"));
+    assert_eq!(probe().await.0, StatusCode::OK);
+    assert!(collected().contains("starter_readiness_last_probe 1\n"));
 }
 
 #[derive(Clone)]

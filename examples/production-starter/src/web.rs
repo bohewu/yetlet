@@ -23,6 +23,8 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use tracing::Instrument;
+#[cfg(feature = "sdk-health")]
+use yetlet::health::{self, DependencySpec, HealthRun, Readiness, Unavailable};
 use yetlet::request_id::{RequestId, RequestIds};
 use yetlet::session::{Session, SessionConfig, SessionManager};
 use yetlet::view::{Element, View};
@@ -59,6 +61,8 @@ struct WebState {
     store: Store,
     token: Arc<SecretString>,
     readiness: Arc<AtomicBool>,
+    #[cfg(feature = "sdk-health")]
+    health: HealthRun,
 }
 
 /// Anonymous SSR sessions supply CSRF protection, not operator authentication.
@@ -97,6 +101,9 @@ pub fn app_with_admission(
         store,
         token: Arc::new(api_token),
         readiness,
+        #[cfg(feature = "sdk-health")]
+        health: HealthRun::new(&[DependencySpec::required("storage", 1_000)])
+            .map_err(|_| "Storage health configuration is invalid")?,
     };
     let sessions = SessionManager::<()>::new(
         SessionConfig::new("yetlet-starter", Duration::from_secs(1800), 1024)
@@ -283,13 +290,43 @@ async fn authorize_api(State(state): State<WebState>, request: Request, next: Ne
     next.run(request).await
 }
 
-async fn ready(State(state): State<WebState>) -> Response {
-    let ready = state.readiness.load(Ordering::Acquire)
-        && tokio::time::timeout(Duration::from_secs(1), state.store.ready())
+impl WebState {
+    fn admitting(&self) -> bool {
+        !self.store.is_closed() && self.readiness.load(Ordering::Acquire)
+    }
+
+    #[cfg(not(feature = "sdk-health"))]
+    async fn check_readiness(&self) -> bool {
+        tokio::time::timeout(Duration::from_secs(1), self.store.ready())
             .await
             .is_ok_and(|result| result.is_ok())
-        && !state.store.is_closed()
-        && state.readiness.load(Ordering::Acquire);
+            && self.admitting()
+    }
+
+    #[cfg(feature = "sdk-health")]
+    async fn check_readiness(&self) -> bool {
+        // Each caller owns just this attempt. A timed-out closure has no cache to update.
+        let run = &self.health;
+        let check = tokio::time::timeout(Duration::from_secs(1), self.store.readiness_sample());
+        let sample = match check.await {
+            Ok(Some((verdict, at))) => run.observed("storage", verdict, at),
+            Err(_) => run.unavailable("storage", Unavailable::Timeout),
+            // The store deliberately combines saturation and other acquisition failures.
+            Ok(None) => run.unavailable("storage", Unavailable::SourceUnavailable),
+        };
+        let admission = if self.admitting() {
+            health::Admission::Open
+        } else {
+            health::Admission::Closed
+        };
+        sample
+            .and_then(|sample| run.evaluate(admission, &[sample], Instant::now()))
+            .is_ok_and(|report| report.readiness == Readiness::Ready)
+    }
+}
+
+async fn ready(State(state): State<WebState>) -> Response {
+    let ready = state.readiness.load(Ordering::Acquire) && state.check_readiness().await;
     if let Some(metrics) = state.store.metrics() {
         metrics.probe(ready);
     }

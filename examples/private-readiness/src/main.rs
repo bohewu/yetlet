@@ -1,5 +1,11 @@
 use std::{
-    error::Error, future::poll_fn, io, net::SocketAddr, pin::pin, sync::Arc, time::Duration,
+    error::Error,
+    future::poll_fn,
+    io,
+    net::SocketAddr,
+    pin::pin,
+    sync::Arc,
+    time::{Duration, Instant},
 };
 
 use axum::{Router, extract::State, http::StatusCode, routing::get};
@@ -10,6 +16,7 @@ use tokio::{
 use yetlet::{
     HostGroup,
     composition::StartStatus,
+    health::{Admission, HealthRun, Readiness},
     web::{App, WebHandle, WebHost},
 };
 
@@ -32,8 +39,16 @@ where
         .with_address(LOOPBACK)
 }
 
-async fn ready(State(app): State<WebHandle>) -> StatusCode {
-    if app.is_admitting() {
+async fn ready(State((app, health)): State<(WebHandle, HealthRun)>) -> StatusCode {
+    let admission = if app.is_admitting() {
+        Admission::Open
+    } else {
+        Admission::Closed
+    };
+    if health
+        .evaluate(admission, &[], Instant::now())
+        .is_ok_and(|report| report.readiness == Readiness::Ready)
+    {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
@@ -50,7 +65,7 @@ async fn serve(
     let probe_addr = listener.local_addr()?;
     let routes = Router::new()
         .route("/ready", get(ready))
-        .with_state(handle.clone());
+        .with_state((handle.clone(), HealthRun::new(&[])?));
 
     // A probe in the application group would stop admitting at the same time.
     let (close_probe, drained) = oneshot::channel::<()>();

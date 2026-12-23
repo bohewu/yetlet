@@ -161,6 +161,18 @@ impl Store {
         T: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
     {
+        self.run_with(operation, std::convert::identity).await?
+    }
+
+    async fn run_with<T, F, R>(
+        &self,
+        operation: F,
+        finish: impl FnOnce(Result<T, StoreError>) -> R + Send + 'static,
+    ) -> Result<R, StoreError>
+    where
+        R: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
+    {
         let permit = self.gate.clone().try_acquire_owned();
         if let Some(metrics) = &self.metrics {
             let outcome = match &permit {
@@ -197,6 +209,7 @@ impl Store {
                         Err(StoreError::InvalidSchema) => "invalid_schema",
                         Err(StoreError::Internal) => "internal",
                     };
+                    let result = finish(result);
                     if let Some(metrics) = metrics {
                         metrics.finished(outcome);
                     }
@@ -207,7 +220,7 @@ impl Store {
             })
         })
         .await
-        .map_err(|_| StoreError::Unavailable)?
+        .map_err(|_| StoreError::Unavailable)
     }
 
     /// Reject new work across all clones. Already admitted work may still commit.
@@ -235,14 +248,34 @@ impl Store {
     }
 
     pub async fn ready(&self) -> Result<(), StoreError> {
-        self.run(|connection| {
-            verify_schema(connection)?;
-            connection
-                .query_row("SELECT id FROM issues LIMIT 1", [], |_| Ok(()))
-                .optional()?;
-            Ok(())
+        self.run(Self::check_ready).await
+    }
+
+    fn check_ready(connection: &mut Connection) -> Result<(), StoreError> {
+        verify_schema(connection)?;
+        connection
+            .query_row("SELECT id FROM issues LIMIT 1", [], |_| Ok(()))
+            .optional()?;
+        Ok(())
+    }
+
+    #[cfg(feature = "sdk-health")]
+    pub(crate) async fn readiness_sample(
+        &self,
+    ) -> Option<(yetlet::health::Verdict, std::time::Instant)> {
+        use yetlet::health::Verdict;
+        // Timestamp the result on the SQL thread before telemetry or executor delay.
+        self.run_with(Self::check_ready, |result| {
+            let verdict = match result {
+                Ok(()) => Verdict::Healthy,
+                Err(StoreError::InvalidSchema) => Verdict::Unhealthy,
+                Err(_) => return None,
+            };
+            Some((verdict, std::time::Instant::now()))
         })
         .await
+        .ok()
+        .flatten()
     }
 
     pub async fn list(&self) -> Result<Vec<Issue>, StoreError> {

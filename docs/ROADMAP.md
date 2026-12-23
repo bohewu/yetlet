@@ -59,11 +59,22 @@ required followups. The [metrics checkpoint](YT-314-METRICS-DESIGN.md#native-imp
 records bounded native recording, controlled resource projection, isolated
 feature graphs and local Starter loopback parity. The
 [checkout metrics guide](METRICS.md) describes the opt-in API. Remote export
-and publication remain separate gates. Health (YT-315) is next in sequence,
-subject to its own evaluation and owner authorization. Directional review of
+and publication remain separate gates. Directional review of
 the Management Client evaluation remains accepted. The
 [backlog](BACKLOG.md#queued-optional-application-capabilities) records concrete
 API review, consumer qualification and separate implementation approval gates.
+Health (YT-315) is Done at design and locally qualified native first-slice
+scope after independent implementation review passed with zero issues or
+required followups. The [health checkpoint](YT-315-HEALTH-DESIGN.md#native-implementation-checkpoint--2026-12-23)
+records bounded application-owned observations, Starter and Private Readiness
+qualification, lifecycle and projection tests, and feature isolation. Publication
+and production availability remain separate gates.
+
+After the Health commit, the standalone integrated observability sample
+(YT-322) is next. It will combine structured logging, metrics and health with
+local loopback tests and independent review. Continue to Distributed Tracing
+(YT-316) afterward and extend the sample once that capability is qualified.
+
 Maintain empty-default Core, optional dependencies and application-owned
 policy, with deployment and management presentation independent from the SDK.
 

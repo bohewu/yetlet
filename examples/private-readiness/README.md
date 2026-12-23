@@ -47,7 +47,9 @@ before you check, restart the example or use the deterministic test below.
 
 The [application](src/main.rs) drives a Yetlet `WebHost` with `HostGroup`.
 A one-permit semaphore limits `/work`. The separate Axum listener handles
-`/ready` using only `WebHandle::is_admitting()` on the application Host.
+`/ready` with the checkout's opt-in `health` feature. Its `HealthRun` has
+an empty dependency list, so readiness follows the application Host's
+current `WebHandle::is_admitting()` result.
 Temporary slot exhaustion leaves admission open. Ctrl+C requests group
 shutdown, closing admission while admitted work finishes. The application
 keeps driving both servers until the group completes, then shuts down and
