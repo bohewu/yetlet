@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Local preferences · Yetlet</title>
+  <link rel="stylesheet" href="./app.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <main>
+    <h1>Local display preferences</h1>
+    <p>Preview a font size, apply it, or simulate another local edit to see a stale revision rejected.</p>
+    <section aria-labelledby="editor-title">
+      <h2 id="editor-title">Font size</h2>
+      <label for="size">Proposed size</label>
+      <select id="size">
+        <option value="14">14 px</option>
+        <option value="16" selected>16 px</option>
+        <option value="18">18 px</option>
+        <option value="20">20 px</option>
+        <option value="22">22 px</option>
+      </select>
+      <div class="controls">
+        <button id="preview" disabled>Preview</button>
+        <button id="apply" disabled>Apply preview</button>
+        <button id="other" disabled>Simulate another edit</button>
+      </div>
+      <p id="status" role="status">Loading Wasm…</p>
+      <p id="example" class="font-size-16">This text uses the committed preference.</p>
+    </section>
+    <section aria-labelledby="history-title">
+      <h2 id="history-title">Revision and audit history</h2>
+      <pre id="readback" aria-live="polite">Waiting for Wasm.</pre>
+    </section>
+    <p class="hint">Changes are local to this page instance and reset on reload.</p>
+  </main>
+</body>
+</html>

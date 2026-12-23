@@ -42,6 +42,7 @@
 //! | `session-redis`, `session-redis-tls` | Optional native asynchronous remote Session provider and checked TLS transport |
 //! | `request-id`, `rate-limit` | Explicit native request correlation and per-process admission |
 //! | `config`, `secrets`, `secret-provider` | Optional native startup loading, secret lookup and their bridge |
+//! | `config-revision` | Experimental portable scoped revision, typed intent and preview values with application-owned persistence |
 //! | `signing` | Optional native signing/verifying API with caller-owned trust and OpenSSL prerequisites |
 //! | `actions` | Transport-neutral commands/executors with implementation-owned errors; no serialization dependency |
 //! | `actions-http` | Enables `actions`; shared HTTP action errors and serializable wire envelopes |
@@ -92,6 +93,12 @@ pub mod command_bridge;
 pub mod composition;
 pub use composition::{Host, HostGroup, ResourceGroup};
 #[cfg(all(feature = "config", not(target_arch = "wasm32")))]
+pub mod config;
+#[cfg(all(
+    feature = "config-revision",
+    any(target_arch = "wasm32", not(feature = "config"))
+))]
+#[path = "config/revision_only.rs"]
 pub mod config;
 #[cfg(all(feature = "distributed-tracing", not(target_arch = "wasm32")))]
 pub mod distributed_tracing;

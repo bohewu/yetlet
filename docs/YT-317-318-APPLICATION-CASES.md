@@ -229,3 +229,13 @@ The applications share bounded event metadata, exact outcome codes, typed
 payload ownership and field comparison. Each retains its own original history
 schema, correlation encoding, explicit JSON projection, authority and
 same-transaction append. Replaceable delivery remains deferred.
+
+## Subsequent Wasm application case
+
+The [local preferences example](../examples/configuration-audit-wasm/README.md)
+adds a third consumer of both shared value APIs with only the portable
+`config-revision,audit` features. It owns in-memory preview, version checks,
+local mutation and latest committed audit history without native loading or
+secret providers. The [revision design continuation](YT-318-SCOPED-REVISION-API-DESIGN.md#portable-revision-and-combined-wasm-application-case)
+records the scope and verification. The earlier two native cases retain their
+original transactions and source-bound evidence.

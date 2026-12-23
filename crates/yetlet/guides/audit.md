@@ -50,4 +50,6 @@ event from application-owned data and compares the stored metadata before
 projecting its existing JSON history. See the
 [structured event design](../../../docs/YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
 for the complete contract and adoption. Use matching-checkout rustdoc for
-API signatures. A replaceable delivery sink remains deferred.
+API signatures. The [Wasm preferences sample](../../../examples/configuration-audit-wasm/README.md)
+combines Audit with the portable revision feature and records local committed
+effects in its in-memory store. A replaceable delivery sink remains deferred.

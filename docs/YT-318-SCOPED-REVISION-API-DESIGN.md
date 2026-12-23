@@ -264,3 +264,145 @@ the actual shared API use, original token/projection/transaction behavior,
 the scoped tests and feature/build isolation evidence. This final review
 status is receipt bookkeeping following the reviewed snapshot. The admission
 and implementation gates are complete for the selected checkout API scope.
+
+## Portable revision and combined Wasm application case
+
+**Continuation baseline:** `4c294ea4ef1cc88125975c327bb977f4338768cf`.
+The owner selects a portable revision feature and a third, Wasm application
+case that also consumes the portable structured [Audit API](YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md).
+The earlier sections retain their native-only design and source-bound receipts.
+Independent design review passed with zero issues and zero required followups
+on document SHA-256
+`f378be097e15a03b900a74565e5e271182ceb1c5d287bcaec38631e5bc7ce6c9`;
+the portable feature and standalone sample were admitted before implementation.
+
+### Feature and API compatibility
+
+The pure revision module uses only `std` strings, integers, formatting and
+caller-owned values/callbacks. Select a new default-off, dependency-free
+`config-revision = []` feature in the existing `yetlet` package. Keep the
+existing `config`, `secrets` and `secret-provider` dependency lists and native
+gates exactly as they are. Preserve the single revision implementation and
+public path `yetlet::config::revision::{ScopedRevision, TypedIntent, Preview,
+RevisionError}`.
+
+The native `config` module remains its existing source file and exposes the
+existing revision API, Loader, error types, and optional SecretBinding.
+When `config-revision` is selected and native `config` is unavailable (on
+Wasm or without `config` on native), expose the same revision source file
+via a minimal portable `config` module. The two module gates are mutually
+exclusive, so selecting both features on native still has the original
+single type identity and API. On Wasm, explicitly selecting only the legacy
+`config` or `secret-provider` feature retains the existing exclusion of
+the native modules. The `config-revision` feature alone imports neither
+Serde, TOML, files, environment, secret interfaces, nor Browser. Core and
+Browser defaults and native-only capabilities retain their feature selections.
+
+### Independent Wasm consumer
+
+Add a standalone, source-checkout sample at
+`examples/configuration-audit-wasm`, analogous to the non-catalogued
+browser-only examples. Its only Rust dependency is local Yetlet with
+`default-features = false` and `config-revision,audit`. A small browser
+page uses the standard WebAssembly API and external JavaScript to operate
+an entirely local, typed font-size preference. No SDK bindings generator,
+server API, secrets, automatic storage or additional runtime dependencies
+are required. A standalone lockfile keeps the root workspace lock and
+sample catalog independent.
+
+The application owns an in-memory preference value, its scoped revision,
+a pending bound preview and the latest committed audit value. One Wasm
+instance has one logical store and a fixed synthetic scope confined to that
+instance's lifetime; no intent or freshness guarantee crosses instances or
+reloads. A preview validates the selected value and binds an explicit
+before/after comparison to the current app revision. Apply consumes the
+preview, checks the current revision again, treats unchanged values as a
+no-op, calculates the next revision, and constructs a committed-effect
+candidate event with a typed transition and the application-supplied time.
+The application publishes the new value, revision and event together within
+its single local operation after all fallible checks. A second local edit
+can advance the revision while retaining the pending preview so the stale
+apply is refused. It does not record a failed or no-op mutation as committed
+history. A stale preview must be recomputed before applying. Existing Native
+adopters and history schemas remain unchanged.
+
+Expose small scalar Wasm commands plus an explicit text readback of the
+application's state; the UTF-8 readback buffer is owned in Wasm until the
+next readback and copied synchronously by JavaScript. Render using
+`textContent` and use only external scripts and styles. Serve the sample
+from a loopback static HTTP server with a declared restrictive policy,
+including the selected Wasm evaluation directive. No browser event asserts
+a server commit or grants authority. Page state is ephemeral and the last
+event is local application evidence.
+
+### Continuation acceptance
+
+- The five existing public revision tests compile and link for Wasm with
+  only the new feature and pass on native with both the new feature and
+  the original Config/SecretProvider selections. Existing native Config,
+  Secrets and both case integration checks pass. The Wasm native-only
+  import exclusion is checked explicitly.
+- The sample builds and exercises real SDK values in native tests and an
+  actual Wasm runtime: preview and apply, typed audit readback,
+  unchanged/invalid inputs, intervening edit and stale rejection with
+  unchanged current value/revision/last committed event. Test the affected
+  browser behavior where supported, stating browser/CSP limits separately.
+- Locked pre/post normal/feature graphs for existing selections stay the
+  same. Portable revision and combined revision/audit have no additional
+  dependencies on either target; the sample closure contains only the
+  sample and Yetlet. Browser defaults omit the new feature and Audit.
+- Independent design review precedes implementation. Independent
+  implementation review, strict/builtin Commit Guard, local commit and
+  integration Handoff follow verification. Global planning files remain
+  integration-owned. SDK publication is outside the source-only sample.
+
+### Portable implementation and verification checkpoint
+
+The existing native module retains its source and public path. The
+`config-revision` opt-in selects the portable module only when the native
+`config` module is unavailable; both load the same revision source. The
+existing public test target now compiles with either gate. Native Config,
+native Secrets and their bridge manifests retain their exact dependency
+lists. The sample has a separate minimal lockfile and two packages in its
+normal dependency closure (the sample and the existing Yetlet SDK).
+The native application cases, startup Loader, SecretBinding and all
+previous SQL migration and lockfiles are unchanged.
+
+Qualification ran on Linux x86_64, Cargo 1.99.0, Node 24.22.1 and
+Chrome 159.0.8154.112, against the implementation checkout following the
+continuation baseline.
+
+| Verification | Result |
+| --- | --- |
+| Native portable revision / rustdoc | PASS, 5 tests / 1 doctest |
+| Native legacy Config only / Config + SecretProvider | PASS, 25 / 36 tests |
+| Native Config + ConfigRevision + SecretProvider | PASS, 5 revision tests; no duplicate module/type |
+| Native portable Revision + Audit | PASS, 11 tests |
+| Wasm revision public test build | PASS, 5 tests compiled and linked |
+| Wasm legacy native modules | PASS, expected compile failures for legacy-only Config revision import; combined Config + SecretProvider + ConfigRevision link/import of portable revision succeeds, Loader, SecretBinding and Secrets imports fail as expected |
+| Two native adoption cases | PASS, 3 Starter intake and 3 Shop checkout configuration integration tests |
+| Standalone sample native tests | PASS, 3 tests covering preview/apply, exact event history, stale, invalid, no-op and re-preview |
+| Standalone sample runtime on Wasm | PASS, actual SDK values, zero host imports in Node; preview, local commit, event readback, stale refusal, unchanged/invalid inputs and next revision |
+| Real browser normal actions | PASS, Chrome headless using the standalone static page and actual Wasm binary; preview, apply, visible font-size change, stale rejection, no-op and re-preview; zero normal security log entries or uncaught exceptions |
+| Browser CSP enforcement | PASS, deliberate inline script blocked by declared policy in Chrome; normal Wasm execution allowed |
+| SDK strict lint | PASS, native portable and existing native Config/Secrets focused targets and Wasm portable library/tests |
+| Sample strict lint / JS syntax | PASS, native all-targets, Wasm, external module syntax |
+| Locked Core/Browser compile | PASS, native Core, Wasm Core, minimum/default Wasm Browser, explicit Browser Revision + Audit |
+| Dependency isolation | PASS, 18 pre/post existing feature/normal graph pairs identical; revision-only and revision + Audit normal graphs equal Core on both targets; standalone sample normal closure contains only sample and Yetlet; default/minimum Browser omit Revision and Audit, explicitly selected Browser includes both |
+| Format, whitespace, docs and sample catalog | PASS, 29 required documents, 319 backlog items, 17 existing catalog apps |
+
+The browser and loopback static server used for the focused test terminated
+and the owned temporary browser profile was removed. The served Wasm binary
+SHA-256 was
+`524a3baf842ae477c8ec1382e7cbda3d603944fc745902c415a31cdde52433f2`.
+The complete five-test Wasm executable was linked; the separate working
+sample executed the portable configuration/audit workflow in Node and an
+actual browser. No Windows runtime, durable browser storage, remote approval
+or commit authority, production qualification or publication is asserted.
+Independent implementation review passed with zero issues and zero required
+followups. The reviewer verified all 17 changed file hashes against manifest
+SHA-256
+`cf8a971e78c425953cff5ea6d20daba14c71e86c4dbd0adff27c25159e0a2471`,
+independently reran the sample's Wasm consumer, and accepted the scope and
+recorded Chrome/CSP evidence. This review receipt follows the reviewed
+source. Guarded local commit and integration handoff follow.

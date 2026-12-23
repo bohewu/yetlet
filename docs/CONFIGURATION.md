@@ -296,10 +296,11 @@ unverified Windows ACL claims above retain their original scope.
 
 ## Checkout-only revisioned configuration proposals (YT-318)
 
-The current checkout adds the pure native helper `yetlet::config::revision`
-under the existing `config` feature. It is source-only relative to the
-published rc.9 Config contract. Startup `Loader` and `SecretBinding` behavior
-are unchanged.
+The current checkout provides the pure helper `yetlet::config::revision`
+through existing native `config` and the independent default-off,
+dependency-free `config-revision` feature for native and Wasm. It is source-only
+relative to the published rc.9 Config contract. Startup `Loader` and
+`SecretBinding` behavior and native-only gates are unchanged.
 
 ```rust
 use yetlet::config::revision::{ScopedRevision, TypedIntent};
@@ -329,9 +330,13 @@ automatically serialize or render the proposed setting. The SDK exposes safe
 finite `RevisionError` categories and redacted wrapper Debug; never expose
 scope secrets, full protected configuration or arbitrary projections.
 
-The two actual consumers are [Issue Tracker intake](../examples/production-starter/README.md#opt-in-issue-intake-configuration-and-audit-yt-318--yt-317)
+The two native consumers are [Issue Tracker intake](../examples/production-starter/README.md#opt-in-issue-intake-configuration-and-audit-yt-318--yt-317)
 and [Modular Shop checkout](../examples/modular-shop/README.md#optional-checkout-configuration-and-audit-yt-318--yt-317).
 Both retain their existing application transactions and structured audit
 history, and share the pure helper without changing legacy token encodings.
+The [Wasm preferences sample](../examples/configuration-audit-wasm/README.md)
+uses `config-revision,audit` for explicit local preview, apply, conflict handling
+and structured event readback. Its state and authority are confined to the
+local Wasm instance.
 See the [reviewed API design](YT-318-SCOPED-REVISION-API-DESIGN.md) for its
 exact scope and checkout acceptance evidence.

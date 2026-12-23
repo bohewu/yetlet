@@ -1,4 +1,7 @@
-#![cfg(not(target_arch = "wasm32"))]
+#![cfg(any(
+    feature = "config-revision",
+    all(feature = "config", not(target_arch = "wasm32"))
+))]
 
 use std::cell::Cell;
 

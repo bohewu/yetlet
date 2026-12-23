@@ -39,6 +39,7 @@ auth-session = ["auth", "session"]
 session-redis = ["web", "tokio/macros", "tokio/rt-multi-thread", "tokio/sync", "tokio/time", "dep:redis", "dep:serde", "dep:serde_json", "dep:getrandom", "dep:sha2", "dep:subtle"]
 session-redis-tls = ["session-redis", "redis/tokio-rustls-comp", "dep:rustls"]
 config = ["dep:serde", "dep:toml", "dep:dotenvy", "dep:libc"]
+config-revision = []
 secrets = ["dep:secrecy"]
 secret-provider = ["config", "secrets"]
 signing = ["dep:openssl", "dep:openssl-sys", "dep:foreign-types", "dep:serde"]
@@ -214,7 +215,6 @@ required-features = ["config"]
 
 [[test]]
 name = "config_revision"
-required-features = ["config"]
 
 [[test]]
 name = "audit_event"

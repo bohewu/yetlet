@@ -24,6 +24,10 @@ Host and add an optional HTTP service with the published SDK.
 
 Begin with [Hello World](hello-world/README.md) for native SSR or [REST API](rest-api/README.md) for HTTP-only development. [Todo](todo-server/README.md) adds explicitly built WASM; [Session cart](cart-server/README.md) adds an opt-in server capability. The [developer documentation index](../docs/README.md) separates current guidance from retained milestone evidence.
 
+For a browser-only, source-checkout example of portable typed revision and
+structured event values, see [Configuration and Audit — local Wasm preferences](configuration-audit-wasm/README.md).
+This standalone sample owns its static page and in-memory configuration.
+
 ## Source-checkout startup
 
 With `web` and `html` enabled, use `App::new().page(...).serve().await` for
