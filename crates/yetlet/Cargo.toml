@@ -130,6 +130,10 @@ name = "auth_oauth2"
 required-features = ["auth-oauth2", "config"]
 
 [[example]]
+name = "auth_oauth2_device"
+required-features = ["auth-oauth2"]
+
+[[example]]
 name = "native_winit_foreground"
 required-features = ["native-winit"]
 

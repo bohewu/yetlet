@@ -1,6 +1,37 @@
-# OAuth 2.0 service clients and protected APIs
+# OAuth 2.0 device authorization, service clients and protected APIs
 
-**Source checkout only (YT-319).** Enable `auth-oauth2` for native `yetlet::auth::oauth2`. The two roles work independently. A confidential service uses Client Credentials to obtain a Bearer access token. A resource server authenticates Bearer tokens on selected Axum routes. Neither role needs a browser, OIDC, HTML or Session. For interactive sign-in, see the [OIDC guide](auth-oidc.md). This checkout leaves the published reader edition unchanged.
+**Source checkout only (YT-319).** Enable `auth-oauth2` for native `yetlet::auth::oauth2`. A device client asks a user to approve access, a confidential service uses Client Credentials, and a resource server authenticates Bearer tokens on selected Axum routes. These roles work independently of OIDC, HTML and Session. For interactive sign-in, see the [OIDC guide](auth-oidc.md). This checkout leaves the published reader edition unchanged.
+
+## Authorize a device from a CLI
+
+Use the [native CLI example](../examples/auth_oauth2_device.rs) with a provider that supports RFC 8628 and a public client registered for the device grant. Save this as `device.json`, substituting the provider's trusted HTTPS endpoints, client ID and allowed scopes. Supply `"scopes": []` to omit the scope parameter.
+
+```json
+{
+  "device_authorization_endpoint": "https://identity.example/device",
+  "token_endpoint": "https://identity.example/token",
+  "client_id": "report-terminal",
+  "scopes": ["reports.read"]
+}
+```
+
+From a private terminal at the checkout root, start authorization explicitly.
+
+```sh
+cargo run --locked -p yetlet --no-default-features --features auth-oauth2 --example auth_oauth2_device -- device.json
+```
+
+Open the displayed URI yourself on a trusted device. Check the provider's domain, enter the user code from your own terminal and review the requested access before approving. Keep the instructions private. The CLI opens no browser and prints no device or token credentials. It exits after approval, denial or expiry. Press Ctrl-C to cancel local polling.
+
+To try renewal, enable refresh for the registration and include any provider-required offline scope (for example, `offline_access`) in `scopes`. Run the same command with `--refresh-once` after `device.json`. This flag controls `refresh_enabled` in the example. With the flag, the CLI exchanges an issued refresh token once immediately after approval. If the provider issues none, authorization still succeeds. Without the flag, the client discards any refresh token. Grants live in memory only and the example drops them on exit.
+
+Public clients omit `client_secret_ref` and `client_auth`. Only for a confidential deployment that can protect a secret, add a `client_secret_ref` name to trusted settings and supply its value through `YT_OAUTH_CLIENT_SECRET`. The default `auto` selects Basic. Set `client_auth` to `client_secret_post` if required by the registration. Never ship a shared secret in a distributed CLI. Optional `provider_ca_pem` adds a trusted CA certificate.
+
+### Use the device grant in an application
+
+Construct `DeviceAuthorizationClient::new(config, secrets).await?` with a `DeviceAuthorizationConfig` and a secret provider. Call `client.begin().await?` on user request. Show `verification_uri()` and `user_code()` only to that user. If you offer the optional `verification_uri_complete()` shortcut, still show the code for comparison. Await `pending.poll()` once. The SDK observes the polling interval, handles pending and slow-down responses, and stops at the original deadline. Dropping the future cancels polling.
+
+Check the returned `DeviceGrant` deadline with `expires_at()`. Use `secret()` only for a trusted API request. With `refresh_enabled` set to true and `can_refresh()` true, call `grant.refresh().await?` to renew. A successful exchange replaces the access token and retains the previous refresh token if the provider omits a replacement. A failed or cancelled exchange retires the refresh credential. Start a new user-approved flow when renewal is unavailable and access expires. Your application owns identity, sessions and permission decisions.
 
 ## Run a service request
 
@@ -76,4 +107,4 @@ Build `ResourceServer::new(config, secrets).await?` once. Apply `api.protect(rou
 
 The `VerifiedAccessToken` extractor supplies a verified Principal, client ID, scopes and expiry. The [Auth](auth.md) identity uses the verified issuer and subject with authentication name `oauth2` and no tenant. Application code decides account admission, scope requirements and current resource permissions. For other native integrations, `api.validate(token).await` checks the credential directly. The caller then owns request parsing and enforcement.
 
-These profiles cover confidential service grants and Bearer access only. Authorization server operation, other grants, automatic token forwarding and production qualification are outside this slice. See the [YT-319 design](../../../docs/YT-319-OIDC-OAUTH2-DESIGN.md).
+Authorization server operation, additional grants, automatic token forwarding and production qualification are outside this slice. For the service and resource server profiles, see the [YT-319 design](../../../docs/YT-319-OIDC-OAUTH2-DESIGN.md).

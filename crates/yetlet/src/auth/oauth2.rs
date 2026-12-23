@@ -1,4 +1,4 @@
-//! Native OAuth 2.0 service clients and resource servers.
+//! Native OAuth 2.0 service clients, device authorization and resource servers.
 //!
 //! Configure the provider endpoints explicitly. The application selects trusted
 //! API destinations and authorizes each action using its own current policy.
@@ -34,6 +34,11 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod device;
+pub use device::{
+    DeviceAuthorizationClient, DeviceAuthorizationConfig, DeviceAuthorizationError, DeviceGrant,
+    PendingDeviceAuthorization,
+};
 mod jwt;
 #[cfg(test)]
 mod tests;
@@ -113,12 +118,20 @@ impl ServiceAccessToken {
 }
 
 fn endpoint(value: &str) -> Result<Url, OAuth2Error> {
+    let url = https_url(value)?;
+    if url.query().is_some() {
+        return Err(InvalidConfiguration);
+    }
+    Ok(url)
+}
+
+fn https_url(value: &str) -> Result<Url, OAuth2Error> {
     let url = Url::parse(value).map_err(|_| InvalidConfiguration)?;
     if !valid(value, 2048)
         || !value.is_ascii()
         || value.contains([' ', '\\'])
         || !value.split_once("://").is_some_and(|(_, rest)| {
-            let authority = rest.split('/').next().unwrap_or_default();
+            let authority = rest.split(['/', '?']).next().unwrap_or_default();
             !authority.is_empty() && !authority.contains('@')
         })
         || url.scheme() != "https"
@@ -126,7 +139,6 @@ fn endpoint(value: &str) -> Result<Url, OAuth2Error> {
         || !url.username().is_empty()
         || url.password().is_some()
         || url.fragment().is_some()
-        || url.query().is_some()
     {
         return Err(InvalidConfiguration);
     }
@@ -251,6 +263,12 @@ impl ClientCredentials {
             .request_async(&ProviderRequest(&self.http))
             .await
             .map_err(|_| Unavailable)?;
+        ServiceAccessToken::from_response(&response, started)
+    }
+}
+
+impl ServiceAccessToken {
+    fn from_response(response: &BasicTokenResponse, started: Instant) -> Result<Self, OAuth2Error> {
         let token = response.access_token();
         if response.token_type() != &BasicTokenType::Bearer
             || !bearer(token.secret())
