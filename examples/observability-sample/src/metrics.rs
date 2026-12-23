@@ -70,9 +70,14 @@ impl Metrics {
         record(self.duration.observe(&[], seconds));
     }
 
-    pub fn response(&self, outcome: &'static str, status: StatusCode) -> StatusCode {
+    pub fn response(
+        &self,
+        root: &tracing::Span,
+        outcome: &'static str,
+        status: StatusCode,
+    ) -> StatusCode {
         record(self.outcomes.inc(&[outcome]));
-        tracing::info!(target: "sample", event = "work", outcome);
+        tracing::info!(target: "sample", parent: root.id(), event = "work", outcome);
         status
     }
 

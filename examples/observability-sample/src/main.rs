@@ -1,4 +1,5 @@
 mod metrics;
+mod traces;
 
 use std::{
     error::Error,
@@ -14,15 +15,21 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use axum::{Router, extract::State, http::StatusCode, routing::get};
+use axum::{
+    Router,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    routing::get,
+};
 use tokio::{
     net::TcpListener,
     sync::{Semaphore, oneshot},
 };
-use tracing_subscriber::{filter::LevelFilter, prelude::*};
+use tracing::{Instrument, Span};
 use yetlet::{
     HostGroup,
     composition::{ReleaseCompletion, StartStatus},
+    distributed_tracing::{Destination, InboundPolicy, outgoing_traceparent},
     health::{Admission, DependencySpec, HealthRun, Readiness, Verdict},
     logging::{FieldPolicy, LogIdentity, Logging, RecordLimits, SinkLimits, SinkSpec},
     web::{App, WebHandle, WebHost},
@@ -33,6 +40,23 @@ use metrics::Metrics;
 const LOOPBACK: &str = "127.0.0.1:0";
 const BUDGET: Duration = Duration::from_secs(1);
 
+const LOG_POLICY: FieldPolicy = FieldPolicy {
+    targets: &["sample"],
+    events: &[
+        "started",
+        "work",
+        "worker",
+        "draining",
+        "metrics_update_failed",
+    ],
+    fields: &["outcome", "trace_id", "span_id"],
+};
+const LOG_LIMITS: SinkLimits = SinkLimits {
+    records: 64,
+    bytes: 64 * 1024,
+    operation_budget: BUDGET,
+};
+
 #[derive(Clone)]
 struct Sample {
     worker_up: Arc<AtomicBool>,
@@ -40,30 +64,83 @@ struct Sample {
 }
 
 impl Sample {
-    fn application<F>(&self, work: impl Fn() -> F + Clone + Send + Sync + 'static) -> WebHost
-    where
-        F: Future<Output = ()> + Send + 'static,
-    {
+    fn application(&self, worker: SocketAddr) -> Result<WebHost, reqwest::Error> {
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(Duration::from_secs(7))
+            .build()?;
         let slot = Arc::new(Semaphore::new(1));
         let sample = self.clone();
-        App::new()
+        Ok(App::new()
             .get("/work", move || async move {
+                // Public ingress ignores all supplied headers, even valid parents.
+                let root = traces::server("front", InboundPolicy::Restart, std::iter::empty());
                 let metrics = &sample.metrics;
+                let unavailable =
+                    || metrics.response(&root, "unavailable", StatusCode::SERVICE_UNAVAILABLE);
                 if !sample.worker_up.load(Ordering::Relaxed) {
-                    return metrics.response("unavailable", StatusCode::SERVICE_UNAVAILABLE);
+                    return unavailable();
                 }
                 let Ok(_permit) = slot.try_acquire() else {
-                    return metrics.response("busy", StatusCode::TOO_MANY_REQUESTS);
+                    return metrics.response(&root, "busy", StatusCode::TOO_MANY_REQUESTS);
                 };
                 let _active = metrics.begin();
                 let start = Instant::now();
-                work().await;
+                if !call_worker(&client, worker, &root).await {
+                    return unavailable();
+                }
                 metrics.completed(start.elapsed().as_secs_f64());
-                metrics.response("ok", StatusCode::OK)
+                metrics.response(&root, "ok", StatusCode::OK)
             })
             .into_host()
-            .with_address(LOOPBACK)
+            .with_address(LOOPBACK))
     }
+}
+
+async fn call_worker(client: &reqwest::Client, worker: SocketAddr, root: &Span) -> bool {
+    // The only approved destination is our own bound listener. Start with clean headers.
+    let mut request = client.get(format!("http://{worker}/execute"));
+    let child = if root.is_disabled() {
+        Span::none()
+    } else {
+        tracing::info_span!(target: "sample", parent: root, "send", otel.kind = "client")
+    };
+    if let Ok(Some(value)) = outgoing_traceparent(&child, Destination::Approved) {
+        request = request.header("traceparent", value);
+    }
+    request
+        .send()
+        .instrument(child)
+        .await
+        .is_ok_and(|r| r.status() == StatusCode::OK)
+}
+
+fn worker_routes<F>(work: impl Fn() -> F + Clone + Send + Sync + 'static) -> Router
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let slot = Arc::new(Semaphore::new(1));
+    Router::new().route(
+        "/execute",
+        get(move |headers: HeaderMap| async move {
+            let Ok(_permit) = slot.try_acquire() else {
+                return StatusCode::SERVICE_UNAVAILABLE;
+            };
+            // This demo trusts callers of its dedicated local listener. Loopback is not authentication.
+            let values = headers.get_all("traceparent").iter().map(|v| v.as_bytes());
+            let span = traces::server("worker", InboundPolicy::ContinueTrusted, values);
+            if tokio::time::timeout(Duration::from_secs(6), work().instrument(span.clone()))
+                .await
+                .is_err()
+            {
+                return StatusCode::SERVICE_UNAVAILABLE;
+            }
+            tracing::info!(target: "sample", parent: span.id(), event = "worker");
+            StatusCode::OK
+        }),
+    )
 }
 
 #[derive(Clone)]
@@ -100,10 +177,13 @@ async fn ready(State(probes): State<Probes>) -> StatusCode {
 }
 
 async fn serve(
-    app: WebHost,
+    worker_routes: Router,
     sample: Sample,
-    until: impl AsyncFnOnce(SocketAddr, SocketAddr) -> io::Result<()>,
+    until: impl AsyncFnOnce(SocketAddr, SocketAddr, SocketAddr) -> io::Result<()>,
 ) -> Result<(), Box<dyn Error>> {
+    let worker = TcpListener::bind(LOOPBACK).await?;
+    let worker_addr = worker.local_addr()?;
+    let app = sample.application(worker_addr)?;
     let handle = app.handle();
     let mut hosts = HostGroup::new().with_host(app).build()?;
     let listener = TcpListener::bind(LOOPBACK).await?;
@@ -121,7 +201,11 @@ async fn serve(
             health: HealthRun::new(&[DependencySpec::required("worker", 1_000)])?,
         });
 
-    // Keep probes available until the workload group finishes draining or rolling back.
+    // Keep both listeners available through Web Host drain or rollback.
+    let (close_worker, finished) = oneshot::channel::<()>();
+    let worker = axum::serve(worker, worker_routes).with_graceful_shutdown(async {
+        let _ = finished.await;
+    });
     let (close_probe, drained) = oneshot::channel::<()>();
     let probe = axum::serve(listener, routes).with_graceful_shutdown(async {
         let _ = drained.await;
@@ -136,7 +220,7 @@ async fn serve(
             tracing::info!(target: "sample", event = "started");
             tokio::select! {
                 result = &mut drive => result,
-                received = until(address, probe_addr) => {
+                received = until(address, probe_addr, worker_addr) => {
                     signal = received;
                     stop.request_shutdown();
                     tracing::info!(target: "sample", event = "draining");
@@ -146,13 +230,16 @@ async fn serve(
         } else {
             drive.await
         };
+        let _ = close_worker.send(());
         let _ = close_probe.send(());
         result.map_err(|_| io::Error::other("workload failed"))?;
         signal
     };
-    let (app_result, probe_result) = tokio::join!(application, async { probe.await });
+    let (app_result, probe_result, worker_result) =
+        tokio::join!(application, async { probe.await }, async { worker.await });
     app_result?;
-    Ok(probe_result?)
+    probe_result?;
+    Ok(worker_result?)
 }
 
 async fn run(worker_up: bool) -> Result<(), Box<dyn Error>> {
@@ -160,10 +247,11 @@ async fn run(worker_up: bool) -> Result<(), Box<dyn Error>> {
         worker_up: Arc::new(AtomicBool::new(worker_up)),
         metrics: Metrics::new()?,
     };
-    let app = sample.application(|| tokio::time::sleep(Duration::from_secs(5)));
-    serve(app, sample, async |app, probe| {
+    let worker = worker_routes(|| tokio::time::sleep(Duration::from_secs(5)));
+    serve(worker, sample, async |app, probe, worker| {
         eprintln!("Application http://{app}/work");
         eprintln!("Private http://{probe} (/health/live, /health/ready, /metrics)");
+        eprintln!("Worker http://{worker}/execute");
         eprintln!("Press Ctrl+C to drain");
         tokio::signal::ctrl_c().await
     })
@@ -181,34 +269,25 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let started = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
     let run_id = format!("{}-{}", std::process::id(), started.as_nanos());
     let identity = LogIdentity::new(env!("CARGO_PKG_NAME"), "local", &run_id)?;
-    let policy = FieldPolicy {
-        targets: &["sample"],
-        events: &["started", "work", "draining", "metrics_update_failed"],
-        fields: &["outcome"],
-    };
-    let stdout = SinkSpec::stdout(
-        "stdout",
-        SinkLimits {
-            records: 64,
-            bytes: 64 * 1024,
-            operation_budget: BUDGET,
-        },
-    );
+    let stdout = SinkSpec::stdout("stdout", LOG_LIMITS);
     let (mut owner, layer, status) =
-        Logging::prepare(identity, RecordLimits::default(), policy, vec![stdout])?;
-    // Both listeners run on this thread. Only this application scope captures events.
-    let subscriber = tracing_subscriber::registry().with(layer.with_filter(LevelFilter::INFO));
-    let _guard = tracing::subscriber::set_default(subscriber);
+        Logging::prepare(identity, RecordLimits::default(), LOG_POLICY, vec![stdout])?;
+    let provider = traces::provider().build();
+    // All listeners run on this thread. Scope both layers through the last handler.
+    let guard = tracing::subscriber::set_default(traces::subscriber(&provider, layer));
     let result = match owner.start_within(BUDGET) {
         Poll::Ready(Ok(())) => run(worker_up).await,
         Poll::Ready(Err(_)) | Poll::Pending => Err("logging unavailable".into()),
     };
+    drop(guard);
+    let trace_result = traces::finish(provider);
     match owner.shutdown_within(BUDGET) {
         ReleaseCompletion::Released(Ok(())) => {
             let sink = status.sinks()[0];
             if sink.rejected > 0 || sink.failed > 0 || sink.discarded > 0 {
                 eprintln!("Some best-effort log records were lost");
             }
+            trace_result?;
             result
         }
         ReleaseCompletion::Released(Err(_)) => Err("logging shutdown failed".into()),

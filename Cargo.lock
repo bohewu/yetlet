@@ -5264,9 +5264,12 @@ name = "yetlet-observability-sample"
 version = "1.0.0-rc.9"
 dependencies = [
  "axum",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "reqwest",
  "tokio",
  "tracing",
+ "tracing-opentelemetry",
  "tracing-subscriber",
  "yetlet",
 ]

@@ -166,6 +166,10 @@ can sequence these operations. Provider deadlines cannot interrupt arbitrary
 exporter callbacks. Trace delivery is best-effort and audit durability is a
 separate responsibility.
 
+The [integrated native observability sample](../examples/observability-sample/README.md)
+demonstrates local HTTP trace propagation and correlated JSON logs together
+with metrics and health. It uses checkout features.
+
 See the [YT-316 design and checkout qualification](YT-316-DISTRIBUTED-TRACING-DESIGN.md)
 for the verified scope. Network exporters and collectors, automatic Web
 instrumentation, Browser tracing, trace-state/baggage propagation, query UI and

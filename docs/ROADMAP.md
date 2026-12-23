@@ -86,12 +86,19 @@ correlation. Qualification passed 36 focused tests, 13 matching feature graphs,
 12 native and 6 Wasm checks, strict Clippy, formatting and docs. External OTLP,
 browser/CSP, Windows, production and publication remain separate gates.
 
-The next separate delivery is the integrated sample extension (YT-323). It
-should demonstrate front-to-worker loopback propagation and correlated
-structured logs while preserving metrics, readiness, liveness, failure/recovery
-and drain. Require local tests, CLI smoke and independent review. The application
-owns sampling, limits and lifecycle. Later Audit, Configuration, OIDC, Admin UI
-and Management Client evaluations remain gated by demonstrated reusable demand.
+The integrated sample extension (YT-323) is Done at local checkout scope.
+The [sample](../examples/observability-sample/README.md) demonstrates front-to-worker
+loopback propagation and correlated structured logs alongside metrics,
+readiness, liveness, failure/recovery and drain. Three native tests and two CLI
+runs passed, with ten JSON lines, two correlated pairs with distinct span IDs,
+two SIGINT exits of 0 and six rebound ports. Locked build, strict Clippy,
+formatting and docs passed. Independent review passed with zero issues or
+required followups. Sampling, limits and lifecycle remain application-owned.
+External export, browser/CSP, Windows, production and publication remain
+separate gates. Audit (YT-317) remains a queued evaluation, blocked pending
+demonstrated reusable demand and the existing review gate. Configuration,
+OIDC, Admin UI and Management Client evaluations remain gated by demonstrated
+reusable demand.
 
 Maintain empty-default Core, optional dependencies and application-owned
 policy, with deployment and management presentation independent from the SDK.
