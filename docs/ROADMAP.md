@@ -76,8 +76,22 @@ and dependency-down CLI runs passed, including seven approved JSON lines,
 SIGINT exit 0 and four rebound ports. Locked build, strict Clippy, formatting
 and docs passed. Independent review passed with zero issues or required
 followups. The sample uses a synthetic dependency and stdout. Publication
-remains a separate gate. Distributed Tracing (YT-316) is the next evaluation
-after owner authorization. Extend the sample only when YT-316 is qualified.
+remains a separate gate.
+
+Distributed Tracing (YT-316) is Done at design and locally qualified native
+first-slice scope after independent design and implementation review passed
+with zero issues or required followups. The [tracing checkpoint](YT-316-DISTRIBUTED-TRACING-DESIGN.md#native-implementation-checkpoint--2026-12-23)
+records bounded W3C context selection, approved propagation and selected log
+correlation. Qualification passed 36 focused tests, 13 matching feature graphs,
+12 native and 6 Wasm checks, strict Clippy, formatting and docs. External OTLP,
+browser/CSP, Windows, production and publication remain separate gates.
+
+The next separate delivery is the integrated sample extension (YT-323). It
+should demonstrate front-to-worker loopback propagation and correlated
+structured logs while preserving metrics, readiness, liveness, failure/recovery
+and drain. Require local tests, CLI smoke and independent review. The application
+owns sampling, limits and lifecycle. Later Audit, Configuration, OIDC, Admin UI
+and Management Client evaluations remain gated by demonstrated reusable demand.
 
 Maintain empty-default Core, optional dependencies and application-owned
 policy, with deployment and management presentation independent from the SDK.

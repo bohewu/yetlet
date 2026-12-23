@@ -45,6 +45,7 @@
 //! | `signing` | Optional native signing/verifying API with caller-owned trust and OpenSSL prerequisites |
 //! | `actions` | Transport-neutral commands/executors with implementation-owned errors; no serialization dependency |
 //! | `actions-http` | Enables `actions`; shared HTTP action errors and serializable wire envelopes |
+//! | `distributed-tracing` | Experimental native traceparent selection and span correlation with application-owned tracing |
 //! | `health` | Experimental native readiness evaluation with application-owned admission and dependency checks |
 //! | `logging` | Experimental native structured logging with application-owned tracing |
 //! | `management` | Experimental `management::v1` provider replies for authorized, read-only management data |
@@ -89,6 +90,8 @@ pub mod composition;
 pub use composition::{Host, HostGroup, ResourceGroup};
 #[cfg(all(feature = "config", not(target_arch = "wasm32")))]
 pub mod config;
+#[cfg(all(feature = "distributed-tracing", not(target_arch = "wasm32")))]
+pub mod distributed_tracing;
 #[cfg(all(feature = "health", not(target_arch = "wasm32")))]
 pub mod health;
 #[cfg(feature = "html")]
