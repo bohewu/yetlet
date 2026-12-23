@@ -1,6 +1,6 @@
 # Yetlet Architecture
 
-**Status:** Experimental. **Published SDK:** `1.0.0-rc.8` (`yetlet` / `yetlet-browser`).
+**Status:** Experimental. **Published SDK:** `1.0.0-rc.9` (`yetlet` / `yetlet-browser`).
 **Published CLI:** `0.4.4` (`yetlet-cli`).
 [Release readiness](RELEASE-READINESS.md) links the accepted publication records.
 M0–M9 implementation, selected M10 qualification and five application-owned
@@ -31,6 +31,7 @@ package with its defaults disabled.
 | Optional View / HTML | Shared owned HTML/DOM values and pure serializer; no semantic dependency on lifecycle and no native scene-graph claim. |
 | Optional Web | App, WebHost and native HTTP integration; Web API without HTML, SSR with web + html. Caller-runtime and owned-thread drivers use the same lifecycle rules. |
 | Optional commands / state helpers | Neutral actions with executor-specific errors, target-neutral actions-http envelopes, local reactive graph and separately optional native command/snapshot bridge. |
+| Optional management | Checked v1 provider responses via `management`; transport, observation, authorization and lifecycle remain application-owned. |
 | Optional native integrations | Winit, UDP, native wgpu and existing auxiliary services; feature combinations expose capabilities while runtime plans enforce ownership/affinity. |
 | yetlet-browser | Existing separate browser adapters; DOM selects view and HTTP actions select actions-http, without enabling native Web. |
 

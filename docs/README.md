@@ -2,7 +2,7 @@
 
 Start with the [native SSR quickstart](../README.md#start-with-native-ssr), then
 choose a [runnable sample](SAMPLES.md). The two-package
-[SDK `1.0.0-rc.8`](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13)
+[SDK `1.0.0-rc.9`](SDK-RC9-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-23)
 and independent [CLI `0.4.4`](CLI-044-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-22)
 are published on crates.io with matching Experimental GitHub pre-releases.
 The first-app instructions and selected reader sources use the edition pinned
@@ -27,10 +27,11 @@ and distribution versus qualification to [Release readiness](RELEASE-READINESS.m
   [Style Showcase checkout sample](../examples/style-showcase/README.md).
 
 - [Troubleshooting common problems](TROUBLESHOOTING.md): symptom → possible cause → correction → existing guide.
-- [Build your first Yetlet app](FIRST-APP.md): CLI0.4.4 → protected standalone project → SDK1.0.0-rc.8 → app lock/cache → first build/run with `App::serve()`. The optional
+- [Build your first Yetlet app](FIRST-APP.md): CLI0.4.4 → protected standalone project → SDK1.0.0-rc.9 → app lock/cache → first build/run with `App::serve()`. The optional
   [static-export path](FIRST-APP.md#next-export-a-static-site) uses a separate example.
 - [Build a browser-only Yetlet app](BROWSER-APP.md): published CLI/SDK → explicit tool and lock preparation → local state/events → build/preview/watch → static ship directory.
 - [Write Views and reusable components](VIEW-COMPONENTS.md): typed data → functions → lists/conditions → existing SSR handler.
+- [Application management v1](../crates/yetlet/guides/management.md): opt-in checked provider response values and application-owned transport and policy.
 - [Opt-in integration quick reference](OPT-IN-QUICK-REFERENCE.md): package/feature → startup API/options → consumer settings/defaults.
 - [Settings, options and logging](SETTINGS-OPTIONS-LOGGING.md): startup loading → validation → typed options → native state and application-owned diagnostics, using existing examples.
 - [Integration guide template](GUIDE-TEMPLATE.md): prerequisites → minimal integration → expected result → configuration/errors → API reference.
