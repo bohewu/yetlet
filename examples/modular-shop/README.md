@@ -38,6 +38,74 @@ This is **not** a payment gateway, financial ledger, production identity provide
 
 This advanced lifecycle example keeps a native Tokio `TcpListener` and `axum::serve(...).with_graceful_shutdown(...)` so Ctrl-C drains requests and their transactional work before application teardown. These listener and shutdown controls require native Axum integration beyond simple `App::serve()` / `App::serve_on()` startup.
 
+## Optional checkout configuration and audit (YT-318 / YT-317)
+
+Select the app-only `checkout-configuration` feature to validate revisioned
+order limits with a real authenticated checkout. The default app retains
+schema 1 and its original behavior. The feature binary migrates its selected
+database to schema 2 with unlimited defaults. Stop other writers before the
+migration and select a disposable database. The default binary refuses the
+newer schema on startup.
+
+Start the feature-enabled app from the repository root and sign in with the
+synthetic login provided by the existing Shop application.
+
+```sh
+export YETLET_SHOP_DB=target/shop-checkout-configuration-case.sqlite3
+cargo run --locked -p yetlet-modular-shop --features checkout-configuration
+```
+
+In a second local operator terminal, use the same database path and feature.
+Preview a maximum of two total units and 3000 cents per new order.
+
+```sh
+cargo run --locked -p yetlet-modular-shop --features checkout-configuration -- checkout-policy show
+cargo run --locked -p yetlet-modular-shop --features checkout-configuration -- checkout-policy preview 2 3000
+```
+
+Review the projected changes and substitute the returned `expected_revision`
+for `REVISION` when approving the exact intent.
+
+```sh
+cargo run --locked -p yetlet-modular-shop --features checkout-configuration -- checkout-policy apply 'REVISION' 2 3000
+cargo run --locked -p yetlet-modular-shop --features checkout-configuration -- checkout-policy audit
+```
+
+Add the Rust book with its current 3999-cent price. Checkout rejects the new
+order with HTTP 409 and retains the cart and stock. The total quantity and
+actual current order value are checked inside the existing checkout transaction.
+Use a fresh preview/apply with `2 unlimited` to permit that order; `unlimited`
+for both fields restores the original behavior. Unit limits range from 1 to
+1000 and value limits from 1 to 10000000 cents. Replays of already committed
+checkout keys return their existing order even when policy has changed.
+
+The local command is authorized through the selected application database's
+filesystem access. Customer Session credentials and form inputs do not grant
+configuration edit authority. Show/preview/audit open existing data read-only;
+the apply command binds explicit approval to the supplied revision and typed
+limits, without a persisted approval workflow. The store rechecks the scope
+and generation inside an Immediate transaction and rejects stale changes.
+An unchanged apply retains the generation and records no event. A committed
+change and its required history append share the transaction.
+
+The latest-50 audit projection records a local operator authority class,
+action, target, committed outcome, scoped revision correlation, timestamp and
+changed limit fields. No customer identity, cart data, login code or raw error
+payload enters the projection. An audit append failure prevents configuration
+mutation. Reconcile output loss or unknown commit results with authorized
+readback. The application owns storage, authorization and retention. The
+revision namespace covers the existing logical database across normal reopen;
+direct edits, restored backups and duplicated database identities require
+discarding pending plans. No distributed coordination or external audit sink
+is selected.
+
+```sh
+cargo test --locked -p yetlet-modular-shop --features checkout-configuration --all-targets
+```
+
+See the [application case assessment](../../docs/YT-317-318-APPLICATION-CASES.md)
+for the comparison with Issue Tracker intake configuration.
+
 ## Verify
 
 ```bash

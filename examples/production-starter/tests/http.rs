@@ -112,6 +112,278 @@ fn fixture() -> (tempfile::TempDir, Store, Arc<AtomicBool>, Router) {
     (directory, store, readiness, router)
 }
 
+#[cfg(feature = "intake-configuration")]
+fn intake_command(path: &std::path::Path, args: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_yetlet-production-starter"));
+    command
+        .env_clear()
+        .env("APP_ENVIRONMENT", "Production")
+        .env("APP_DATABASE__PATH", path)
+        .env("APP_SERVICE__API_TOKEN", TOKEN)
+        .arg("intake")
+        .args(args);
+    command
+}
+
+#[cfg(feature = "intake-configuration")]
+fn intake_json(path: &std::path::Path, args: &[&str]) -> Value {
+    let output = intake_command(path, args).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains(TOKEN));
+    serde_json::from_str(&stdout).unwrap()
+}
+
+#[tokio::test]
+#[cfg(feature = "intake-configuration")]
+async fn operator_intake_configuration_controls_the_existing_issue_api_and_audits_commits() {
+    let (directory, store, _, router) = fixture();
+    let path = directory.path().join("issues.sqlite3");
+    let original = intake_json(&path, &["show"]);
+    let base = original["revision"].as_str().unwrap();
+    assert_eq!(
+        original["policy"],
+        serde_json::json!({"accepting": true, "max_active": null})
+    );
+    let preview = intake_json(&path, &["preview", "paused", "2"]);
+    assert_eq!(preview, intake_json(&path, &["preview", "paused", "2"]));
+    assert_eq!(preview["base_revision"], base);
+    assert_eq!(preview["changes"].as_array().unwrap().len(), 2);
+    assert_eq!(intake_json(&path, &["show"]), original);
+    assert_eq!(intake_json(&path, &["audit"]), serde_json::json!([]));
+    let bad = intake_command(&path, &["preview", "open", "PRIVATE_INPUT_MARKER"])
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+    assert!(!String::from_utf8_lossy(&bad.stderr).contains("PRIVATE_INPUT_MARKER"));
+    let missing = directory.path().join("missing.sqlite3");
+    assert!(
+        !intake_command(&missing, &["preview", "paused", "2"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(!missing.exists());
+
+    let applied = intake_json(&path, &["apply", base, "paused", "2"]);
+    assert_eq!(applied["status"], "committed");
+    let paused = applied["snapshot"]["revision"].as_str().unwrap();
+    assert_ne!(paused, base);
+    let proposal = serde_json::json!({"title":"New issue", "body":"Details"});
+    assert_eq!(
+        api(&router, "POST", "/api/issues", proposal.clone())
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let (status, headers, page) = call(&router, "GET", "/", &[], "").await;
+    assert_eq!(status, StatusCode::OK);
+    let cookie = headers["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let csrf = hidden(&page, "csrf");
+    let (status, _, page) = call(
+        &router,
+        "POST",
+        "/issues",
+        &[
+            ("cookie", cookie),
+            ("content-type", "application/x-www-form-urlencoded"),
+        ],
+        format!("csrf={csrf}&title=Paused+form&body=Details"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(page.contains("New issue intake is paused"));
+    assert!(store.list().await.unwrap().is_empty());
+    assert!(
+        !intake_command(&path, &["apply", base, "open", "unlimited"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(
+        intake_json(&path, &["apply", paused, "paused", "2"])["status"],
+        "unchanged"
+    );
+    let history = intake_json(&path, &["audit"]);
+    let event = &history[0];
+    assert_eq!(history.as_array().unwrap().len(), 1);
+    assert_eq!(event["actor"], "local_operator");
+    assert_eq!(event["action"], "change_intake_policy");
+    assert_eq!(event["target"], "issue_intake");
+    assert_eq!(event["outcome"], "committed");
+    assert_eq!(event["correlation"], paused);
+    assert_eq!(event["before"], original["policy"]);
+    assert_eq!(event["after"], preview["proposed"]);
+
+    let resumed = intake_json(&path, &["apply", paused, "open", "1"]);
+    let current = resumed["snapshot"]["revision"].as_str().unwrap();
+    assert_eq!(
+        api(&router, "POST", "/api/issues", proposal.clone())
+            .await
+            .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        api(&router, "POST", "/api/issues", proposal.clone())
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let issue = store.list().await.unwrap().remove(0);
+    store
+        .set_status(
+            issue.id,
+            yetlet_production_starter::store::IssueStatus::Closed,
+            issue.version,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        api(&router, "POST", "/api/issues", proposal).await.0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        api(&router, "POST", "/api/intake", serde_json::json!({}))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(intake_json(&path, &["show"])["revision"], current);
+    let reopened = Store::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .create("Blocked by retained policy".into(), "".into())
+            .await,
+        Err(yetlet_production_starter::store::StoreError::IntakeLimit)
+    );
+    assert_eq!(intake_json(&path, &["audit"]).as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+#[cfg(feature = "intake-configuration")]
+async fn operator_intake_apply_is_scoped_serialized_and_rolls_back_when_audit_cannot_append() {
+    let (directory, _store, _, _) = fixture();
+    let path = directory.path().join("issues.sqlite3");
+    let other = directory.path().join("other.sqlite3");
+    Store::open(&other).unwrap();
+    let original = intake_json(&path, &["show"]);
+    let base = original["revision"].as_str().unwrap();
+    assert_ne!(intake_json(&other, &["show"])["revision"], base);
+    assert!(
+        !intake_command(&other, &["apply", base, "paused", "2"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection.execute_batch("CREATE TRIGGER reject_intake_audit BEFORE INSERT ON intake_audit BEGIN SELECT RAISE(ABORT, 'test rejection'); END;").unwrap();
+    assert!(
+        !intake_command(&path, &["apply", base, "paused", "2"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(intake_json(&path, &["show"]), original);
+    assert_eq!(intake_json(&path, &["audit"]), serde_json::json!([]));
+    connection
+        .execute_batch("DROP TRIGGER reject_intake_audit")
+        .unwrap();
+    drop(connection);
+
+    use std::process::Stdio;
+    let one = intake_command(&path, &["apply", base, "paused", "2"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let two = intake_command(&path, &["apply", base, "open", "3"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let results = [
+        one.wait_with_output().unwrap(),
+        two.wait_with_output().unwrap(),
+    ];
+    assert_eq!(
+        results
+            .iter()
+            .filter(|output| output.status.success())
+            .count(),
+        1
+    );
+    let failure = results
+        .iter()
+        .find(|output| !output.status.success())
+        .unwrap();
+    assert!(String::from_utf8_lossy(&failure.stderr).contains("stale"));
+    let history = intake_json(&path, &["audit"]);
+    assert_eq!(history.as_array().unwrap().len(), 1);
+    assert_eq!(history[0]["after"], intake_json(&path, &["show"])["policy"]);
+    let current = intake_json(&path, &["show"]);
+    let restored = intake_json(
+        &path,
+        &[
+            "apply",
+            current["revision"].as_str().unwrap(),
+            "open",
+            "unlimited",
+        ],
+    );
+    assert_eq!(restored["snapshot"]["policy"], original["policy"]);
+    assert_ne!(restored["snapshot"]["revision"], base);
+    assert!(
+        !intake_command(&path, &["apply", base, "paused", "2"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
+        .execute("UPDATE intake_policy SET revision=?1", [i64::MAX])
+        .unwrap();
+    let exhausted = intake_json(&path, &["show"]);
+    let failed = intake_command(
+        &path,
+        &[
+            "apply",
+            exhausted["revision"].as_str().unwrap(),
+            "paused",
+            "2",
+        ],
+    )
+    .output()
+    .unwrap();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("exhausted"));
+    assert_eq!(intake_json(&path, &["show"]), exhausted);
+    assert_eq!(intake_json(&path, &["audit"]).as_array().unwrap().len(), 2);
+    connection
+        .execute(
+            "UPDATE intake_audit SET correlation='PRIVATE_AUDIT_MARKER' WHERE revision=(SELECT max(revision) FROM intake_audit)",
+            [],
+        )
+        .unwrap();
+    let damaged = intake_command(&path, &["audit"]).output().unwrap();
+    assert!(!damaged.status.success());
+    assert!(!String::from_utf8_lossy(&damaged.stdout).contains("PRIVATE_AUDIT_MARKER"));
+    assert!(!String::from_utf8_lossy(&damaged.stderr).contains("PRIVATE_AUDIT_MARKER"));
+}
+
 async fn call(
     router: &Router,
     method: &str,

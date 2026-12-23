@@ -406,3 +406,12 @@ On Linux x86_64 with Cargo 1.99.0, `cargo xtask check docs` passed (29 required
 documents and 319 backlog items). `git diff --check` and scoped UTF-8,
 whitespace, EOF, Markdown fence and relative-link checks passed. No runtime
 behavior changed or was exercised.
+
+## Subsequent application case evaluation
+
+The owner subsequently selected two independent working application cases.
+See [the application case reassessment](YT-317-318-APPLICATION-CASES.md) for
+revisioned issue intake and checkout configuration, typed validation,
+preview/apply comparison, conflict and audit evidence, and the resulting
+extraction admission assessment. This historical review retains its original
+source and design-only scope.

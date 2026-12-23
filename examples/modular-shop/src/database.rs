@@ -16,6 +16,9 @@ use tokio::sync::Semaphore;
 use crate::UserId;
 
 const MIGRATION_1: &str = include_str!("../migrations/0001_init.sql");
+#[cfg(feature = "checkout-configuration")]
+const SCHEMA_VERSION: i64 = 2;
+#[cfg(not(feature = "checkout-configuration"))]
 const SCHEMA_VERSION: i64 = 1;
 const MAX_DB_OPERATIONS: usize = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
@@ -57,6 +60,8 @@ pub enum DatabaseError {
     InvalidQuantity,
     UnknownProduct,
     OutOfStock,
+    #[cfg(feature = "checkout-configuration")]
+    CheckoutLimit,
     Overflow,
     WorkerUnavailable,
 }
@@ -72,13 +77,18 @@ impl std::fmt::Display for DatabaseError {
                     "database schema version {version} is newer than supported"
                 )
             }
-            Self::SchemaMismatch => formatter.write_str("database schema does not match version 1"),
+            Self::SchemaMismatch => write!(
+                formatter,
+                "database schema does not match version {SCHEMA_VERSION}"
+            ),
             Self::NotFound => formatter.write_str("order was not found"),
             Self::Forbidden => formatter.write_str("order belongs to another user"),
             Self::EmptyCart => formatter.write_str("cart is empty"),
             Self::InvalidQuantity => formatter.write_str("cart quantity is invalid"),
             Self::UnknownProduct => formatter.write_str("cart references an unknown product"),
             Self::OutOfStock => formatter.write_str("one or more products are out of stock"),
+            #[cfg(feature = "checkout-configuration")]
+            Self::CheckoutLimit => formatter.write_str("order exceeds the current checkout limits"),
             Self::Overflow => formatter.write_str("order total overflowed"),
             Self::WorkerUnavailable => formatter.write_str("blocking database worker unavailable"),
         }
@@ -297,6 +307,8 @@ impl Database {
 
             let mut resolved = Vec::with_capacity(lines.len());
             let mut total = 0_u32;
+            #[cfg(feature = "checkout-configuration")]
+            let mut units = 0_u32;
             for (product_id, quantity) in lines {
                 if quantity == 0 || quantity > 20 {
                     return Err(DatabaseError::InvalidQuantity);
@@ -320,7 +332,17 @@ impl Database {
                             .ok_or(DatabaseError::Overflow)?,
                     )
                     .ok_or(DatabaseError::Overflow)?;
+                #[cfg(feature = "checkout-configuration")]
+                { units = units.checked_add(u32::from(quantity)).ok_or(DatabaseError::Overflow)?; }
                 resolved.push((product, quantity));
+            }
+
+            // A retry of an already committed checkout returned above. New
+            // orders are checked against the current store-owned limits under
+            // the same transaction that controls inventory and order insertion.
+            #[cfg(feature = "checkout-configuration")]
+            if !crate::checkout_configuration::current(&transaction)?.permits(units, total) {
+                return Err(DatabaseError::CheckoutLimit);
             }
 
             transaction.execute(
@@ -426,19 +448,31 @@ fn open_connection(path: &Path) -> Result<Connection, DatabaseError> {
 }
 
 fn migrate(connection: &mut Connection) -> Result<(), DatabaseError> {
-    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version > SCHEMA_VERSION {
-        return Err(DatabaseError::UnsupportedSchema(version));
+    // Preserve the existing file when this binary cannot support its schema.
+    // Journal mode is persistent and cannot be undone by an invalid migration.
+    let observed: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if !(0..=SCHEMA_VERSION).contains(&observed) {
+        return Err(DatabaseError::UnsupportedSchema(observed));
     }
     let _: String = connection.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
-    if version == 0 {
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute_batch(MIGRATION_1)?;
-        transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        transaction.commit()?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version: i64 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    match version {
+        0 => transaction.execute_batch(MIGRATION_1)?,
+        #[cfg(feature = "checkout-configuration")]
+        1 => verify_domain_schema(&transaction)?,
+        SCHEMA_VERSION => verify_schema(&transaction)?,
+        other => return Err(DatabaseError::UnsupportedSchema(other)),
     }
-    verify_schema(connection)
+    if version < SCHEMA_VERSION {
+        #[cfg(feature = "checkout-configuration")]
+        transaction.execute_batch(crate::checkout_configuration::MIGRATION)?;
+        transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        verify_schema(&transaction)?;
+    }
+    transaction.commit()?;
+    Ok(())
 }
 
 fn table_columns(connection: &Connection, table: &str) -> Result<Vec<String>, DatabaseError> {
@@ -449,7 +483,19 @@ fn table_columns(connection: &Connection, table: &str) -> Result<Vec<String>, Da
         .map_err(Into::into)
 }
 
-fn verify_schema(connection: &Connection) -> Result<(), DatabaseError> {
+pub(crate) fn verify_schema(connection: &Connection) -> Result<(), DatabaseError> {
+    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version != SCHEMA_VERSION {
+        return Err(DatabaseError::SchemaMismatch);
+    }
+    verify_domain_schema(connection)?;
+    #[cfg(feature = "checkout-configuration")]
+    crate::checkout_configuration::verify_schema(connection)
+        .map_err(|_| DatabaseError::SchemaMismatch)?;
+    Ok(())
+}
+
+fn verify_domain_schema(connection: &Connection) -> Result<(), DatabaseError> {
     let products = table_columns(connection, "products")?;
     let orders = table_columns(connection, "orders")?;
     let lines = table_columns(connection, "order_lines")?;

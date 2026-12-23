@@ -345,6 +345,10 @@ fn store_failure(error: StoreError) -> (StatusCode, &'static str) {
             StatusCode::CONFLICT,
             "Issue changed; reload before trying again",
         ),
+        #[cfg(feature = "intake-configuration")]
+        StoreError::IntakePaused => (StatusCode::CONFLICT, "New issue intake is paused"),
+        #[cfg(feature = "intake-configuration")]
+        StoreError::IntakeLimit => (StatusCode::CONFLICT, "Active issue intake limit reached"),
         StoreError::Unavailable => (
             StatusCode::SERVICE_UNAVAILABLE,
             "Issue storage is unavailable",
