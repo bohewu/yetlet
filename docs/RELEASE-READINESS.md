@@ -358,6 +358,57 @@ readback later confirmed both versions are non-yanked. The
 [RC.8 publication record](SDK-RC8-HOSTED-RECORD.md) retains the signed
 publication and the Native and Browser CLI consumer results.
 
+### SDK 1.0.0-rc.9 hosted qualification
+
+The `v1.0.0-rc.9` tag resolves to candidate
+`a78d641843e77fd0256fc7dc88d3f30b86ce93c7`, tree
+`927b0a49ed89b018393ce30bff89da109bbd2e77`, matching the independently
+reviewed head of [PR #174](https://github.com/bohewu/yetlet/pull/174).
+The additive Experimental `management` feature provides checked v1 provider
+responses with an optional Serde dependency. Existing Core and Browser defaults
+and public APIs retain their prior behavior. Application authorization,
+transport, sampling and lifecycle remain application-owned.
+
+Candidate master CI passed Rust 1.99 MSRV, native tests, samples, Chrome
+runtime suites, documentation and Rust CodeQL.
+[Master Rust CI](https://github.com/bohewu/yetlet/actions/runs/51271926671) ·
+[Master documentation](https://github.com/bohewu/yetlet/actions/runs/51271926469) ·
+[Master CodeQL](https://github.com/bohewu/yetlet/actions/runs/51271926507).
+The PR's Rust CodeQL job succeeded. Its aggregate code-scanning summary was
+neutral because three non-Rust configurations from the base were absent.
+
+The unsigned build verified the two SDK packages in dependency order. The
+byte digests match the unsigned provenance and checksum manifest. The
+independent original evidence verifier confirmed decryption, inventory and
+the complete original private manifest.
+[Unsigned package build](https://github.com/bohewu/yetlet/actions/runs/51275044980/attempts/1) ·
+[Original evidence verification](https://github.com/bohewu/yetlet/actions/runs/51275953524/attempts/1).
+
+| Unsigned package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `yetlet-1.0.0-rc.9.crate` | 397510 | `ca1ea0b700364de3fd8648ad1a657d533efbdca1716da6a1b2448d0c75222b18` |
+| `yetlet-browser-1.0.0-rc.9.crate` | 54299 | `f49f8a6675553f60fffa4fbaa7c6e09b4cb5e7b9e2102bd4093e53e8a532f6ba` |
+
+The pre-commit local rehearsal used the same reviewed package inputs on
+Ubuntu x86-64 with Rust 1.99.0. Its archives differ from the hosted archives
+only in Cargo VCS metadata and the Browser lock's corresponding Core checksum.
+Nine unpacked Core `management` tests passed, and an external consumer
+compiled the packaged Browser DOM adapter with Core View for
+`wasm32-unknown-unknown`. Earlier checked-source integration trials demonstrated
+two independent providers, mixed versions and rollback with an unchanged
+consumer. The final namespace validation correction received focused tests
+and independent re-review; the previous provider trials covered unchanged
+baseline capabilities. The nineteen source lock updates preserve registry
+versions, checksums and dependency edges.
+
+Both hosted package locks reported zero RustSec vulnerabilities and warnings
+using advisory database revision `e333f6553aec20a43f15246f83b2054bc0b64ca2`.
+The existing example-dependency exclusion does not cover any packaged `rsa`
+dependency. The unpublished candidate Core yank status is checked after
+registry publication. The accepted support scope remains Experimental.
+Signing, independent signature verification, publication and the registry
+consumer and Reader Edition closeout are separate gates.
+
 ## CLI 0.4.4 hosted qualification
 
 Tag `yetlet-cli-v0.4.4` resolves to `9a6e181330189e4f8a74ec8df646bd1871603cb4`.

@@ -29,6 +29,18 @@ focused verification and review on its independent CLI release track.
   records the local scope. Consumer migration and release approval remain
   separate. The published SDK `1.0.0-rc.8` pin is unchanged.
 
+### Queued optional application capability evaluations
+
+After verified SDK rc.9 publication, adoption by both independent management
+providers and consumer compatibility qualification, evaluate Logging (YT-313),
+Metrics (YT-314) and Health (YT-315), in that order. Distributed Tracing,
+Audit, Configuration, OIDC and Admin UI (YT-316–320) follow as actual shared
+consumer demand is demonstrated. The [backlog](BACKLOG.md#queued-optional-application-capabilities)
+records the review and entry gates. Each proposed design requires independent
+review before an implementation decision. Maintain empty-default Core,
+optional dependencies and application-owned policy, with deployment and
+management presentation independent from the SDK.
+
 ## M28 — Composable Application and Multi-Host Research
 
 **The original M28 research preceded the released feature-first SDK.** The
