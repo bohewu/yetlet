@@ -23,16 +23,16 @@ Rust Views with optional browser WASM when a screen needs local interaction.
 
 ## Current published releases
 
-**Published SDK:** `1.0.0-rc.8` (`yetlet` / `yetlet-browser`).
+**Published SDK:** `1.0.0-rc.9` (`yetlet` / `yetlet-browser`).
 **Published CLI:** `0.4.4` (`yetlet-cli`).
-The [SDK publication record](docs/SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13)
+The [SDK publication record](docs/SDK-RC9-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-23)
 and [CLI publication record](docs/CLI-044-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-22)
 retain exact GitHub/crates.io archives, signatures and consumer evidence. The SDK
 uses an empty Core feature default and exposes native HTTP through `yetlet::web`.
 The independent CLI builds against Core SDK `1.0.0-rc.8` and retains the alpha.8
 source-export snapshot. It resolves each app's SDK separately, writes exact
 pins and locks, and generates native startup
-for SDK `1.0.0-rc.8` with `web` and `html`. The SDK also offers
+for SDK `1.0.0-rc.9` with `web` and `html`. The SDK also offers
 [opt-in hybrid TLS 1.3 key agreement](crates/yetlet/guides/server-axum.md#enable-hybrid-post-quantum-key-agreement)
 for managed HTTPS. Managed HTTPS now defaults to 1,024 accepted connections
 per listener and a 10-second HTTP/1 request-header deadline. See the
@@ -47,6 +47,9 @@ search and paging with optional app-owned Wasm and Vue trackers.
 SDK rc.8 restores fresh dependency resolution and adds opt-in
 [TLS policy selection per SNI name](crates/yetlet/guides/server-axum.md#choose-a-key-exchange-policy-per-dns-name)
 for managed HTTPS. The previously available TLS constructors keep their behavior.
+SDK rc.9 introduces the opt-in [application management v1 capability](crates/yetlet/guides/management.md)
+for checked provider responses, with transport, authorization and sampling owned
+by the application.
 The CLI's opt-in native/browser Style templates
 use a private app CSS generator. The original Style walkthroughs retain their
 explicit SDK alpha.7 selection.
@@ -57,12 +60,12 @@ before release closeout. Development manifest changes alone do not promote it.
 
 ## Start with native SSR
 
-**Experimental release candidate.** This quickstart uses SDK `1.0.0-rc.8` and the
+**Experimental release candidate.** This quickstart uses SDK `1.0.0-rc.9` and the
 independently versioned CLI `0.4.4`. The SDK is available
 on crates.io:
-[`yetlet`](https://crates.io/crates/yetlet/1.0.0-rc.8) and
-[`yetlet-browser`](https://crates.io/crates/yetlet-browser/1.0.0-rc.8), version
-`1.0.0-rc.8`. The [matching GitHub pre-release](https://github.com/bohewu/yetlet/releases/tag/v1.0.0-rc.8)
+[`yetlet`](https://crates.io/crates/yetlet/1.0.0-rc.9) and
+[`yetlet-browser`](https://crates.io/crates/yetlet-browser/1.0.0-rc.9), version
+`1.0.0-rc.9`. The [matching GitHub pre-release](https://github.com/bohewu/yetlet/releases/tag/v1.0.0-rc.9)
 contains the archives and verification material. To create a standalone app,
 follow [Build your first Yetlet app](docs/FIRST-APP.md). The independently
 published CLI `0.4.4` creates apps without a repository clone:
@@ -80,7 +83,7 @@ Use the pinned Rust/Cargo 1.99.0 toolchain. Native SSR needs no Node.js or WASM
 toolchain. APIs may change; see [compatibility](docs/COMPATIBILITY.md).
 
 From the repository root of the
-[published SDK source tag](https://github.com/bohewu/yetlet/tree/v1.0.0-rc.8):
+[published SDK source tag](https://github.com/bohewu/yetlet/tree/v1.0.0-rc.9):
 
 ```sh
 cargo run --locked -p yetlet --no-default-features --features web,html --example server-axum-minimal
@@ -91,7 +94,7 @@ manifest version alone does not make it identical to this published source.
 
 Open `http://127.0.0.1:7878/` for HTML and
 `http://127.0.0.1:7878/api/status` for JSON. Stop the server with Ctrl+C.
-The complete [published example](https://github.com/bohewu/yetlet/blob/v1.0.0-rc.8/crates/yetlet/examples/server_axum/minimal.rs) is:
+The complete [published example](https://github.com/bohewu/yetlet/blob/v1.0.0-rc.9/crates/yetlet/examples/server_axum/minimal.rs) is:
 
 ```rust
 use yetlet::web::prelude::*;

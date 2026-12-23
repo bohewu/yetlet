@@ -1,7 +1,7 @@
 # Current API reference
 
-Updated on 2026-12-13. This map distinguishes the published Experimental two-package
-SDK (`1.0.0-rc.8`) from independent CLI tooling and checkout samples. `yetlet` contains the shared View and opt-in
+Updated on 2026-12-23. This map distinguishes the published Experimental two-package
+SDK (`1.0.0-rc.9`) from independent CLI tooling and checkout samples. `yetlet` contains the shared View and opt-in
 native capabilities; `yetlet-browser` contains browser integrations and depends
 one-way on the same View. Both packages are available from crates.io at this version.
 Earlier release tags retain their original layouts and evidence.
@@ -16,6 +16,7 @@ source break, feature names and preserved boundaries.
 | Static HTML export with `yetlet build --static` | Independent CLI `0.2.0` | [Static build guide](CLI-GUIDE.md#static-html-build); [CLI publication and installed consumer](CLI-020-RELEASE-PREPARATION.md#owner-approved-publication-and-installed-consumer--2026-11-02) |
 | Typed child slots in build-time single-file components | SDK `1.0.0-rc.7` | [Experimental `sfc` guide](VIEW-COMPONENTS.md#single-file-components) · [SDK publication and registry consumer](SDK-RC7-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-05) |
 | Opt-in TLS policy selection per SNI name | SDK `1.0.0-rc.8` | [Managed HTTPS guide](../crates/yetlet/guides/server-axum.md#choose-a-key-exchange-policy-per-dns-name) · [SDK publication and registry consumer](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13) |
+| Opt-in application management v1 provider responses | SDK `1.0.0-rc.9` | [Management guide](../crates/yetlet/guides/management.md) · [SDK publication and registry consumer](SDK-RC9-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-23) |
 
 The DOM APIs include `DomOptions`, `NavigationPolicy`, `ImagePolicy`,
 `validate_with_options` and Wasm `mount_with_options`. Native validation is
@@ -196,7 +197,7 @@ companion. Both packages are built from the repository.
 
 ## CLI Style authoring and checkout Showcase
 
-Published SDKrc.8/CLI0.4.4 artifacts serve separate roles. The Reader
+Published SDKrc.9/CLI0.4.4 artifacts serve separate roles. The Reader
 Edition uses the pair selected in the site manifest.
 Application-owned Rust CSS first shipped in CLI `0.3.0`. The CLI ships Native
 and Browser Style templates with a private build-time generator, build/watch

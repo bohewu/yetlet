@@ -1,7 +1,7 @@
 # Current capability and API carrier map
 
-Updated: 2026-12-13. The published Experimental SDK has two implementation packages:
-`yetlet` and `yetlet-browser`, version `1.0.0-rc.8`, available from crates.io.
+Updated: 2026-12-23. The published Experimental SDK has two implementation packages:
+`yetlet` and `yetlet-browser`, version `1.0.0-rc.9`, available from crates.io.
 Core defaults are empty. Browser defaults select DOM and thereby Core View.
 Native Web, HTML rendering and GPU/action integrations have explicit feature
 selection and startup wiring. The map below covers both packages in the checkout.
@@ -32,7 +32,7 @@ The original YT-245 preparation selects local SDK `0.9.0-alpha.7` contents;
 these typed constructors are now distributed rather than checkout-only.
 
 
-Published SDKrc.8/CLI0.4.4 artifacts serve separate roles. The independent CLI
+Published SDKrc.9/CLI0.4.4 artifacts serve separate roles. The independent CLI
 ships native/browser Style templates and a private app generator. The Style
 walkthroughs verify SDK alpha.7 with exact app pins and locks. The
 [Style Showcase](../examples/style-showcase/README.md) remains a checkout sample.
@@ -43,7 +43,7 @@ external build-time CSS; ordinary CSS remains the default and supplies unsupport
 syntax. There is no public style crate, renderer change or runtime style injection.
 
 The published SDK includes built-in Core composition with `HostGroup`, custom Hosts
-and `ResourceGroup`. The [RC.8 publication record](SDK-RC8-HOSTED-RECORD.md)
+and `ResourceGroup`. The [RC.9 publication record](SDK-RC9-HOSTED-RECORD.md)
 identifies the public package pair. The [workspace manifest](../Cargo.toml)
 selects the version prepared for the checkout. YT-288 removes the
 composition feature opt-in. [YT-289](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#17-yt-289--optional-view-and-browser-feature-isolation)
@@ -100,7 +100,7 @@ the [compatibility guide](COMPATIBILITY.md).
 | `yetlet::reactive` | Optional synchronous local reducer/commit graph with explicit lifetime | Yes | [Reactive guide](../crates/yetlet/guides/reactive.md) |
 | `yetlet::actions` | `actions`: transport-neutral Command/ActionExecutor/LocalExecutor; the executor selects its associated Error | Yes | [Actions guide](../crates/yetlet/guides/actions.md) |
 | `yetlet::actions_http` | `actions-http`: HTTP ActionError and serialized API error envelopes; Browser `actions` forwards this contract | No; separated from the former Actions carrier | [Actions guide](../crates/yetlet/guides/actions.md), [YT-290](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#18-yt-290--optional-web-and-http-protocol-ownership) |
-| `yetlet::management::v1` | Experimental checked provider read replies via `management` (serde only); application-owned transport, authorization, sampling and lifecycle. Introduced in the SDK 1.0.0-rc.9 source. | No | [Management guide](../crates/yetlet/guides/management.md) |
+| `yetlet::management::v1` | Experimental checked provider read replies via `management` (serde only); application-owned transport, authorization, sampling and lifecycle. Introduced in published SDK 1.0.0-rc.9. | No | [Management guide](../crates/yetlet/guides/management.md) |
 | `yetlet::web` | `web`: native App, managed WebHost, request context, Axum/Tower routing and advanced HttpWorker; add `html` for Page/document/View rendering | Yes; formerly `server_axum` | [Web guide](../crates/yetlet/guides/server-axum.md) |
 | `yetlet/web-tls` and `yetlet/web-http2` | Experimental managed HTTPS with fixed or reloadable TLS identities. SNI, HTTPS startup probes, and optional HTTP/2 are available starting with SDK `1.0.0-rc.3`. SDK `1.0.0-rc.5` adds a configurable connection ceiling and HTTP/1 request-header deadline. | No | [Web guide](../crates/yetlet/guides/server-axum.md#per-host-https), [Connection limits](../crates/yetlet/guides/server-axum.md#bound-https-connections) |
 | TLS policy selection by SNI | Since SDK `1.0.0-rc.8`, `web-tls` provides opt-in fixed or reloadable per-name policies. The optional hybrid key exchange setting can differ by site. | No | [Per-name TLS policy guide](../crates/yetlet/guides/server-axum.md#choose-a-key-exchange-policy-per-dns-name) |
