@@ -45,6 +45,7 @@
 //! | `signing` | Optional native signing/verifying API with caller-owned trust and OpenSSL prerequisites |
 //! | `actions` | Transport-neutral commands/executors with implementation-owned errors; no serialization dependency |
 //! | `actions-http` | Enables `actions`; shared HTTP action errors and serializable wire envelopes |
+//! | `management` | Experimental `management::v1` provider replies for authorized, read-only management data |
 //! | `command-bridge` | Native bounded command admission and immutable snapshots; independent of HTTP and action executors |
 //! | `udp` | Native nonblocking datagrams and managed UDP Hosts; no async runtime |
 //! | `native-winit` | Caller-thread Winit Host with multiple windows under one root event loop; no renderer |
@@ -87,6 +88,8 @@ pub use composition::{Host, HostGroup, ResourceGroup};
 pub mod config;
 #[cfg(feature = "html")]
 pub mod html;
+#[cfg(feature = "management")]
+pub mod management;
 #[cfg(all(feature = "native-winit", not(target_arch = "wasm32")))]
 pub mod native_winit;
 #[cfg(all(feature = "rate-limit", not(target_arch = "wasm32")))]

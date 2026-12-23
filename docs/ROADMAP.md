@@ -21,6 +21,14 @@ focused verification and review on its independent CLI release track.
   The [SDK backlog](BACKLOG.md#sdk-10-stabilization-and-follow-ups) records
   the tested feature combinations and limits of the evidence. Release selection remains open.
 
+- [x] **Experimental management provider responses (YT-312).** The checkout
+  offers opt-in v1 output with only the existing `serde` dependency. Focused
+  tests and independent review passed after the namespace fix. Two synthetic
+  provider trials passed mixed-pair and rollback checks on the original
+  candidate. The [management guide](../crates/yetlet/guides/management.md)
+  records the local scope. Consumer migration and release approval remain
+  separate. The published SDK `1.0.0-rc.8` pin is unchanged.
+
 ## M28 — Composable Application and Multi-Host Research
 
 **The original M28 research preceded the released feature-first SDK.** The

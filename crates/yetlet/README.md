@@ -122,6 +122,10 @@ exchange when `web-tls-post-quantum` is enabled. See the
 
 ## Features and guides
 
+The Experimental `management` feature is a source-checkout addition providing
+checked v1 management read replies for application-owned providers. It is absent
+from the published SDK `1.0.0-rc.8`.
+
 | Capability | Feature | Guide |
 |---|---|---|
 | Core lifetimes | Built in, no feature opt-in | [Lifecycle design](https://github.com/bohewu/yetlet/blob/master/docs/M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md) |
@@ -130,6 +134,7 @@ exchange when `web-tls-post-quantum` is enabled. See the
 | Experimental build-time single-file components with typed View slots | `sfc` | [Single-file components](#single-file-components) |
 | Neutral commands and caller-selected executor errors | `actions` (no serde) | [Actions](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/actions.md) |
 | Portable HTTP action errors/envelopes | `actions-http` (enables `actions` and serde) | [Actions](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/actions.md) |
+| Experimental management read replies (checkout only) | `management` (serde) | [Management](guides/management.md) |
 | Local reactive graph | `reactive` | [Reactive](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/reactive.md) |
 | Native HTTP/Router/Tower integration | `web`; add `html` for SSR | [Server](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md) |
 | Experimental managed HTTPS, SNI and optional startup HTTPS probe | `web-tls` | [HTTPS](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#per-host-https) |
