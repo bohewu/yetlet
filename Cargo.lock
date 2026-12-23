@@ -5214,6 +5214,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "yetlet-observability-sample"
+version = "1.0.0-rc.9"
+dependencies = [
+ "axum",
+ "reqwest",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "yetlet",
+]
+
+[[package]]
 name = "yetlet-private-readiness"
 version = "1.0.0-rc.9"
 dependencies = [

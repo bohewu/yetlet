@@ -70,10 +70,14 @@ records bounded application-owned observations, Starter and Private Readiness
 qualification, lifecycle and projection tests, and feature isolation. Publication
 and production availability remain separate gates.
 
-After the Health commit, the standalone integrated observability sample
-(YT-322) is next. It will combine structured logging, metrics and health with
-local loopback tests and independent review. Continue to Distributed Tracing
-(YT-316) afterward and extend the sample once that capability is qualified.
+The [integrated observability sample](../examples/observability-sample/README.md)
+(YT-322) is Done at local checkout scope. Two native loopback tests and healthy
+and dependency-down CLI runs passed, including seven approved JSON lines,
+SIGINT exit 0 and four rebound ports. Locked build, strict Clippy, formatting
+and docs passed. Independent review passed with zero issues or required
+followups. The sample uses a synthetic dependency and stdout. Publication
+remains a separate gate. Distributed Tracing (YT-316) is the next evaluation
+after owner authorization. Extend the sample only when YT-316 is qualified.
 
 Maintain empty-default Core, optional dependencies and application-owned
 policy, with deployment and management presentation independent from the SDK.

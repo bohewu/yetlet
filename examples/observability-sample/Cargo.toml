@@ -1,0 +1,19 @@
+[package]
+name = "yetlet-observability-sample"
+description = "Observe native work with structured logging, metrics and private health probes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+axum.workspace = true
+tokio = { workspace = true, features = ["signal", "sync", "time"] }
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry"] }
+yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.9", default-features = false, features = ["web", "logging", "metrics", "health"] }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false }
