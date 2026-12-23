@@ -82,6 +82,8 @@ pub use view::{Attribute, Element, View};
 pub mod actions;
 #[cfg(feature = "actions-http")]
 pub mod actions_http;
+#[cfg(all(feature = "audit", not(target_arch = "wasm32")))]
+pub mod audit;
 #[cfg(all(feature = "auth", not(target_arch = "wasm32")))]
 pub mod auth;
 #[cfg(all(feature = "command-bridge", not(target_arch = "wasm32")))]

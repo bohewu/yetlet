@@ -109,6 +109,11 @@ The app-only `checkout-configuration` feature now selects the checkout-only
 native `yetlet/config` scoped revision and typed intent/preview helper; see
 the [API design](../../docs/YT-318-SCOPED-REVISION-API-DESIGN.md). The existing
 shop token, comparison projection, authority and SQL transaction stay app-owned.
+The checkout feature also selects the checkout-only native `yetlet/audit`
+structured event value for its metadata and typed limit transition. See the
+[structured event design](../../docs/YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md).
+The existing schema-2 history, slash-delimited correlation, changed-field JSON
+projection and same-transaction append remain application-owned.
 
 ## Verify
 

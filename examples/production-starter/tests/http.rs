@@ -240,6 +240,18 @@ async fn operator_intake_configuration_controls_the_existing_issue_api_and_audit
     assert_eq!(event["correlation"], paused);
     assert_eq!(event["before"], original["policy"]);
     assert_eq!(event["after"], preview["proposed"]);
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    let stored: (String, String, String, String, String, i64) = connection.query_row(
+        "SELECT actor, action, target, outcome, correlation, occurred_at FROM intake_audit WHERE revision=2", [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+    ).unwrap();
+    assert_eq!(event["actor"], stored.0);
+    assert_eq!(event["action"], stored.1);
+    assert_eq!(event["target"], stored.2);
+    assert_eq!(event["outcome"], stored.3);
+    assert_eq!(event["correlation"], stored.4);
+    assert_eq!(event["occurred_at"], stored.5);
+    drop(connection);
 
     let resumed = intake_json(&path, &["apply", paused, "open", "1"]);
     let current = resumed["snapshot"]["revision"].as_str().unwrap();
@@ -283,6 +295,44 @@ async fn operator_intake_configuration_controls_the_existing_issue_api_and_audit
         Err(yetlet_production_starter::store::StoreError::IntakeLimit)
     );
     assert_eq!(intake_json(&path, &["audit"]).as_array().unwrap().len(), 2);
+}
+
+#[cfg(feature = "intake-configuration")]
+#[test]
+fn intake_can_read_legacy_structured_history_and_append_the_next_event() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("legacy-intake.sqlite3");
+    Store::open(&path).unwrap();
+    let mut connection = rusqlite::Connection::open(&path).unwrap();
+    let tx = connection.transaction().unwrap();
+    let scope: String = tx
+        .query_row(
+            "SELECT scope FROM intake_policy WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let legacy_revision = format!("{scope}:2");
+    tx.execute(
+        "UPDATE intake_policy SET revision=2, accepting=0, max_active=5 WHERE singleton=1",
+        [],
+    )
+    .unwrap();
+    tx.execute("INSERT INTO intake_audit(revision,actor,action,target,outcome,correlation,before_accepting,before_max_active,after_accepting,after_max_active,occurred_at) VALUES (2,'local_operator','change_intake_policy','issue_intake','committed',?1,1,NULL,0,5,1234567890)", [&legacy_revision]).unwrap();
+    tx.commit().unwrap();
+    drop(connection);
+
+    let legacy = serde_json::json!({"actor":"local_operator","action":"change_intake_policy","target":"issue_intake","outcome":"committed","correlation":legacy_revision,"before":{"accepting":true,"max_active":null},"after":{"accepting":false,"max_active":5},"occurred_at":1234567890});
+    assert_eq!(
+        intake_json(&path, &["audit"]),
+        serde_json::json!([legacy.clone()])
+    );
+    let applied = intake_json(&path, &["apply", &legacy_revision, "open", "unlimited"]);
+    assert_eq!(applied["snapshot"]["revision"], format!("{scope}:3"));
+    let history = intake_json(&path, &["audit"]);
+    assert_eq!(history.as_array().unwrap().len(), 2);
+    assert_eq!(history[0]["correlation"], format!("{scope}:3"));
+    assert_eq!(history[1], legacy);
 }
 
 #[tokio::test]

@@ -5,6 +5,7 @@ use std::{fmt, path::Path, time::Duration};
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde::Serialize;
+use yetlet::audit::{AuditError, AuditEvent, AuditFields, AuditOutcome};
 use yetlet::config::revision::{ScopedRevision, TypedIntent};
 
 pub(crate) const MIGRATION: &str = include_str!("../migrations/0003_intake_configuration.sql");
@@ -184,6 +185,29 @@ struct Applied {
     snapshot: Snapshot,
 }
 
+struct IntakeTransition {
+    before: IntakePolicy,
+    after: IntakePolicy,
+}
+
+fn intake_event(
+    correlation: &str,
+    recorded_at_unix_seconds: i64,
+    change: IntakeTransition,
+) -> Result<AuditEvent<IntakeTransition>, AuditError> {
+    AuditEvent::new(
+        AuditFields {
+            actor: "local_operator",
+            action: "change_intake_policy",
+            target: "issue_intake",
+            outcome: AuditOutcome::Committed,
+            correlation: Some(correlation),
+            recorded_at_unix_seconds,
+        },
+        change,
+    )
+}
+
 fn apply(
     connection: &mut Connection,
     intent: &TypedIntent<IntakePolicy>,
@@ -215,9 +239,23 @@ fn apply(
     if updated != 1 {
         return Err(OperatorError::Conflict);
     }
+    // Sample the application store's recording clock in the same transaction.
+    // The committed-effect event is a candidate until this transaction commits.
+    let recorded_at = transaction.query_row("SELECT unixepoch()", [], |row| row.get(0))?;
+    let event = intake_event(
+        &correlation,
+        recorded_at,
+        IntakeTransition {
+            before,
+            after: proposed,
+        },
+    )
+    .map_err(|_| OperatorError::Storage)?;
+    let fields = event.fields();
+    let change = event.payload();
     transaction.execute(
-        "INSERT INTO intake_audit(revision, actor, action, target, outcome, correlation, before_accepting, before_max_active, after_accepting, after_max_active) VALUES (?1, 'local_operator', 'change_intake_policy', 'issue_intake', 'committed', ?2, ?3, ?4, ?5, ?6)",
-        params![next.generation(), correlation, before.accepting, before.max_active, proposed.accepting, proposed.max_active],
+        "INSERT INTO intake_audit(revision, actor, action, target, outcome, correlation, before_accepting, before_max_active, after_accepting, after_max_active, occurred_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![next.generation(), fields.actor, fields.action, fields.target, fields.outcome.as_str(), fields.correlation, change.before.accepting, change.before.max_active, change.after.accepting, change.after.max_active, fields.recorded_at_unix_seconds],
     )?;
     transaction
         .commit()
@@ -232,18 +270,18 @@ fn apply(
 }
 
 #[derive(Serialize)]
-struct Event {
-    actor: &'static str,
-    action: &'static str,
-    target: &'static str,
+struct EventProjection<'a> {
+    actor: &'a str,
+    action: &'a str,
+    target: &'a str,
     outcome: &'static str,
-    correlation: String,
+    correlation: Option<&'a str>,
     before: IntakePolicy,
     after: IntakePolicy,
     occurred_at: i64,
 }
 
-fn events(connection: &Connection) -> rusqlite::Result<Vec<Event>> {
+fn events(connection: &Connection) -> rusqlite::Result<Vec<AuditEvent<IntakeTransition>>> {
     let mut statement = connection.prepare("SELECT actor, action, target, outcome, correlation, before_accepting, before_max_active, after_accepting, after_max_active, occurred_at, a.revision, p.scope FROM intake_audit a CROSS JOIN intake_policy p WHERE p.singleton=1 ORDER BY a.revision DESC LIMIT 50")?;
     statement
         .query_map([], |row| {
@@ -252,21 +290,11 @@ fn events(connection: &Connection) -> rusqlite::Result<Vec<Event>> {
             let revision =
                 ScopedRevision::new(&scope, revision).map_err(|_| rusqlite::Error::InvalidQuery)?;
             let correlation = token(&revision);
-            if revision.generation() < 2
-                || row.get::<_, String>(4)? != correlation
-                || row.get::<_, String>(0)? != "local_operator"
-                || row.get::<_, String>(1)? != "change_intake_policy"
-                || row.get::<_, String>(2)? != "issue_intake"
-                || row.get::<_, String>(3)? != "committed"
-            {
+            if revision.generation() < 2 {
                 return Err(rusqlite::Error::InvalidQuery);
             }
-            Ok(Event {
-                actor: "local_operator",
-                action: "change_intake_policy",
-                target: "issue_intake",
-                outcome: "committed",
-                correlation,
+            let recorded_at: i64 = row.get(9)?;
+            let change = IntakeTransition {
                 before: IntakePolicy {
                     accepting: row.get(5)?,
                     max_active: row.get(6)?,
@@ -275,8 +303,35 @@ fn events(connection: &Connection) -> rusqlite::Result<Vec<Event>> {
                     accepting: row.get(7)?,
                     max_active: row.get(8)?,
                 },
-                occurred_at: row.get(9)?,
-            })
+            };
+            let event = intake_event(&correlation, recorded_at, change)
+                .map_err(|_| rusqlite::Error::InvalidQuery)?;
+            let (actor, action, target, outcome, stored_correlation): (
+                String,
+                String,
+                String,
+                String,
+                String,
+            ) = (
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            );
+            let stored = AuditFields {
+                actor: &actor,
+                action: &action,
+                target: &target,
+                outcome: AuditOutcome::parse(&outcome)
+                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                correlation: Some(&stored_correlation),
+                recorded_at_unix_seconds: recorded_at,
+            };
+            if stored != event.fields() {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            Ok(event)
         })?
         .collect()
 }
@@ -312,7 +367,27 @@ fn json(value: &impl Serialize) -> Result<String, OperatorError> {
 pub fn command(path: &Path, args: &[String]) -> Result<String, OperatorError> {
     match args {
         [verb] if verb == "show" => json(&snapshot(&connect(path, false)?)?),
-        [verb] if verb == "audit" => json(&events(&connect(path, false)?)?),
+        [verb] if verb == "audit" => {
+            let events = events(&connect(path, false)?)?;
+            let projection: Vec<_> = events
+                .iter()
+                .map(|event| {
+                    let fields = event.fields();
+                    let change = event.payload();
+                    EventProjection {
+                        actor: fields.actor,
+                        action: fields.action,
+                        target: fields.target,
+                        outcome: fields.outcome.as_str(),
+                        correlation: fields.correlation,
+                        before: change.before,
+                        after: change.after,
+                        occurred_at: fields.recorded_at_unix_seconds,
+                    }
+                })
+                .collect();
+            json(&projection)
+        }
         [verb, mode, limit] if verb == "preview" => {
             let proposed = IntakePolicy::parse(mode, limit)?;
             let (revision, current) = read_state(&connect(path, false)?)?;

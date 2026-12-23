@@ -220,6 +220,16 @@ async fn shop_operator_configuration_changes_real_customer_checkout_and_preserve
     assert_eq!(history[0]["outcome"], "committed");
     assert_eq!(history[0]["correlation"], restrictive);
     assert_eq!(history[0]["changes"], preview["changes"]);
+    let stored: (String, String, String, String, String, i64) = db.query_row(
+        "SELECT actor, action, target, outcome, correlation, recorded_at FROM checkout_limit_history WHERE generation=2", [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+    ).unwrap();
+    assert_eq!(history[0]["actor"], stored.0);
+    assert_eq!(history[0]["action"], stored.1);
+    assert_eq!(history[0]["target"], stored.2);
+    assert_eq!(history[0]["outcome"], stored.3);
+    assert_eq!(history[0]["correlation"], stored.4);
+    assert_eq!(history[0]["recorded_at"], stored.5);
 
     let resumed = policy(&path, &["apply", restrictive, "1", "unlimited"]);
     let current = resumed["current"]["revision"].as_str().unwrap();
@@ -265,6 +275,40 @@ async fn shop_operator_configuration_changes_real_customer_checkout_and_preserve
     Database::open(&path).unwrap();
     assert_eq!(policy(&path, &["show"])["revision"], current);
     assert_eq!(policy(&path, &["audit"]).as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn shop_can_read_legacy_structured_history_and_append_the_next_event() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("legacy-shop.sqlite3");
+    Database::open(&path).unwrap();
+    let mut db = rusqlite::Connection::open(&path).unwrap();
+    let tx = db.transaction().unwrap();
+    let scope: String = tx
+        .query_row(
+            "SELECT store_identity FROM checkout_limits WHERE id=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let old_revision = format!("{scope}/2");
+    tx.execute(
+        "UPDATE checkout_limits SET generation=2, unit_limit=2, value_limit_cents=3000 WHERE id=1",
+        [],
+    )
+    .unwrap();
+    tx.execute("INSERT INTO checkout_limit_history(generation,actor,action,target,outcome,correlation,old_units,new_units,old_value,new_value,recorded_at) VALUES (2,'local_operator','set_checkout_limits','checkout_limits','committed',?1,NULL,2,NULL,3000,1234567890)", [&old_revision]).unwrap();
+    tx.commit().unwrap();
+    drop(db);
+
+    let legacy = json!({"actor":"local_operator","action":"set_checkout_limits","target":"checkout_limits","outcome":"committed","correlation":old_revision,"changes":[{"field":"units","from":null,"to":2},{"field":"total_cents","from":null,"to":3000}],"recorded_at":1234567890});
+    assert_eq!(policy(&path, &["audit"]), json!([legacy.clone()]));
+    let applied = policy(&path, &["apply", &old_revision, "unlimited", "unlimited"]);
+    assert_eq!(applied["current"]["revision"], format!("{scope}/3"));
+    let history = policy(&path, &["audit"]);
+    assert_eq!(history.as_array().unwrap().len(), 2);
+    assert_eq!(history[0]["correlation"], format!("{scope}/3"));
+    assert_eq!(history[1], legacy);
 }
 
 #[test]

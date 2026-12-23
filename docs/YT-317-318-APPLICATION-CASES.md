@@ -218,3 +218,13 @@ checkout adoption of the pure scoped revision and typed intent/preview helper.
 The original verification and extraction assessments above retain their
 source-bound scope. The application-owned audit tables and delivery decisions
 remain separate.
+
+## Subsequent structured audit event implementation
+
+The [native structured event API design](YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
+records the first-stage extraction and adoption by these two cases. Each
+configuration feature selects the native, opt-in `yetlet/audit` feature.
+The applications share bounded event metadata, exact outcome codes, typed
+payload ownership and field comparison. Each retains its own original history
+schema, correlation encoding, explicit JSON projection, authority and
+same-transaction append. Replaceable delivery remains deferred.

@@ -301,6 +301,12 @@ for the shared-demand evaluation with Modular Shop.
 The later checkout-only [scoped revision and typed intent API](../../docs/YT-318-SCOPED-REVISION-API-DESIGN.md)
 now supplies the shared pure value and preview operations while retaining the
 original operator token, projection and transaction-owned audit history.
+The intake feature also selects the checkout-only native `yetlet/audit`
+structured event value for its metadata and typed policy transition. The
+[structured event design](../../docs/YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
+describes the shared write and readback checks. The existing schema-3 history,
+colon-delimited correlation, JSON fields and same-transaction append remain
+application-owned.
 
 Application routes also admit at most 32 active HTTP handler futures with zero
 waiters and a five-second request deadline. Capacity rejection is 503, separate

@@ -5,6 +5,7 @@ use std::{fmt, path::Path, time::Duration};
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde::Serialize;
+use yetlet::audit::{AuditError, AuditEvent, AuditFields, AuditOutcome};
 use yetlet::config::revision::{ScopedRevision, TypedIntent};
 
 pub(crate) const MIGRATION: &str = include_str!("../migrations/0002_checkout_configuration.sql");
@@ -155,6 +156,29 @@ struct Confirmation {
     current: CurrentLimits,
 }
 
+struct LimitTransition {
+    before: CheckoutLimits,
+    after: CheckoutLimits,
+}
+
+fn limit_event(
+    correlation: &str,
+    recorded_at_unix_seconds: i64,
+    change: LimitTransition,
+) -> Result<AuditEvent<LimitTransition>, AuditError> {
+    AuditEvent::new(
+        AuditFields {
+            actor: "local_operator",
+            action: "set_checkout_limits",
+            target: "checkout_limits",
+            outcome: AuditOutcome::Committed,
+            correlation: Some(correlation),
+            recorded_at_unix_seconds,
+        },
+        change,
+    )
+}
+
 fn commit_limits(
     connection: &mut Connection,
     intent: &TypedIntent<CheckoutLimits>,
@@ -180,30 +204,46 @@ fn commit_limits(
     if count != 1 {
         return Err(EditError::Stale);
     }
-    tx.execute("INSERT INTO checkout_limit_history(generation, actor, action, target, outcome, correlation, old_units, new_units, old_value, new_value) VALUES (?1, 'local_operator', 'set_checkout_limits', 'checkout_limits', 'committed', ?2, ?3, ?4, ?5, ?6)",
-        params![next.generation(), reference(&next), prior.units, new.units, prior.total_cents, new.total_cents])?;
+    let correlation = reference(&next);
+    // The shop samples its database clock and owns both the history append
+    // and the authoritative conditional write. No event is considered
+    // committed separately from the configuration transaction.
+    let recorded_at = tx.query_row("SELECT unixepoch()", [], |row| row.get(0))?;
+    let event = limit_event(
+        &correlation,
+        recorded_at,
+        LimitTransition {
+            before: prior,
+            after: new,
+        },
+    )
+    .map_err(|_| EditError::Storage)?;
+    let fields = event.fields();
+    let change = event.payload();
+    tx.execute("INSERT INTO checkout_limit_history(generation, actor, action, target, outcome, correlation, old_units, new_units, old_value, new_value, recorded_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![next.generation(), fields.actor, fields.action, fields.target, fields.outcome.as_str(), fields.correlation, change.before.units, change.after.units, change.before.total_cents, change.after.total_cents, fields.recorded_at_unix_seconds])?;
     tx.commit().map_err(|_| EditError::CommitUnknown)?;
     Ok(Confirmation {
         result: "committed",
         current: CurrentLimits {
-            revision: reference(&next),
+            revision: correlation,
             limits: new,
         },
     })
 }
 
 #[derive(Serialize)]
-struct HistoryRecord {
-    actor: &'static str,
-    action: &'static str,
-    target: &'static str,
+struct HistoryProjection<'a> {
+    actor: &'a str,
+    action: &'a str,
+    target: &'a str,
     outcome: &'static str,
-    correlation: String,
+    correlation: Option<&'a str>,
     changes: Vec<LimitChange>,
     recorded_at: i64,
 }
 
-fn history(connection: &Connection) -> rusqlite::Result<Vec<HistoryRecord>> {
+fn history(connection: &Connection) -> rusqlite::Result<Vec<AuditEvent<LimitTransition>>> {
     let mut statement = connection.prepare("SELECT actor, action, target, outcome, correlation, old_units, new_units, old_value, new_value, recorded_at, h.generation, l.store_identity FROM checkout_limit_history h CROSS JOIN checkout_limits l WHERE l.id=1 ORDER BY h.generation DESC LIMIT 50")?;
     statement
         .query_map([], |row| {
@@ -212,13 +252,7 @@ fn history(connection: &Connection) -> rusqlite::Result<Vec<HistoryRecord>> {
             let revision = ScopedRevision::new(&store, generation)
                 .map_err(|_| rusqlite::Error::InvalidQuery)?;
             let correlation = reference(&revision);
-            if revision.generation() < 2
-                || row.get::<_, String>(4)? != correlation
-                || row.get::<_, String>(0)? != "local_operator"
-                || row.get::<_, String>(1)? != "set_checkout_limits"
-                || row.get::<_, String>(2)? != "checkout_limits"
-                || row.get::<_, String>(3)? != "committed"
-            {
+            if revision.generation() < 2 {
                 return Err(rusqlite::Error::InvalidQuery);
             }
             let before = CheckoutLimits {
@@ -229,15 +263,35 @@ fn history(connection: &Connection) -> rusqlite::Result<Vec<HistoryRecord>> {
                 units: row.get(6)?,
                 total_cents: row.get(8)?,
             };
-            Ok(HistoryRecord {
-                actor: "local_operator",
-                action: "set_checkout_limits",
-                target: "checkout_limits",
-                outcome: "committed",
-                correlation,
-                changes: compare(before, after),
-                recorded_at: row.get(9)?,
-            })
+            let recorded_at: i64 = row.get(9)?;
+            let event = limit_event(&correlation, recorded_at, LimitTransition { before, after })
+                .map_err(|_| rusqlite::Error::InvalidQuery)?;
+            let (actor, action, target, outcome, stored_correlation): (
+                String,
+                String,
+                String,
+                String,
+                String,
+            ) = (
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            );
+            let stored = AuditFields {
+                actor: &actor,
+                action: &action,
+                target: &target,
+                outcome: AuditOutcome::parse(&outcome)
+                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                correlation: Some(&stored_correlation),
+                recorded_at_unix_seconds: recorded_at,
+            };
+            if stored != event.fields() {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            Ok(event)
         })?
         .collect()
 }
@@ -276,7 +330,26 @@ pub fn command(path: &Path, args: &[String]) -> Result<String, EditError> {
                 limits,
             })
         }
-        [verb] if verb == "audit" => output(&history(&open_existing(path, false)?)?),
+        [verb] if verb == "audit" => {
+            let history = history(&open_existing(path, false)?)?;
+            let projection: Vec<_> = history
+                .iter()
+                .map(|event| {
+                    let fields = event.fields();
+                    let change = event.payload();
+                    HistoryProjection {
+                        actor: fields.actor,
+                        action: fields.action,
+                        target: fields.target,
+                        outcome: fields.outcome.as_str(),
+                        correlation: fields.correlation,
+                        changes: compare(change.before, change.after),
+                        recorded_at: fields.recorded_at_unix_seconds,
+                    }
+                })
+                .collect();
+            output(&projection)
+        }
         [verb, units, cents] if verb == "preview" => {
             let limits = CheckoutLimits::parse(units, cents)?;
             let (revision, prior) = load(&open_existing(path, false)?)?;

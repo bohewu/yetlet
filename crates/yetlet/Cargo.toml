@@ -16,6 +16,7 @@ sfc = ["dep:roxmltree"]
 html = ["view"]
 actions = []
 actions-http = ["actions", "dep:serde"]
+audit = []
 distributed-tracing = ["dep:tracing", "dep:tracing-subscriber", "dep:opentelemetry", "dep:opentelemetry_sdk", "dep:tracing-opentelemetry"]
 health = []
 logging = ["dep:tracing", "dep:tracing-subscriber", "dep:serde_json"]
@@ -214,6 +215,10 @@ required-features = ["config"]
 [[test]]
 name = "config_revision"
 required-features = ["config"]
+
+[[test]]
+name = "audit_event"
+required-features = ["audit"]
 
 [[test]]
 name = "secrets_provider"
