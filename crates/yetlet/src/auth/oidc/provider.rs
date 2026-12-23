@@ -146,6 +146,66 @@ struct Extensions {
     end_session_endpoint: Option<String>,
 }
 
+// Only validated registrations reach discovery. Public clients have no
+// confidential method, secret reference or logout redirect.
+pub(super) struct Registration {
+    issuer: IssuerUrl,
+    redirect: RedirectUrl,
+    client_id: String,
+    credentials: Option<(ClientAuthMethod, ClientSecret)>,
+    endpoint_policy: OidcEndpointPolicy,
+    response_mode: OidcResponseMode,
+    post_logout_redirect_uri: Option<String>,
+    refresh_enabled: bool,
+    require_par: bool,
+}
+
+impl Registration {
+    pub(super) fn confidential(
+        config: OidcProviderConfig,
+        secret: ClientSecret,
+    ) -> Result<Self, OidcSetupError> {
+        let (issuer, redirect) = config.validate()?;
+        Ok(Self {
+            issuer,
+            redirect,
+            client_id: config.client_id,
+            credentials: Some((config.client_auth, secret)),
+            endpoint_policy: config.endpoint_policy,
+            response_mode: config.response_mode,
+            post_logout_redirect_uri: config.post_logout_redirect_uri,
+            refresh_enabled: config.refresh_enabled,
+            require_par: config.require_par,
+        })
+    }
+
+    pub(super) fn public(
+        config: &NativeLoopbackConfig,
+        issuer: IssuerUrl,
+        redirect: RedirectUrl,
+    ) -> Self {
+        Self {
+            issuer,
+            redirect,
+            client_id: config.client_id.clone(),
+            credentials: None,
+            endpoint_policy: config.endpoint_policy,
+            response_mode: OidcResponseMode::Query,
+            post_logout_redirect_uri: None,
+            refresh_enabled: config.refresh_enabled,
+            require_par: false,
+        }
+    }
+}
+
+pub(super) struct CodeExchange {
+    pub(super) response: CoreTokenResponse,
+    pub(super) verified: VerifiedToken,
+    pub(super) expires_at: SystemTime,
+    pub(super) started: Instant,
+    pub(super) nonce: Nonce,
+}
+
 struct Provider {
     client: Client,
     issuer: IssuerUrl,
@@ -155,7 +215,7 @@ struct Provider {
     response_mode: OidcResponseMode,
     require_iss: bool,
     refresh_enabled: bool,
-    par: Option<(Url, ClientSecret)>,
+    par: Option<(Url, Option<ClientSecret>)>,
     logout: Option<LogoutEndpoint>,
 }
 
@@ -331,7 +391,7 @@ impl OidcProvider {
         config: OidcProviderConfig,
         secrets: &dyn SecretProvider,
     ) -> Result<Self, OidcSetupError> {
-        let (issuer, _) = config.validate()?;
+        config.validate()?;
         let secret = tokio::time::timeout(MAP_TIMEOUT, secrets.get(&config.client_secret_ref))
             .await
             .map_err(|_| OidcSetupError::SecretUnavailable)?
@@ -340,7 +400,19 @@ impl OidcProvider {
             .ok_or(OidcSetupError::SecretUnavailable)?;
         let http =
             NativeHttp::new(config.provider_ca_pem.as_deref()).map_err(|_| InvalidConfiguration)?;
-        let url = issuer
+        let registration = Registration::confidential(
+            config,
+            ClientSecret::new(secret.expose_secret().to_owned()),
+        )?;
+        Self::discover_registration(registration, http).await
+    }
+
+    pub(super) async fn discover_registration(
+        registration: Registration,
+        http: NativeHttp,
+    ) -> Result<Self, OidcSetupError> {
+        let url = registration
+            .issuer
             .join(".well-known/openid-configuration")
             .map_err(|_| InvalidConfiguration)?;
         let request = ::oauth2::http::Request::get(url.as_str())
@@ -354,23 +426,18 @@ impl OidcProvider {
         if response.status() != StatusCode::OK || !json_response(&response) {
             return Err(InvalidProvider);
         }
-        let provider = Self::from_metadata(
-            config,
-            http,
-            ClientSecret::new(secret.expose_secret().to_owned()),
-            response.body(),
-        )?;
+        let provider = Self::from_metadata(registration, http, response.body())?;
         provider.keys().await?;
         Ok(provider)
     }
 
     pub(super) fn from_metadata(
-        config: OidcProviderConfig,
+        config: Registration,
         http: NativeHttp,
-        secret: ClientSecret,
         body: &[u8],
     ) -> Result<Self, OidcSetupError> {
-        let (issuer, redirect) = config.validate()?;
+        let issuer = config.issuer;
+        let redirect = config.redirect;
         let metadata: CoreProviderMetadata =
             serde_json::from_slice(body).map_err(|_| InvalidProvider)?;
         let extra: Extensions = serde_json::from_slice(body).map_err(|_| InvalidProvider)?;
@@ -406,8 +473,7 @@ impl OidcProvider {
         let par = extra
             .pushed_authorization_request_endpoint
             .map(endpoint)
-            .transpose()?
-            .map(|url| (url, secret.clone()));
+            .transpose()?;
         let logout = match (extra.end_session_endpoint, config.post_logout_redirect_uri) {
             (Some(url), Some(redirect)) => {
                 let endpoint = endpoint(url)?;
@@ -427,17 +493,26 @@ impl OidcProvider {
                     .map(|m| m.as_ref().to_owned())
                     .collect::<Vec<_>>()
             });
-        let auth = select_client_auth(config.client_auth, methods.as_deref())
-            .map_err(|_| InvalidProvider)?;
+        let (auth, secret) = match config.credentials {
+            Some((method, secret)) => (
+                select_client_auth(method, methods.as_deref()).map_err(|_| InvalidProvider)?,
+                Some(secret),
+            ),
+            None if methods
+                .as_ref()
+                .is_some_and(|m| m.iter().any(|name| name == "none")) =>
+            {
+                (::oauth2::AuthType::RequestBody, None)
+            }
+            None => return Err(InvalidProvider),
+        };
+        let par = par.map(|url| (url, secret.clone()));
         let authorization_origin = authorization.origin().ascii_serialization();
         let jwks = metadata.jwks_uri().clone();
-        let client = CoreClient::from_provider_metadata(
-            metadata,
-            ClientId::new(config.client_id),
-            Some(secret),
-        )
-        .set_auth_type(auth)
-        .set_redirect_uri(redirect);
+        let client =
+            CoreClient::from_provider_metadata(metadata, ClientId::new(config.client_id), secret)
+                .set_auth_type(auth)
+                .set_redirect_uri(redirect);
         Ok(Self(Arc::new(Provider {
             client,
             issuer,
@@ -518,11 +593,12 @@ impl OidcProvider {
                 .filter(|(k, _)| k != "client_id")
                 .collect();
             let client_id = self.0.client.client_id().as_str();
-            let request = authenticated_form(
+            let request = par_form(
                 endpoint,
-                self.0.client.auth_type(),
                 client_id,
-                secret.secret(),
+                secret
+                    .as_ref()
+                    .map(|s| (self.0.client.auth_type(), s.secret().as_str())),
                 &fields,
             )
             .map_err(request_error)?;
@@ -576,21 +652,58 @@ impl OidcProvider {
         transaction: OidcTransaction,
         response: OidcCallback,
     ) -> Result<OidcLogin, OidcRequestError> {
-        if !Arc::ptr_eq(&self.0, &transaction.owner)
-            || transaction.deadline <= Instant::now()
-            || !bool::from(
+        let CodeExchange {
+            response,
+            verified,
+            expires_at,
+            started,
+            nonce,
+        } = self.exchange_code(transaction, response).await?;
+        let identity = verified.identity.clone();
+        let refresh = if self.0.refresh_enabled {
+            let grant = RefreshGrant::initial(&response, verified, nonce, started)?;
+            Some(Arc::new(AsyncMutex::new(Some(grant))))
+        } else {
+            None
+        };
+        let logout = self.0.logout.as_ref().map(|_| OidcLogout {
+            owner: self.0.clone(),
+            hint: response.id_token().expect("verified ID token").to_string(),
+        });
+        Ok(OidcLogin {
+            identity,
+            refresh,
+            expires_at,
+            logout,
+        })
+    }
+
+    pub(super) fn matches_callback(
+        &self,
+        transaction: &OidcTransaction,
+        response: &OidcCallback,
+    ) -> bool {
+        Arc::ptr_eq(&self.0, &transaction.owner)
+            && transaction.deadline > Instant::now()
+            && bool::from(
                 transaction
                     .state
                     .as_bytes()
                     .ct_eq(response.state.as_bytes()),
             )
-            || response.error.is_some()
-            || (self.0.require_iss && response.iss.is_none())
-            || response
+            && (!self.0.require_iss || response.iss.is_some())
+            && response
                 .iss
                 .as_deref()
-                .is_some_and(|iss| iss != self.0.issuer.as_str())
-        {
+                .is_none_or(|iss| iss == self.0.issuer.as_str())
+    }
+
+    pub(super) async fn exchange_code(
+        &self,
+        transaction: OidcTransaction,
+        response: OidcCallback,
+    ) -> Result<CodeExchange, OidcRequestError> {
+        if !self.matches_callback(&transaction, &response) || response.error.is_some() {
             return Err(InvalidRequest);
         }
         let code = AuthorizationCode::new(
@@ -618,22 +731,12 @@ impl OidcProvider {
         let (verified, expires_at) = self
             .verify_response(&response, &transaction.nonce, Some(&code))
             .await?;
-        let identity = verified.identity.clone();
-        let refresh = if self.0.refresh_enabled {
-            let grant = RefreshGrant::initial(&response, verified, transaction.nonce, started)?;
-            Some(Arc::new(AsyncMutex::new(Some(grant))))
-        } else {
-            None
-        };
-        let logout = self.0.logout.as_ref().map(|_| OidcLogout {
-            owner: self.0.clone(),
-            hint: response.id_token().expect("verified ID token").to_string(),
-        });
-        Ok(OidcLogin {
-            identity,
-            refresh,
+        Ok(CodeExchange {
+            response,
+            verified,
             expires_at,
-            logout,
+            started,
+            nonce: transaction.nonce,
         })
     }
 
@@ -677,6 +780,13 @@ impl OidcProvider {
         &self,
         grant: RefreshGrant,
     ) -> Result<RefreshGrant, OidcRequestError> {
+        self.renew(grant).await.map(|(grant, _, _)| grant)
+    }
+
+    pub(super) async fn renew(
+        &self,
+        grant: RefreshGrant,
+    ) -> Result<(RefreshGrant, CoreTokenResponse, Instant), OidcRequestError> {
         let started = Instant::now();
         let started_seconds = unix_seconds()?;
         let response = self
@@ -695,8 +805,10 @@ impl OidcProvider {
                 }
                 _ => OidcRequestError::Forbidden,
             })?;
-        self.validate_refresh_response(grant, &response, started, started_seconds)
-            .await
+        let grant = self
+            .validate_refresh_response(grant, &response, started, started_seconds)
+            .await?;
+        Ok((grant, response, started))
     }
 
     pub(super) async fn validate_refresh_response(

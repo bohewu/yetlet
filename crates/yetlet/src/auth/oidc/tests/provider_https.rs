@@ -7,6 +7,8 @@ use openidconnect::{PrivateSigningKey, core::CoreRsaPrivateSigningKey};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+mod loopback;
+
 fn key() -> CoreRsaPrivateSigningKey {
     let pem = openssl::rsa::Rsa::generate(2048)
         .unwrap()
@@ -64,6 +66,7 @@ async fn serve(State(data): State<Arc<Mutex<Replies>>>, req: Request) -> Respons
                     )
                     .as_str()
             });
+        assert_eq!(parts.headers.contains_key(header::AUTHORIZATION), basic);
         let pairs = form_urlencoded::parse(&bytes);
         let fields: BTreeMap<_, _> = pairs.into_owned().collect();
         assert_eq!(pairs.count(), fields.len());
@@ -91,9 +94,13 @@ struct Fixture {
 
 impl Fixture {
     async fn new(initial: &CoreRsaPrivateSigningKey) -> Self {
+        Self::new_at(initial, "127.0.0.1").await
+    }
+
+    async fn new_at(initial: &CoreRsaPrivateSigningKey, host: &str) -> Self {
         let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let issuer = format!("https://{}", tcp.local_addr().unwrap());
-        let pair = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+        let issuer = format!("https://{host}:{}", tcp.local_addr().unwrap().port());
+        let pair = rcgen::generate_simple_self_signed(vec![host.into()]).unwrap();
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))

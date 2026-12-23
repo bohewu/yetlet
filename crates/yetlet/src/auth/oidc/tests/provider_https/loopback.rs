@@ -1,0 +1,254 @@
+use super::*;
+
+const WINDOW: Duration = Duration::from_secs(10);
+
+async fn public(signing: &CoreRsaPrivateSigningKey) -> (Fixture, NativeLoopbackConfig) {
+    let server = Fixture::new_at(signing, "localhost").await;
+    server.data.lock().unwrap().metadata["token_endpoint_auth_methods_supported"] = json!(["none"]);
+    let mut config = NativeLoopbackConfig::new(&server.issuer, "native");
+    config.provider_ca_pem = Some(server.ca.clone());
+    (server, config)
+}
+
+fn browser() -> reqwest::Client {
+    reqwest::Client::builder()
+        .no_proxy()
+        .timeout(WINDOW)
+        .build()
+        .unwrap()
+}
+
+fn callback(server: &Fixture, fields: &BTreeMap<String, String>) -> Url {
+    let mut url = Url::parse(&fields["redirect_uri"]).unwrap();
+    assert_eq!(url.scheme(), "http");
+    assert!(url.port().is_some_and(|port| port > 0));
+    assert_eq!(url.path(), "/callback");
+    url.query_pairs_mut()
+        .append_pair("state", &fields["state"])
+        .append_pair("code", CsrfToken::new_random().secret())
+        .append_pair("iss", &server.issuer);
+    url
+}
+
+async fn closed(url: &Url) {
+    assert!(
+        tokio::net::TcpStream::connect(url.authority())
+            .await
+            .is_err()
+    );
+}
+
+fn claims(server: &Fixture, fields: &BTreeMap<String, String>) -> Value {
+    let now = unix_seconds().unwrap();
+    json!({"iss":server.issuer,"aud":"native","sub":"local-user","iat":now,
+        "exp":now+300,"nonce":fields["nonce"]})
+}
+
+#[tokio::test]
+async fn one_shot_public_par_pkce_and_verified_rotation() {
+    let signing = key();
+    let (server, mut config) = public(&signing).await;
+    config.refresh_enabled = true;
+    let client = NativeLoopbackClient::new(config).unwrap();
+    let pending = client.begin(WINDOW).await.unwrap();
+    let url = Url::parse(pending.authorization_url()).unwrap();
+    assert!(url.query_pairs().any(|(key, _)| key == "request_uri"));
+    let fields = server.data.lock().unwrap().forms[0].1.clone();
+    assert_eq!(fields["code_challenge_method"], "S256");
+    assert_eq!(fields["scope"], "openid offline_access");
+    assert_eq!(fields["prompt"], "consent");
+    let mut claims = claims(&server, &fields);
+    let initial = token(&signing, claims.clone());
+    server.data.lock().unwrap().token = initial.clone();
+    let url = callback(&server, &fields);
+    assert_eq!(url.host_str(), Some("127.0.0.1"));
+    let visit = async {
+        let browser = browser();
+        let mut wrong = url.clone();
+        wrong.set_path("/other");
+        let mut other_state = url.clone();
+        other_state.set_query(None);
+        other_state
+            .query_pairs_mut()
+            .append_pair("state", CsrfToken::new_random().secret())
+            .append_pair("code", CsrfToken::new_random().secret())
+            .append_pair("iss", &server.issuer);
+        let mut other_issuer = url.clone();
+        other_issuer.set_query(None);
+        other_issuer
+            .query_pairs_mut()
+            .append_pair("state", &fields["state"])
+            .append_pair("code", CsrfToken::new_random().secret())
+            .append_pair("iss", "https://other.invalid");
+        for request in [
+            browser.post(url.clone()),
+            browser.get(url.clone()).header(header::HOST, "localhost"),
+            browser.get(wrong),
+            browser.get(other_state),
+            browser.get(other_issuer),
+            browser.get(format!("{url}&state=x")),
+            browser.get(format!("{url}&x=%zz")),
+            browser.get(format!("{url}&error=denied")),
+        ] {
+            assert_eq!(
+                request.send().await.unwrap().status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        assert_eq!(server.data.lock().unwrap().forms.len(), 1);
+        let reply = browser.get(url.clone()).send().await.unwrap();
+        assert_eq!(reply.status(), StatusCode::OK);
+        assert_eq!(reply.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(reply.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert!(
+            reply.headers()[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .contains("default-src 'none'")
+        );
+        assert_eq!(
+            reply.text().await.unwrap(),
+            "Response received. Return to the application."
+        );
+    };
+    let (result, ()) = tokio::join!(pending.finish(), visit);
+    let mut login = result.unwrap();
+    closed(&url).await;
+    assert_eq!(login.identity().issuer(), server.issuer);
+    assert_eq!(login.identity().subject(), "local-user");
+    assert!(login.can_refresh());
+    assert!(login.access_token() == initial["access_token"].as_str());
+    assert!(login.access_token_expires_at() > Instant::now());
+    let rotated = token(&signing, claims.clone());
+    server.data.lock().unwrap().token = rotated.clone();
+    login.refresh().await.unwrap();
+    assert!(login.access_token() == rotated["access_token"].as_str());
+    let mut omitted = token(&signing, claims.clone());
+    omitted.as_object_mut().unwrap().remove("id_token");
+    omitted.as_object_mut().unwrap().remove("refresh_token");
+    server.data.lock().unwrap().token = omitted.clone();
+    login.refresh().await.unwrap();
+    assert!(login.access_token() == omitted["access_token"].as_str());
+    claims["sub"] = json!("different-user");
+    server.data.lock().unwrap().token = token(&signing, claims);
+    assert_eq!(login.refresh().await, Err(OidcRequestError::Forbidden));
+    assert_eq!(login.identity().subject(), "local-user");
+    assert!(!login.can_refresh() && login.access_token().is_none());
+    assert!(login.refresh().await.is_err());
+    {
+        let data = server.data.lock().unwrap();
+        assert_eq!(data.forms.len(), 5);
+        for (basic, form) in &data.forms {
+            assert!(!basic && !form.contains_key("client_secret"));
+            assert_eq!(form["client_id"], "native");
+        }
+        let exchange = &data.forms[1].1;
+        assert_eq!(exchange["redirect_uri"], fields["redirect_uri"]);
+        assert!(
+            BASE64_URL_SAFE_NO_PAD
+                .encode(openssl::sha::sha256(exchange["code_verifier"].as_bytes()))
+                == fields["code_challenge"]
+        );
+        assert!(data.forms[2].1["refresh_token"] == initial["refresh_token"]);
+        for (_, form) in &data.forms[3..] {
+            assert!(form["refresh_token"] == rotated["refresh_token"]);
+        }
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn direct_login_optional_grant_and_cancelled_renewal() {
+    let signing = key();
+    let (server, mut config) = public(&signing).await;
+    server
+        .data
+        .lock()
+        .unwrap()
+        .metadata
+        .as_object_mut()
+        .unwrap()
+        .remove("pushed_authorization_request_endpoint");
+    for (enabled, issued) in [(false, true), (true, false), (true, true)] {
+        config.refresh_enabled = enabled;
+        let client = NativeLoopbackClient::new(config).unwrap();
+        let pending = client.begin(WINDOW).await.unwrap();
+        let fields: BTreeMap<_, _> = Url::parse(pending.authorization_url())
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
+        assert_eq!(fields["scope"].contains("offline_access"), enabled);
+        let mut response = token(&signing, claims(&server, &fields));
+        if !issued {
+            response.as_object_mut().unwrap().remove("refresh_token");
+        }
+        server.data.lock().unwrap().token = response;
+        let url = callback(&server, &fields);
+        let (login, reply) = tokio::join!(pending.finish(), browser().get(url.clone()).send());
+        assert_eq!(reply.unwrap().status(), StatusCode::OK);
+        let mut login = login.unwrap();
+        assert_eq!(login.can_refresh(), enabled && issued);
+        if login.can_refresh() {
+            assert!(futures::FutureExt::now_or_never(login.refresh()).is_none());
+            assert!(login.access_token().is_none());
+        }
+        assert!(!login.can_refresh());
+        assert!(login.refresh().await.is_err());
+        closed(&url).await;
+        config = NativeLoopbackConfig::new(&server.issuer, "native");
+        config.provider_ca_pem = Some(server.ca.clone());
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn registration_policy_expiry_and_cancellation_close_the_port() {
+    let signing = key();
+    let (server, mut config) = public(&signing).await;
+    for path in ["//host", "/a/../callback", "/callback?arg", "/%2f", "/a#b"] {
+        let mut invalid = NativeLoopbackConfig::new(&server.issuer, "native");
+        invalid.callback_path = path.into();
+        assert!(NativeLoopbackClient::new(invalid).is_err());
+    }
+    assert!(
+        NativeLoopbackClient::new(NativeLoopbackConfig::new("http://localhost", "native")).is_err()
+    );
+    config.ipv6 = TcpListener::bind("[::1]:0").await.is_ok();
+    let expected = if config.ipv6 { "[::1]" } else { "127.0.0.1" };
+    let client = NativeLoopbackClient::new(config).unwrap();
+    for mode in 0..3 {
+        let window = if mode == 2 {
+            Duration::from_secs(1)
+        } else {
+            WINDOW
+        };
+        let pending = client.begin(window).await.unwrap();
+        let fields = server.data.lock().unwrap().forms.last().unwrap().1.clone();
+        let url = callback(&server, &fields);
+        assert_eq!(url.host_str(), Some(expected));
+        match mode {
+            0 => drop(pending),
+            1 => assert!(
+                tokio::time::timeout(Duration::from_millis(20), pending.finish())
+                    .await
+                    .is_err()
+            ),
+            _ => {
+                tokio::time::sleep(window).await;
+                closed(&url).await;
+                assert!(pending.finish().await.is_err());
+            }
+        }
+        closed(&url).await;
+    }
+    server.data.lock().unwrap().par["expires_in"] = json!(0);
+    assert!(client.begin(WINDOW).await.is_err());
+    server.data.lock().unwrap().metadata["token_endpoint_auth_methods_supported"] =
+        json!(["client_secret_basic"]);
+    assert!(matches!(
+        client.begin(WINDOW).await,
+        Err(OidcRequestError::Misconfigured)
+    ));
+    server.stop().await;
+}

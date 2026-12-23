@@ -51,9 +51,12 @@ fn fixture_config(config: OidcConfig, mapper: Option<Arc<dyn AccountMapper>>) ->
     }))
     .unwrap();
     let provider = OidcProvider::from_metadata(
-        validated.provider,
+        Registration::confidential(
+            validated.provider,
+            ClientSecret::new(CsrfToken::new_random().secret().clone()),
+        )
+        .unwrap(),
         NativeHttp::new(None).unwrap(),
-        ClientSecret::new("example".into()),
         &serde_json::to_vec(&metadata).unwrap(),
     )
     .unwrap();

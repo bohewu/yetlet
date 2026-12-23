@@ -130,13 +130,12 @@ pub(crate) fn select_client_auth(
     }
 }
 
-// PAR carries one public client_id in the authorization parameters for both methods.
+// PAR carries one public client_id in the authorization parameters with or without client authentication.
 #[cfg(feature = "auth-oidc")]
-pub(crate) fn authenticated_form(
+pub(crate) fn par_form(
     endpoint: &oauth2::url::Url,
-    auth: &AuthType,
     client_id: &str,
-    secret: &str,
+    credentials: Option<(&AuthType, &str)>,
     fields: &[(String, String)],
 ) -> Result<HttpRequest, ClientError> {
     use base64::prelude::*;
@@ -164,8 +163,9 @@ pub(crate) fn authenticated_form(
     let mut body = form_urlencoded::Serializer::new(String::new());
     body.extend_pairs(fields)
         .append_pair("client_id", client_id);
-    match auth {
-        AuthType::BasicAuth => {
+    match credentials {
+        None => {}
+        Some((AuthType::BasicAuth, secret)) => {
             // RFC 6749 §2.3.1 encodes both components before joining them.
             let encode =
                 |value: &str| form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>();
@@ -176,7 +176,7 @@ pub(crate) fn authenticated_form(
             value.set_sensitive(true);
             request = request.header(header::AUTHORIZATION, value);
         }
-        AuthType::RequestBody => {
+        Some((AuthType::RequestBody, secret)) => {
             body.append_pair("client_secret", secret);
         }
         _ => return Err(ClientError::InvalidConfiguration),
@@ -234,7 +234,7 @@ mod tests {
     fn par_auth_is_exclusive_and_form_encodes_credentials() {
         let endpoint = oauth2::url::Url::parse("https://provider.invalid/par").unwrap();
         let fields = [("scope".to_owned(), "openid".to_owned())];
-        let form = |auth| authenticated_form(&endpoint, &auth, "id:a s", "p+&:", &fields).unwrap();
+        let form = |auth| par_form(&endpoint, "id:a s", Some((&auth, "p+&:")), &fields).unwrap();
         let basic = form(AuthType::BasicAuth);
         let authorization = &basic.headers()[header::AUTHORIZATION];
         assert!(authorization.is_sensitive());
@@ -254,10 +254,7 @@ mod tests {
             "client_assertion_type",
         ] {
             let reserved = [(key.to_owned(), "unexpected".to_owned())];
-            assert!(
-                authenticated_form(&endpoint, &AuthType::BasicAuth, "id", "secret", &reserved)
-                    .is_err()
-            );
+            assert!(par_form(&endpoint, "id", None, &reserved).is_err());
         }
     }
 }

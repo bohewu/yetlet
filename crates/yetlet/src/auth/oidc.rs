@@ -3,7 +3,7 @@
 use super::{
     Authenticated, Authentication, ClientAuthMethod, InvalidAuthenticationInput, MAX_ISSUER_BYTES,
     MAX_SUBJECT_BYTES, MAX_TENANT_BYTES, Principal, ResolveFuture, authenticate,
-    oauth_client::{ClientError, NativeHttp, authenticated_form, select_client_auth},
+    oauth_client::{ClientError, NativeHttp, par_form, select_client_auth},
     valid,
 };
 use crate::{
@@ -44,6 +44,8 @@ use tokio::sync::Mutex as AsyncMutex;
 
 mod browser;
 use browser::{BrowserBindings, callback_fields};
+mod loopback;
+pub use loopback::*;
 mod provider;
 pub use provider::*;
 
