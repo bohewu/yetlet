@@ -6,12 +6,15 @@ use axum::{
     routing::{get, post},
 };
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 use yetlet::{
     Element, View,
     auth::{
         Authenticated,
-        oidc::{Oidc, OidcConfig, OidcRequestError, OidcSession},
+        oidc::{
+            Account, AccountFuture, AccountMapper, Oidc, OidcConfig, OidcRequestError, OidcSession,
+            VerifiedIdentity,
+        },
     },
     config::Loader,
     secrets::{SecretString, SettingsSecrets},
@@ -22,6 +25,33 @@ use yetlet::{
 struct Settings {
     listen: String,
     oidc: OidcConfig,
+    directory: Option<DirectoryEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DirectoryEntry {
+    issuer: String,
+    subject: String,
+    account_id: String,
+    tenant: String,
+}
+
+// A one-entry directory for the example. A live implementation can await a
+// current account lookup here on each call, including protected rechecks.
+struct Directory {
+    entry: DirectoryEntry,
+    account: Account,
+}
+
+impl AccountMapper for Directory {
+    fn map<'a>(&'a self, identity: &'a VerifiedIdentity) -> AccountFuture<'a> {
+        Box::pin(async move {
+            let assigned =
+                self.entry.issuer == identity.issuer() && self.entry.subject == identity.subject();
+            Ok(assigned.then(|| self.account.clone()))
+        })
+    }
 }
 
 async fn home() -> Page {
@@ -108,7 +138,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         SecretString::from(client_secret),
     )]));
     let refresh_enabled = settings.oidc.refresh_enabled;
-    let oidc = Oidc::discover(settings.oidc, &secrets).await?;
+    let oidc = if let Some(entry) = settings.directory {
+        let account = Account::new(&entry.account_id, Some(&entry.tenant))?;
+        let directory = Arc::new(Directory { entry, account });
+        Oidc::discover_with_mapper(settings.oidc, &secrets, directory).await?
+    } else {
+        Oidc::discover(settings.oidc, &secrets).await?
+    };
     let protected = oidc.protect(
         Router::new()
             .route("/account", get(account))

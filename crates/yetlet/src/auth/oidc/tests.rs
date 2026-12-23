@@ -9,6 +9,7 @@ use tower::ServiceExt;
 
 mod refresh;
 
+const CALLBACK: &str = "/auth/callback";
 const HOST: &str = "127.0.0.1:3012";
 const ORIGIN: &str = "http://127.0.0.1:3012";
 
@@ -34,7 +35,10 @@ fn fixture_with(mapper: Arc<dyn AccountMapper>) -> Oidc {
 }
 
 fn fixture_in_mode(mapper: Option<Arc<dyn AccountMapper>>) -> Oidc {
-    let config = config();
+    fixture_config(config(), mapper)
+}
+
+fn fixture_config(config: OidcConfig, mapper: Option<Arc<dyn AccountMapper>>) -> Oidc {
     let validated = config.validate().unwrap();
     let metadata: CoreProviderMetadata = serde_json::from_value(serde_json::json!({
         "issuer": "https://idp.example/",
@@ -46,14 +50,16 @@ fn fixture_in_mode(mapper: Option<Arc<dyn AccountMapper>>) -> Oidc {
         "id_token_signing_alg_values_supported": ["RS256","HS256"]
     }))
     .unwrap();
-    let client = CoreClient::from_provider_metadata(
-        metadata,
-        ClientId::new(config.client_id),
-        Some(ClientSecret::new("example".into())),
+    let provider = OidcProvider::from_metadata(
+        validated.provider,
+        NativeHttp::new(None).unwrap(),
+        ClientSecret::new("example".into()),
+        &serde_json::to_vec(&metadata).unwrap(),
     )
-    .set_redirect_uri(validated.redirect);
+    .unwrap();
     Oidc(Arc::new(Inner {
-        issuer: config.issuer,
+        callback: provider.callback_path().into(),
+        provider,
         origin: validated.origin,
         after_login: "/account".into(),
         after_logout: LOGIN.into(),
@@ -62,8 +68,10 @@ fn fixture_in_mode(mapper: Option<Arc<dyn AccountMapper>>) -> Oidc {
             "form-action 'self' https://idp.example",
         ))
         .unwrap(),
-        client,
-        http: reqwest::Client::new(),
+
+        logout_csp: HeaderValue::from_static(DEFAULT_CSP),
+        callbacks: validated.callbacks,
+        returns: validated.returns,
         sessions: SessionManager::new(validated.sessions),
         mapper,
         refresh_enabled: config.refresh_enabled,
@@ -151,7 +159,11 @@ fn config_rejects_untrusted_urls_and_unsafe_redirects() {
     for callback in [
         "http://localhost:3012/auth/callback",
         "https://idp.example/auth/callback",
-        "http://127.0.0.1:3012/other",
+        "http://127.0.0.1:3012/auth/login",
+        "https://app.example/auth//return",
+        "https://app.example/auth/../return",
+        "https://app.example/auth/{return}",
+        "https://app.example/auth/*return",
         "https://app.example/auth/callback?next=x",
     ] {
         let mut c = config();
@@ -187,15 +199,15 @@ fn provider_ca_accepts_exactly_one_certificate() {
         .unwrap()
         .cert
         .pem();
-    assert!(provider_ca(&certificate).is_ok());
+    assert!(NativeHttp::new(Some(&certificate)).is_ok());
     for invalid in [
         String::new(),
         "not a certificate".into(),
         format!("{certificate}{certificate}"),
     ] {
         assert!(matches!(
-            provider_ca(&invalid),
-            Err(OidcSetupError::InvalidConfiguration)
+            NativeHttp::new(Some(&invalid)),
+            Err(ClientError::InvalidConfiguration)
         ));
     }
 }
@@ -460,7 +472,7 @@ fn seeded(oidc: &Oidc, state: SessionState) -> Router {
 async fn expired_and_mismatched_issuer_callbacks_never_exchange() {
     for expired in [true, false] {
         let oidc = fixture();
-        let (_, mut pending) = oidc.start();
+        let mut pending = oidc.0.provider.begin().await.unwrap().into_transaction();
         let state = pending.state.clone();
         if expired {
             pending.deadline = Instant::now();
@@ -468,9 +480,10 @@ async fn expired_and_mismatched_issuer_callbacks_never_exchange() {
         let app = seeded(
             &oidc,
             SessionState {
-                pending: Some(pending),
+                pending: Some(Arc::new(Mutex::new(Some(pending)))),
                 binding: None,
                 refresh: None,
+                logout: None,
             },
         )
         .merge(oidc.routes());
@@ -531,6 +544,7 @@ async fn protected_identity_and_account_recheck_deny_after_revocation_or_remap()
                 account: Some(account.clone()),
             }),
             refresh: None,
+            logout: None,
         },
     )
     .merge(oidc.routes())
@@ -631,6 +645,7 @@ async fn retirement_during_async_account_recheck_denies() {
                 account: Some(account),
             }),
             refresh: None,
+            logout: None,
         },
     )
     .merge(oidc.routes())
@@ -690,6 +705,7 @@ async fn identity_only_exposes_verified_principal_without_local_authority() {
                 account: None,
             }),
             refresh: None,
+            logout: None,
         },
     )
     .merge(oidc.routes())
@@ -770,8 +786,8 @@ async fn identity_only_exposes_verified_principal_without_local_authority() {
     );
 }
 
-#[test]
-fn verifier_rejects_symmetric_id_token_even_when_discovery_advertises_it() {
+#[tokio::test]
+async fn verifier_rejects_symmetric_id_token_even_when_discovery_advertises_it() {
     let oidc = fixture();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -795,7 +811,10 @@ fn verifier_rejects_symmetric_id_token_even_when_discovery_advertises_it() {
     }))
     .unwrap();
     assert!(matches!(
-        oidc.verify_response(&response, &Nonce::new("fixture-nonce".into())),
+        oidc.0
+            .provider
+            .verify_response(&response, &Nonce::new("fixture-nonce".into()), None)
+            .await,
         Err(OidcRequestError::InvalidRequest)
     ));
 }
@@ -837,3 +856,7 @@ account_id = "operator"
     assert_eq!(config.accounts[0].account_id, "operator");
     assert!(config.validate().is_ok());
 }
+
+// These optional native features supply an in-process TLS server and ephemeral RSA signing keys.
+#[cfg(all(feature = "web-tls", feature = "signing"))]
+mod provider_https;

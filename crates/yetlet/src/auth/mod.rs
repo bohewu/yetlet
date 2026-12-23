@@ -13,6 +13,13 @@ compile_error!("yetlet-auth is native-only; keep it out of browser dependencies"
 #[cfg(feature = "auth-session")]
 pub mod session;
 
+#[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
+mod oauth_client;
+#[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
+pub use oauth_client::ClientAuthMethod;
+
+#[cfg(feature = "auth-oauth2")]
+pub mod oauth2;
 #[cfg(feature = "auth-oidc")]
 pub mod oidc;
 

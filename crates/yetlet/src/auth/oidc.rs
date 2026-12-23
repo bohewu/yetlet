@@ -1,8 +1,10 @@
 //! Explicitly selected native OIDC relying party over Auth and Memory Session.
 //! See the checkout guide for configuration, qualification and deployment limits.
 use super::{
-    Authenticated, Authentication, InvalidAuthenticationInput, MAX_ISSUER_BYTES, MAX_SUBJECT_BYTES,
-    MAX_TENANT_BYTES, Principal, ResolveFuture, authenticate, valid,
+    Authenticated, Authentication, ClientAuthMethod, InvalidAuthenticationInput, MAX_ISSUER_BYTES,
+    MAX_SUBJECT_BYTES, MAX_TENANT_BYTES, Principal, ResolveFuture, authenticate,
+    oauth_client::{ClientError, NativeHttp, authenticated_form, select_client_auth},
+    valid,
 };
 use crate::{
     secrets::{ExposeSecret, SecretProvider},
@@ -12,30 +14,25 @@ use crate::{
 };
 use axum::{
     Extension, Form, Router,
-    extract::{
-        DefaultBodyLimit, FromRequestParts, Query, Request, State,
-        rejection::{FormRejection, QueryRejection},
-    },
+    extract::{DefaultBodyLimit, FromRequestParts, Request, State, rejection::FormRejection},
     http::{HeaderMap, HeaderValue, StatusCode, Uri, header, request::Parts, uri::Authority},
     middleware::{Next, from_fn, from_fn_with_state},
     response::{IntoResponse, Redirect, Response},
-    routing::get,
+    routing::{get, post},
 };
 use openidconnect::{
-    AccessTokenHash, AuthType, AuthorizationCode, ClientId, ClientSecret, CsrfToken,
-    EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce, NonceVerifier,
-    OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken, Scope,
-    TokenResponse,
+    AccessTokenHash, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet,
+    EndpointNotSet, EndpointSet, IssuerUrl, Nonce, NonceVerifier, OAuth2TokenResponse,
+    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken, Scope, TokenResponse,
     core::{
-        CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod,
-        CoreJwsSigningAlgorithm, CoreProviderMetadata, CoreTokenResponse,
+        CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreJwsSigningAlgorithm,
+        CoreProviderMetadata, CoreTokenResponse,
     },
     reqwest,
 };
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
-    convert::Infallible,
     fmt,
     future::Future,
     pin::Pin,
@@ -45,16 +42,10 @@ use std::{
 use subtle::ConstantTimeEq;
 use tokio::sync::Mutex as AsyncMutex;
 
-fn provider_ca(pem: &str) -> Result<reqwest::Certificate, OidcSetupError> {
-    let mut certificates = reqwest::Certificate::from_pem_bundle(pem.as_bytes())
-        .map_err(|_| OidcSetupError::InvalidConfiguration)?;
-    if certificates.len() != 1 {
-        return Err(OidcSetupError::InvalidConfiguration);
-    }
-    certificates
-        .pop()
-        .ok_or(OidcSetupError::InvalidConfiguration)
-}
+mod browser;
+use browser::{BrowserBindings, callback_fields};
+mod provider;
+pub use provider::*;
 
 fn discovery_error<E: std::error::Error + 'static>(
     error: openidconnect::DiscoveryError<E>,
@@ -76,7 +67,7 @@ fn discovery_error<E: std::error::Error + 'static>(
 
 const NAME: &str = "oidc";
 const LOGIN: &str = "/auth/login";
-const CALLBACK: &str = "/auth/callback";
+
 const LOGOUT: &str = "/auth/logout";
 const PENDING_TTL: Duration = Duration::from_secs(300);
 const MAP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -105,6 +96,17 @@ pub struct OidcConfig {
     pub redirect_uri: String,
     #[serde(default)]
     pub mode: OidcMode,
+    #[serde(default)]
+    pub client_auth: ClientAuthMethod,
+    #[serde(default)]
+    pub require_par: bool,
+    #[serde(default)]
+    pub response_mode: OidcResponseMode,
+    #[serde(default)]
+    pub endpoint_policy: OidcEndpointPolicy,
+    #[serde(default)]
+    pub post_logout_redirect_uri: Option<String>,
+
     /// Request offline access and renew the provider grant within the local Session.
     #[serde(default)]
     pub refresh_enabled: bool,
@@ -320,14 +322,6 @@ impl Binding {
     }
 }
 
-#[derive(Clone)]
-struct Pending {
-    state: String,
-    nonce: Nonce,
-    verifier: String,
-    deadline: Instant,
-}
-
 struct VerifiedToken {
     identity: VerifiedIdentity,
     audiences: Vec<String>,
@@ -441,9 +435,10 @@ type RefreshSession = Arc<AsyncMutex<Option<RefreshGrant>>>;
 
 #[derive(Clone, Default)]
 struct SessionState {
-    pending: Option<Pending>,
+    pending: Option<Arc<std::sync::Mutex<Option<OidcTransaction>>>>,
     binding: Option<Binding>,
     refresh: Option<RefreshSession>,
+    logout: Option<Arc<std::sync::Mutex<Option<OidcLogout>>>>,
 }
 
 struct Origin {
@@ -515,10 +510,11 @@ impl Origin {
 }
 
 struct Validated {
-    issuer: IssuerUrl,
-    redirect: RedirectUrl,
+    provider: OidcProviderConfig,
     origin: Origin,
     sessions: SessionConfig,
+    callbacks: Option<BrowserBindings<Session<SessionState>>>,
+    returns: Option<BrowserBindings<OidcLogoutTransaction>>,
 }
 
 fn valid_url(url: &reqwest::Url) -> bool {
@@ -539,66 +535,71 @@ fn local_path(path: &str) -> bool {
 
 impl OidcConfig {
     fn validate(&self) -> Result<Validated, OidcSetupError> {
-        if !valid(&self.issuer, MAX_ISSUER_BYTES)
-            || !valid(&self.client_id, 256)
-            || !valid(&self.client_secret_ref, 256)
-            || self.redirect_uri.len() > 2048
-            || !local_path(&self.after_login)
-            || !local_path(&self.after_logout)
-            || self
-                .provider_ca_pem
-                .as_ref()
-                .is_some_and(|pem| pem.len() > 16384)
-        {
+        if !local_path(&self.after_login) || !local_path(&self.after_logout) {
             return Err(OidcSetupError::InvalidConfiguration);
         }
-        let issuer = IssuerUrl::new(self.issuer.clone())
-            .map_err(|_| OidcSetupError::InvalidConfiguration)?;
-        let redirect = RedirectUrl::new(self.redirect_uri.clone())
-            .map_err(|_| OidcSetupError::InvalidConfiguration)?;
+        let provider = OidcProviderConfig {
+            issuer: self.issuer.clone(),
+            client_id: self.client_id.clone(),
+            client_secret_ref: self.client_secret_ref.clone(),
+            redirect_uri: self.redirect_uri.clone(),
+            client_auth: self.client_auth,
+            require_par: self.require_par,
+            response_mode: self.response_mode,
+            endpoint_policy: self.endpoint_policy,
+            post_logout_redirect_uri: self.post_logout_redirect_uri.clone(),
+            refresh_enabled: self.refresh_enabled,
+            allow_insecure_local_http: self.allow_insecure_local_http,
+            provider_ca_pem: self.provider_ca_pem.clone(),
+        };
+        let (_, redirect) = provider.validate()?;
         let callback = redirect.url();
-        let local_http = callback.scheme() == "http"
-            && self.allow_insecure_local_http
-            && callback.host_str() == Some("127.0.0.1")
-            && callback.port().is_some();
-        if !valid_url(issuer.url())
-            || issuer.url().scheme() != "https"
-            || issuer.url().query().is_some()
-            || !valid_url(callback)
-            || (callback.scheme() != "https" && !local_http)
-            || callback.path() != CALLBACK
-            || callback.query().is_some()
-            || issuer.url().host_str() == callback.host_str()
-        {
-            return Err(OidcSetupError::InvalidConfiguration);
-        }
+        let local_http = callback.scheme() == "http";
         let sessions = SessionConfig::new(
             &self.session_cookie,
             Duration::from_secs(self.session_ttl_seconds),
             self.session_capacity,
         )
         .map_err(|_| OidcSetupError::InvalidConfiguration)?;
+        let callbacks = (self.response_mode == OidcResponseMode::FormPost)
+            .then(|| {
+                BrowserBindings::new(self, "callback", callback.path(), cookie::SameSite::None)
+            })
+            .transpose()?;
+        let returns = self
+            .post_logout_redirect_uri
+            .as_deref()
+            .map(|raw| {
+                let url =
+                    reqwest::Url::parse(raw).map_err(|_| OidcSetupError::InvalidConfiguration)?;
+                BrowserBindings::new(self, "logout", url.path(), cookie::SameSite::Lax)
+            })
+            .transpose()?;
         Ok(Validated {
+            callbacks,
+            returns,
             origin: Origin::new(callback)?,
             sessions: if local_http {
                 sessions.insecure_for_local_http()
             } else {
                 sessions
             },
-            issuer,
-            redirect,
+            provider,
         })
     }
 }
 
 struct Inner {
-    issuer: String,
+    provider: OidcProvider,
+    callback: String,
     origin: Origin,
     after_login: String,
     after_logout: String,
     login_csp: HeaderValue,
-    client: Client,
-    http: reqwest::Client,
+    logout_csp: HeaderValue,
+    callbacks: Option<BrowserBindings<Session<SessionState>>>,
+    returns: Option<BrowserBindings<OidcLogoutTransaction>>,
+
     sessions: SessionManager<SessionState>,
     mapper: Option<Arc<dyn AccountMapper>>,
     refresh_enabled: bool,
@@ -651,71 +652,31 @@ impl Oidc {
         mapper: Option<Arc<dyn AccountMapper>>,
     ) -> Result<Self, OidcSetupError> {
         let validated = config.validate()?;
-        let secret = tokio::time::timeout(MAP_TIMEOUT, secrets.get(&config.client_secret_ref))
-            .await
-            .map_err(|_| OidcSetupError::SecretUnavailable)?
-            .map_err(|_| OidcSetupError::SecretUnavailable)?
-            .filter(|s| !s.expose_secret().is_empty())
-            .ok_or(OidcSetupError::SecretUnavailable)?;
-        let mut builder = reqwest::Client::builder()
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(15));
-        if config.refresh_enabled {
-            // A refresh request may have consumed a rotating credential even
-            // when the transport cannot return its response.
-            builder = builder.retry(reqwest::retry::never());
-        }
-        if let Some(pem) = &config.provider_ca_pem {
-            builder = builder.add_root_certificate(provider_ca(pem)?);
-        }
-        let http = builder
-            .build()
-            .map_err(|_| OidcSetupError::InvalidConfiguration)?;
-        let metadata = CoreProviderMetadata::discover_async(validated.issuer, &http)
-            .await
-            .map_err(discovery_error)?;
-        let authorization = metadata.authorization_endpoint().url();
-        let secure = |url: &reqwest::Url| valid_url(url) && url.scheme() == "https";
-        if !secure(authorization)
-            || authorization.host_str() == Some(&validated.origin.host)
-            || !secure(metadata.jwks_uri().url())
-            || metadata
-                .token_endpoint()
-                .is_none_or(|url| !secure(url.url()))
-            || !metadata
-                .id_token_signing_alg_values_supported()
-                .contains(&SUPPORTED_ALG)
-            || metadata
-                .token_endpoint_auth_methods_supported()
-                .is_some_and(|methods| !methods.contains(&CoreClientAuthMethod::ClientSecretBasic))
-        {
-            return Err(OidcSetupError::InvalidProvider);
-        }
-        let login_csp = HeaderValue::from_str(&DEFAULT_CSP.replace(
-            "form-action 'self'",
-            &format!(
-                "form-action 'self' {}",
-                authorization.origin().ascii_serialization()
-            ),
-        ))
-        .map_err(|_| OidcSetupError::InvalidProvider)?;
-        let client = CoreClient::from_provider_metadata(
-            metadata,
-            ClientId::new(config.client_id),
-            Some(ClientSecret::new(secret.expose_secret().to_owned())),
-        )
-        .set_auth_type(AuthType::BasicAuth)
-        .set_redirect_uri(validated.redirect);
+        let provider = OidcProvider::discover(validated.provider, secrets).await?;
+        let form_csp = |origin: &str| {
+            HeaderValue::from_str(&DEFAULT_CSP.replace(
+                "form-action 'self'",
+                &format!("form-action 'self' {origin}"),
+            ))
+            .map_err(|_| OidcSetupError::InvalidProvider)
+        };
+        let login_csp = form_csp(provider.authorization_origin())?;
+        let logout_csp = provider
+            .logout_origin()
+            .map(form_csp)
+            .transpose()?
+            .unwrap_or(HeaderValue::from_static(DEFAULT_CSP));
         Ok(Self(Arc::new(Inner {
-            issuer: config.issuer,
+            callback: provider.callback_path().to_owned(),
+            provider,
             origin: validated.origin,
             after_login: config.after_login,
             after_logout: config.after_logout,
             login_csp,
-            client,
-            http,
+            logout_csp,
+            callbacks: validated.callbacks,
+            returns: validated.returns,
+
             sessions: SessionManager::new(validated.sessions),
             mapper,
             refresh_enabled: config.refresh_enabled,
@@ -724,16 +685,27 @@ impl Oidc {
 
     /// Fixed native login, callback and logout routes; merge at the application root.
     pub fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
-        Router::new()
+        let mut routes = Router::new()
             .route(LOGIN, get(login_page).post(begin))
-            .route(CALLBACK, get(callback))
-            .route(LOGOUT, get(logout_page).post(logout))
+            .route(LOGOUT, get(logout_page).post(logout));
+        if self.0.callbacks.is_none() {
+            routes = routes.route(&self.0.callback, get(callback));
+        }
+        let mut routes = routes
             .layer(DefaultBodyLimit::max(4096))
-            .with_state(self.clone())
             .route_layer(from_fn_with_state(
                 self.0.sessions.clone(),
                 session_middleware::<SessionState>,
-            ))
+            ));
+        // Cross-site callbacks must not open or create a Session from browser input.
+        if self.0.callbacks.is_some() {
+            routes = routes.route(&self.0.callback, post(callback_post));
+        }
+        if let Some(returns) = &self.0.returns {
+            routes = routes.route(&returns.path, get(logout_return));
+        }
+        routes
+            .with_state(self.clone())
             .route_layer(from_fn_with_state(self.clone(), auth_boundary))
     }
 
@@ -776,8 +748,10 @@ impl Oidc {
             return Err(OidcRequestError::Forbidden);
         }
         if self.0.refresh_enabled {
-            self.refresh_if_due(session, binding, |grant| self.exchange_refresh(grant))
-                .await?;
+            self.refresh_if_due(session, binding, |grant| {
+                self.0.provider.exchange_refresh(grant)
+            })
+            .await?;
         }
         let current = self.map(&binding.identity).await?;
         if current != binding.account || session.read()?.binding.as_ref() != Some(binding) {
@@ -830,162 +804,6 @@ impl Oidc {
                 Err(error)
             }
         }
-    }
-
-    async fn exchange_refresh(
-        &self,
-        grant: RefreshGrant,
-    ) -> Result<RefreshGrant, OidcRequestError> {
-        let started = Instant::now();
-        let started_seconds = unix_seconds()?;
-        let response = self
-            .0
-            .client
-            .exchange_refresh_token(&grant.token)
-            .map_err(|_| OidcRequestError::Misconfigured)?
-            .request_async(&self.0.http)
-            .await
-            .map_err(|error| match error {
-                openidconnect::RequestTokenError::Request(_) => OidcRequestError::Unavailable,
-                _ => OidcRequestError::Forbidden,
-            })?;
-        self.validate_refresh_response(grant, &response, started, started_seconds)
-    }
-
-    fn validate_refresh_response(
-        &self,
-        grant: RefreshGrant,
-        response: &CoreTokenResponse,
-        started: Instant,
-        started_seconds: i64,
-    ) -> Result<RefreshGrant, OidcRequestError> {
-        if response.id_token().is_some() {
-            let refreshed = self
-                .verify_response(response, |nonce: Option<&Nonce>| grant.verify_nonce(nonce))
-                .map_err(|_| OidcRequestError::Forbidden)?;
-            grant
-                .original
-                .verify_refresh(&refreshed, started_seconds, unix_seconds()?)?;
-        }
-        grant
-            .replace_from_response(response, started)
-            .map_err(|_| OidcRequestError::Forbidden)
-    }
-
-    fn start(&self) -> (String, Pending) {
-        let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let request = self
-            .0
-            .client
-            .authorize_url(
-                CoreAuthenticationFlow::AuthorizationCode,
-                CsrfToken::new_random,
-                Nonce::new_random,
-            )
-            .set_pkce_challenge(challenge);
-        let request = if self.0.refresh_enabled {
-            request
-                .add_scope(Scope::new("offline_access".into()))
-                .add_prompt(CoreAuthPrompt::Consent)
-        } else {
-            request
-        };
-        let (url, state, nonce) = request.url();
-        (
-            url.to_string(),
-            Pending {
-                state: state.secret().clone(),
-                nonce,
-                verifier: verifier.secret().clone(),
-                deadline: Instant::now() + PENDING_TTL,
-            },
-        )
-    }
-
-    async fn finish(
-        &self,
-        code: String,
-        pending: Pending,
-    ) -> Result<(VerifiedIdentity, Option<RefreshSession>), OidcRequestError> {
-        let started = Instant::now();
-        let response = self
-            .0
-            .client
-            .exchange_code(AuthorizationCode::new(code))
-            .map_err(|_| OidcRequestError::Misconfigured)?
-            .set_pkce_verifier(PkceCodeVerifier::new(pending.verifier))
-            .request_async(&self.0.http)
-            .await
-            .map_err(|error| match error {
-                openidconnect::RequestTokenError::Request(_) => OidcRequestError::Unavailable,
-                _ => OidcRequestError::InvalidRequest,
-            })?;
-        let verified = self.verify_response(&response, &pending.nonce)?;
-        let identity = verified.identity.clone();
-        let refresh = if self.0.refresh_enabled {
-            let grant = RefreshGrant::initial(&response, verified, pending.nonce, started)?;
-            Some(Arc::new(AsyncMutex::new(Some(grant))))
-        } else {
-            None
-        };
-        Ok((identity, refresh))
-    }
-
-    fn verify_response(
-        &self,
-        response: &CoreTokenResponse,
-        nonce: impl NonceVerifier,
-    ) -> Result<VerifiedToken, OidcRequestError> {
-        let token = response
-            .id_token()
-            .ok_or(OidcRequestError::InvalidRequest)?;
-        let verifier = self
-            .0
-            .client
-            .id_token_verifier()
-            .set_allowed_algs([SUPPORTED_ALG]);
-        let claims = token
-            .claims(&verifier, nonce)
-            .map_err(|_| OidcRequestError::InvalidRequest)?;
-        if let Some(expected) = claims.access_token_hash() {
-            let actual = AccessTokenHash::from_token(
-                response.access_token(),
-                token
-                    .signing_alg()
-                    .map_err(|_| OidcRequestError::InvalidRequest)?,
-                token
-                    .signing_key(&verifier)
-                    .map_err(|_| OidcRequestError::InvalidRequest)?,
-            )
-            .map_err(|_| OidcRequestError::InvalidRequest)?;
-            if actual != *expected {
-                return Err(OidcRequestError::InvalidRequest);
-            }
-        }
-        let identity = VerifiedIdentity {
-            issuer: claims.issuer().as_str().to_owned(),
-            subject: claims.subject().as_str().to_owned(),
-        };
-        if identity.issuer != self.0.issuer || identity.principal(None).is_err() {
-            return Err(OidcRequestError::InvalidRequest);
-        }
-        let mut audiences: Vec<String> = claims
-            .audiences()
-            .iter()
-            .map(|aud| aud.as_str().to_owned())
-            .collect();
-        audiences.sort();
-        Ok(VerifiedToken {
-            identity,
-            audiences,
-            authorized_party: claims
-                .authorized_party()
-                .map(|party| party.as_str().to_owned()),
-            auth_time: claims
-                .auth_time()
-                .map(|time| (time.timestamp(), time.timestamp_subsec_nanos())),
-            issued_at: claims.issue_time().timestamp(),
-        })
     }
 }
 
@@ -1136,18 +954,38 @@ async fn protected_authority(State(oidc): State<Oidc>, request: Request, next: N
 }
 
 async fn auth_boundary(State(oidc): State<Oidc>, request: Request, next: Next) -> Response {
-    let callback = request.uri().path() == CALLBACK;
+    let path = request.uri().path();
+    let login = path == LOGIN;
+    let logout = path == LOGOUT;
+    let callback = !login && !logout;
+    let form = path == oidc.0.callback && oidc.0.callbacks.is_some();
+    let confirmation = !callback && request.method() == axum::http::Method::GET;
     let checked = oidc
         .0
         .origin
         .check_authority(request.headers(), request.uri())
-        .and_then(|()| oidc.0.origin.check_origin(request.headers()))
         .and_then(|()| {
-            if callback && request.uri().query().is_some_and(|s| s.len() > 8192) {
-                Err(OidcRequestError::InvalidRequest)
+            if form {
+                let mut origins = request.headers().get_all(header::ORIGIN).iter();
+                if origins.next().map(HeaderValue::as_bytes)
+                    != Some(oidc.0.provider.authorization_origin().as_bytes())
+                    || origins.next().is_some()
+                {
+                    return Err(OidcRequestError::Forbidden);
+                }
+                if request.uri().query().is_some() {
+                    return Err(OidcRequestError::InvalidRequest);
+                }
             } else {
-                Ok(())
+                oidc.0.origin.check_origin(request.headers())?;
+                if callback
+                    && (request.method() == axum::http::Method::HEAD
+                        || request.uri().query().is_some_and(|s| s.len() > 8192))
+                {
+                    return Err(OidcRequestError::InvalidRequest);
+                }
             }
+            Ok(())
         });
     let mut response = match checked {
         Ok(()) => next.run(request).await,
@@ -1157,19 +995,24 @@ async fn auth_boundary(State(oidc): State<Oidc>, request: Request, next: Next) -
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(
         header::REFERRER_POLICY,
-        HeaderValue::from_static(if callback {
-            "no-referrer"
-        } else {
+        HeaderValue::from_static(if confirmation {
             "same-origin"
+        } else {
+            "no-referrer"
         }),
     );
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    headers
-        .entry(header::CONTENT_SECURITY_POLICY)
-        .or_insert(HeaderValue::from_static(DEFAULT_CSP));
+    let csp = if login {
+        oidc.0.login_csp.clone()
+    } else if logout {
+        oidc.0.logout_csp.clone()
+    } else {
+        HeaderValue::from_static(DEFAULT_CSP)
+    };
+    headers.insert(header::CONTENT_SECURITY_POLICY, csp);
     response
 }
 
@@ -1203,14 +1046,9 @@ fn confirmation(
 }
 
 async fn login_page(
-    State(oidc): State<Oidc>,
     Extension(session): Extension<Session<SessionState>>,
 ) -> Result<Response, OidcRequestError> {
-    let mut response = confirmation(&session, "Sign in", LOGIN)?;
-    response
-        .headers_mut()
-        .insert(header::CONTENT_SECURITY_POLICY, oidc.0.login_csp.clone());
-    Ok(response)
+    confirmation(&session, "Sign in", LOGIN)
 }
 async fn logout_page(
     Extension(session): Extension<Session<SessionState>>,
@@ -1240,57 +1078,102 @@ async fn begin(
     form: Result<Form<CsrfForm>, FormRejection>,
 ) -> Result<Response, OidcRequestError> {
     require_csrf(&session, form)?;
-    let (url, pending) = oidc.start();
+    let start = oidc.0.provider.begin().await?;
+    let url = start.redirect_url().to_owned();
+    let deadline = start.expires_at();
+    let pending = Arc::new(std::sync::Mutex::new(Some(start.into_transaction())));
     session.replace_and_rotate(SessionState {
-        pending: Some(pending),
-        binding: None,
-        refresh: None,
+        pending: Some(pending.clone()),
+        ..Default::default()
     })?;
-    Ok(Redirect::to(&url).into_response())
-}
-
-#[derive(Deserialize)]
-struct CallbackQuery {
-    state: Option<String>,
-    code: Option<String>,
-    iss: Option<String>,
-    error: Option<String>,
+    let mut response = Redirect::to(&url).into_response();
+    if let Some(callbacks) = &oidc.0.callbacks {
+        let cookie = callbacks
+            .insert(deadline, session, |handle| handle.read().is_ok())
+            .inspect_err(|_| {
+                if let Ok(mut slot) = pending.lock() {
+                    slot.take();
+                }
+            })?;
+        response.headers_mut().append(header::SET_COOKIE, cookie);
+    }
+    Ok(response)
 }
 
 async fn callback(
     State(oidc): State<Oidc>,
     Extension(session): Extension<Session<SessionState>>,
-    result: Result<Query<CallbackQuery>, QueryRejection>,
+    uri: Uri,
 ) -> Result<Response, OidcRequestError> {
-    let Query(query) = result.map_err(|_| OidcRequestError::InvalidRequest)?;
-    // The take must commit before any rejection or asynchronous call.
-    let pending = match session.try_update(|state| Ok::<_, Infallible>(state.pending.take())) {
-        Ok(value) => value,
-        Err(crate::session::SessionUpdateError::Session(error)) => return Err(error.into()),
-        Err(crate::session::SessionUpdateError::Application(never)) => match never {},
-    }
-    .ok_or(OidcRequestError::Forbidden)?;
-    let state = query.state.as_deref().unwrap_or_default();
-    if pending.deadline <= Instant::now()
-        || !bool::from(pending.state.as_bytes().ct_eq(state.as_bytes()))
-        || query.error.is_some()
-        || query
-            .iss
-            .as_ref()
-            .is_some_and(|issuer| issuer != &oidc.0.issuer)
+    let fields = callback_fields(uri.query().unwrap_or_default().as_bytes())?;
+    complete(&oidc, &session, fields).await
+}
+
+async fn callback_post(
+    State(oidc): State<Oidc>,
+    request: Request,
+) -> Result<Response, OidcRequestError> {
+    let callbacks = oidc
+        .0
+        .callbacks
+        .as_ref()
+        .ok_or(OidcRequestError::Misconfigured)?;
+    let (parts, body) = request.into_parts();
+    let mut types = parts.headers.get_all(header::CONTENT_TYPE).iter();
+    if !types
+        .next()
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|s| {
+            s.split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case("application/x-www-form-urlencoded")
+        })
+        || types.next().is_some()
     {
         return Err(OidcRequestError::InvalidRequest);
     }
-    let code = query
-        .code
-        .filter(|code| !code.is_empty() && code.len() <= 4096)
-        .ok_or(OidcRequestError::InvalidRequest)?;
-    let (identity, refresh) = oidc.finish(code, pending).await?;
+    let bytes = axum::body::to_bytes(body, 8192)
+        .await
+        .map_err(|_| OidcRequestError::InvalidRequest)?;
+    let fields = callback_fields(&bytes)?;
+    let original = callbacks.take(&parts.headers)?;
+    let mut response = match original.resume_for_callback() {
+        Ok(session) => {
+            let mut response = complete(&oidc, &session, fields).await.into_response();
+            session.apply_callback_cookie(&mut response);
+            response
+        }
+        Err(error) => OidcRequestError::from(error).into_response(),
+    };
+    callbacks.clear(&mut response)?;
+    Ok(response)
+}
+
+async fn complete(
+    oidc: &Oidc,
+    session: &Session<SessionState>,
+    fields: OidcCallback,
+) -> Result<Response, OidcRequestError> {
+    let slot = session.read()?.pending.ok_or(OidcRequestError::Forbidden)?;
+    let pending = slot
+        .lock()
+        .map_err(|_| OidcRequestError::Unavailable)?
+        .take()
+        .ok_or(OidcRequestError::Forbidden)?;
+    let OidcLogin {
+        identity,
+        refresh,
+        logout,
+        ..
+    } = oidc.0.provider.finish(pending, fields).await?;
     let account = oidc.map(&identity).await?;
     session.replace_and_rotate(SessionState {
         pending: None,
         binding: Some(Binding { identity, account }),
         refresh,
+        logout: logout.map(|artifact| Arc::new(std::sync::Mutex::new(Some(artifact)))),
     })?;
     Ok(Redirect::to(&oidc.0.after_login).into_response())
 }
@@ -1301,8 +1184,47 @@ async fn logout(
     form: Result<Form<CsrfForm>, FormRejection>,
 ) -> Result<Response, OidcRequestError> {
     require_csrf(&session, form)?;
+    let artifact = session
+        .read()?
+        .logout
+        .and_then(|slot| slot.lock().ok()?.take());
     session.destroy()?;
+    if let (Some(returns), Some(artifact)) = (&oidc.0.returns, artifact)
+        && let Ok(start) = oidc.0.provider.begin_logout(artifact)
+        && let Ok(mut location) = HeaderValue::from_str(start.redirect_url())
+        && let Ok(cookie) = returns.insert(start.expires_at(), start.into_transaction(), |_| true)
+    {
+        location.set_sensitive(true);
+        let mut response = StatusCode::SEE_OTHER.into_response();
+        response.headers_mut().insert(header::LOCATION, location);
+        response.headers_mut().append(header::SET_COOKIE, cookie);
+        return Ok(response);
+    }
     Ok(Redirect::to(&oidc.0.after_logout).into_response())
+}
+
+async fn logout_return(
+    State(oidc): State<Oidc>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<Response, OidcRequestError> {
+    let returns = oidc
+        .0
+        .returns
+        .as_ref()
+        .ok_or(OidcRequestError::Misconfigured)?;
+    let transaction = returns.take(&headers)?;
+    let result = callback_fields(uri.query().unwrap_or_default().as_bytes()).and_then(|fields| {
+        if fields.code.is_some() || fields.error.is_some() {
+            return Err(OidcRequestError::InvalidRequest);
+        }
+        oidc.0.provider.finish_logout(transaction, &fields.state)
+    });
+    let mut response = result
+        .map(|()| Redirect::to(&oidc.0.after_logout))
+        .into_response();
+    returns.clear(&mut response)?;
+    Ok(response)
 }
 
 #[cfg(test)]

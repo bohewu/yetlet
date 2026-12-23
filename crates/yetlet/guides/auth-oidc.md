@@ -4,7 +4,7 @@
 
 ## A configured application
 
-For the checkout example, select `auth-oidc,config`; an application that deserializes settings itself can select only `auth-oidc`. Supply a protected client secret through the application's SecretProvider. Register an exact callback ending in `/auth/callback` at a trusted OpenID Provider. The provider's issuer and authorization endpoint hostname must differ from the application's hostname.
+For the checkout example, select `auth-oidc,config`; an application that deserializes settings itself can select only `auth-oidc`. Supply a protected client secret through the application's SecretProvider. Register an exact callback at a trusted OpenID Provider. Use a different hostname from the application for the issuer and provider endpoints.
 
 Create an application-owned settings directory with `base.toml` and an empty `development.toml` profile overlay. For a direct loopback development example:
 
@@ -21,7 +21,7 @@ after_login = "/account"
 after_logout = "/auth/login"
 ```
 
-The issuer, client identifier and callback must match the selected provider registration. No subject is required in settings. The relying party owns the fixed `/auth/callback` path; configure the full `redirect_uri` for the deployment's scheme, hostname and port. For an HTTPS deployment, use the registered HTTPS callback and the secure default. `provider_ca_pem` is optional trusted startup configuration for a private HTTPS provider. It adds an explicit certificate to ordinary TLS verification. The development HTTP option is restricted to a direct 127.0.0.1 callback with a port, independent of the provider's HTTPS trust requirements.
+The issuer, client identifier and callback must match the selected provider registration. No subject is required in settings. The relying party registers the path from `redirect_uri`, here `/auth/callback`. Configure the exact public scheme, hostname, port and path. Reserve `/auth/login` and `/auth/logout` for the built-in routes. For an HTTPS deployment, use the registered HTTPS callback and the secure default. `provider_ca_pem` is optional trusted startup configuration for a private HTTPS provider. It adds an explicit certificate to ordinary TLS verification. The development HTTP option is restricted to a direct 127.0.0.1 callback with a port, query responses and local logout. The provider still requires HTTPS.
 
 The [compiling example](../examples/auth_oidc.rs) loads settings through Yetlet's explicit Config Loader and reads the example's secret from the `YT_OIDC_CLIENT_SECRET` environment variable. Supply that variable from your protected local secret source before running:
 
@@ -32,6 +32,31 @@ YT_OIDC_APP_ENVIRONMENT=Development cargo run --locked -p yetlet --features auth
 The Config Loader defaults to Production unless the profile is explicitly selected; a production settings directory uses its `production.toml` overlay. Visit the example listener and select **Your signed-in identity**. The native login confirmation form starts sign-in. The registered callback verifies the provider response, establishes the external identity and rotates the local Session before redirecting to the configured application page. The page displays the verified issuer and subject, provides a native sign-out link and lets the signed-in user confirm their own identity. That form checks Session CSRF and rechecks the currently bound identity. The demonstration accesses only the current identity and performs no persistent business operation.
 
 The default settings are `mode = "verified_identity"`, `after_login = "/"`, `after_logout = "/auth/login"`, `session_cookie = "yetlet-oidc"`, `session_ttl_seconds = 1800` and `session_capacity = 1000`. The redirect destinations are fixed local paths; request input cannot select an external redirect. The trusted provider is selected and discovered at startup, and receives no app Session cookie.
+
+## HTTPS callbacks, PAR and provider logout
+
+For cross-site form submission and provider logout, replace the loopback callback and HTTP option in `[oidc]` with these settings. Register both public HTTPS URLs exactly with the provider. The example listens on plain loopback HTTP. Put a trusted HTTPS listener in front of it that preserves the public Host and Origin and restrict direct access to the private listener. Forwarded headers cannot choose the relying party's origin.
+
+```toml
+redirect_uri = "https://app.example/auth/callback"
+response_mode = "form_post"
+post_logout_redirect_uri = "https://app.example/auth/returned"
+client_auth = "auto"
+endpoint_policy = "same_origin"
+require_par = true
+```
+
+Use distinct literal callback and logout-return paths on the same application origin, without query, fragment, route patterns or dot segments. Existing flat TOML files can omit the new options. Rust `OidcConfig` literals must supply the five added fields shown after `redirect_uri`, using their typed equivalents.
+
+- **Client registration.** The default `auto` chooses `client_secret_basic` when advertised or when metadata is absent. It selects `client_secret_post` if only Post is supported among these methods. Choose either method explicitly to match a registration. Unsupported advertised combinations fail setup. An exchange failure never switches methods.
+- **Endpoint trust.** The default `trusted_discovery` allows the trusted issuer to designate other HTTPS origins. Choose `same_origin` to require the issuer's origin for all used endpoints and exclude endpoint queries. The issuer and endpoint configuration are startup trust decisions.
+- **Pushed authorization requests (PAR).** The client always uses an advertised PAR endpoint. The confidential server pushes the request and redirects with `client_id` and an opaque `request_uri`. The transaction expires by the shorter of the PAR lifetime and five minutes. Missing required PAR or failed PAR cannot fall back to a direct request. Direct authorization is available only when the endpoint is absent and neither metadata nor local settings require it. The local default is `require_par = false`.
+- **Callback.** The default `query` accepts a GET bound to the pending Session. Selecting `form_post` accepts only a URL-encoded POST from the authorization endpoint origin, without query parameters. A missing or null Origin fails. The provider may use JavaScript to submit its form. Yetlet's own pages need none. Both modes bound input to 8192 bytes, consume the pending transaction once and check state and any returned issuer. The issuer parameter is mandatory when advertised.
+- **Cookies.** Keep the main HTTPS Session cookie Secure, HttpOnly and SameSite=Lax. On a cross-site POST the browser normally omits it. The wrapper instead binds a separate host-only `<session_cookie>-callback` cookie to the original pending Session. This opaque cookie is Secure, HttpOnly, SameSite=None, scoped to the callback path and valid for at most five minutes. Blocking that cookie prevents completion. Successful login rotates the main Session. A retired Session cannot be resumed.
+
+**Sign out** opens the local confirmation. Only a CSRF-checked POST destroys the local Session. By default the browser goes directly to `after_logout`. With a registered `post_logout_redirect_uri` and an advertised `end_session_endpoint`, the wrapper can then send the browser to the provider with a verified ID-token hint and fresh state. It binds the GET return using an independent host-only Secure, HttpOnly, SameSite=Lax `<session_cookie>-logout` cookie limited to the return path for at most five minutes. The return consumes that transaction and redirects to `after_logout`. Choose a cookie name that allows both applicable suffixes and narrow paths, avoiding the `__Host-` prefix when using these cookies.
+
+Local logout holds even if the provider is unavailable, lacks logout support or the user cancels upstream. An upstream redirect is no guarantee of provider sign-out or token revocation. Keep protocol URLs, Location headers, request bodies, cookies and credentials out of logs, traces and hydration. In particular the logout redirect carries a sensitive hint. Authentication responses use `no-store`, confirmation pages use `same-origin` referrer policy and protocol redirects use `no-referrer`. The login and logout CSP form actions allow only self and the respective selected provider origin when applicable.
 
 ## Application composition and authority
 
@@ -78,7 +103,51 @@ Each record has an exact verified `subject` within the one configured issuer and
 
 For dynamic pre-Session admission, implement the asynchronous `AccountMapper` trait and pass it to `Oidc::discover_with_mapper` with explicit `mode = "mapped"` and an empty configuration map. Its read-only input is `VerifiedIdentity`. Return `Ok(Some(account))` after authoritative account lookup and `Account::new` validation, `Ok(None)` when the account is disabled or unmapped, or `Err(AccountError::Unavailable)` when the lookup fails. Convert invalid local reference/tenant input into an application-defined denied/error result. Mapping is bounded by a timeout and rechecked on protected requests. Changing the account reference or tenant invalidates the existing mapped continuity. The [Auth guide](auth.md) defines separate authentication and business authorization contracts.
 
+To exercise the [example mapper](../examples/auth_oidc.rs), keep `mode = "mapped"`, omit `[[oidc.accounts]]` and add this separate top-level table. The example checks both issuer and subject against one configured directory entry and constructs an account with a tenant. Replace the lookup with your live authority for dynamic admission.
+
+```toml
+[directory]
+issuer = "https://identity.example/"
+subject = "example-verified-subject"
+account_id = "operator"
+tenant = "example"
+```
+
 The private OIDC Session is process-local and uses the existing Memory provider. `OidcSession` is a request-bound extractor on protected routes. It exposes `csrf_token()` for native unsafe forms, `verify_csrf(submitted)` and asynchronous `recheck_identity()` to verify the originally resolved Session and external identity again before sensitive writes. Mapped mode also revalidates the current mapping and provides the account-specific `recheck()` method. Identity-only sessions reject account-specific rechecks. The application still checks local account validity, current resource access and performs its authoritative transaction. Recheck denies a retired Session even if an earlier extractor succeeded.
+
+## Provider operations for application-owned routes
+
+An application such as a WAF that already owns pending requests, local Sessions and account admission can use `OidcProvider` directly. This is an integration option in the checkout. No WAF migration is included. Deserialize `OidcProviderConfig` with the same issuer, client ID, secret reference, callback and optional protocol settings above, excluding wrapper fields such as `mode`, `accounts`, local redirect targets and Session options. Choose `same_origin` for an issuer-only endpoint policy. Discover once with `OidcProvider::discover(config, secrets).await?` and keep that instance or its clones for the configuration generation.
+
+The two operations below run in separate requests. The caller must persist the owned transaction privately before redirecting and atomically take it on a matching browser callback.
+
+```rust
+use std::time::Instant;
+use yetlet::auth::oidc::{
+    OidcCallback, OidcLogin, OidcProvider, OidcRequestError, OidcTransaction,
+};
+
+async fn start(provider: &OidcProvider)
+    -> Result<(String, Instant, OidcTransaction), OidcRequestError>
+{
+    let start = provider.begin().await?;
+    Ok((start.redirect_url().to_owned(), start.expires_at(), start.into_transaction()))
+}
+
+async fn complete(
+    provider: &OidcProvider,
+    pending: OidcTransaction,
+    callback: OidcCallback,
+) -> Result<OidcLogin, OidcRequestError> {
+    provider.finish(pending, callback).await
+}
+```
+
+1. Validate local authority and CSRF before starting. Bind the transaction to the browser, active Session, deadline and configuration generation. If indexing by `start.state()`, also require an independent browser binding. Send only the redirect to the browser. Use `response_mode()` and `authorization_origin()` to enforce the selected callback method and origin policy.
+2. Check authority, encoding, sizes, duplicate fields and browser binding before constructing `OidcCallback { state, code, iss, error }`. Consume the matching pending entry once before exchange. After completion, check that the Session and generation remain live. Use `login.identity().issuer()` and `login.identity().subject()` for admission. Apply your own Session lifetime cap using the verified ID-token expiration from `login.expires_at()`. Rotate the Session and check resource permissions independently.
+3. If using provider logout, retain the optional `login.into_logout()` result privately. Retire local authority after CSRF verification before calling `provider.begin_logout(artifact)`. Bind its `into_transaction()` to a separate one-shot browser record with the supplied deadline before redirecting to `redirect_url()`. Use `logout_origin()` for the trusted form action. Consume the bound return once and call `provider.finish_logout(transaction, state)`. Only redirect to your fixed local destination.
+
+The provider creates no local Session and exposes no access or refresh credential. Use the built-in wrapper for automatic refresh or the independent [OAuth 2.0 guide](auth-oauth2.md) for service calls and Bearer-protected APIs.
 
 ## Optional provider grant refresh
 
@@ -93,12 +162,12 @@ Refresh is disabled by default. Enable the provider's offline access and refresh
 
 The refresh deadline uses the provider's reported access-token lifetime and a lead time of up to 30 seconds, capped at half the lifetime. When a protected request or request-bound identity recheck reaches that deadline, the native relying party exchanges the private Refresh Token over the existing verified HTTPS connection. A returned ID token is verified against the original identity and authentication binding. The response may omit an ID token; the original verified identity remains bound to the existing grant. A replacement Refresh Token supersedes the previous one. If the provider omits a replacement, the current credential remains in use. One exchange per Session can run at a time. Provider rejection, invalid responses, cancellation and uncertain exchange failures retire local authenticated continuity rather than retrying a potentially consumed credential. A subsequent protected request requires sign-in.
 
-The local Session lifetime remains absolute, with its existing one-second through 30-day bounds. Refresh preserves the same Session ID, CSRF token, and original expiry. The eight-hour value above is an explicit application choice; the default remains 30 minutes. Only requests to protected routes or explicit rechecks can trigger refresh; idle Sessions do not run background exchanges. Logout, expiry, replacement and process restart discard local grant continuity without an upstream logout or revocation call. Provider-side grant expiration, revocation and upstream account changes follow the provider's own policy. Local application admission and permissions remain authoritative, and mapped mode rechecks the current account before access.
+The local Session lifetime remains absolute, with its existing one-second through 30-day bounds. Refresh preserves the same Session ID, CSRF token, and original expiry. The eight-hour value above is an explicit application choice; the default remains 30 minutes. Only requests to protected routes or explicit rechecks can trigger refresh; idle Sessions do not run background exchanges. Logout, expiry, replacement and process restart discard local grant continuity. Only explicit logout can start the optional provider logout flow. None of these actions calls a token revocation endpoint. Provider-side grant expiration, revocation and upstream account changes follow the provider's own policy. Local application admission and permissions remain authoritative, and mapped mode rechecks the current account before access.
 
 The Refresh Token never enters a cookie, Principal or browser payload. Renewed Access Tokens are used internally for token-response validation and discarded. See the [refresh design](../../../docs/YT-319-OIDC-REFRESH-DESIGN.md) and [OIDC Core offline access and refresh](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess).
 
 ## Boundary and qualification
 
-This slice selects a single configured confidential provider using Authorization Code, S256 PKCE, signed RS256 ID Token verification, bounded state/nonce transaction, committed pending consumption and Session rotation. It verifies the issuer and subject pair, uses no token or credential in hydration, and stays native-only. Key discovery and client credential values are startup snapshots; reconstruct the capability and retire affected Sessions on trust changes. Local logout destroys local Session continuity. Optional refresh is supported at the native Memory Session scope described above. IdP logout and grant revocation, automatic upstream account-disable propagation, automatic key rotation, Redis-backed OIDC continuity and multi-provider policy require separate implementation and qualification.
+This slice selects a single configured confidential provider using Authorization Code, S256 PKCE, signed RS256 ID Token verification, bounded state/nonce transaction, committed pending consumption and Session rotation. It verifies the issuer and subject pair, uses no token or credential in hydration, and stays native-only. Discovery metadata and client credentials are startup snapshots. Reconstruct the capability and retire affected Sessions on trust changes. The client checks the configured provider's JWKS at discovery and fetches fresh keys from that trusted endpoint for each ID-token verification, including refresh responses containing ID tokens. This supports signing-key rotation and makes key availability necessary for verification. There is no stale-key fallback. The wrapper uses its own absolute Session TTL, independent of the original ID-token expiry. Grant revocation, automatic upstream account-disable propagation, Redis-backed OIDC continuity and multi-provider policy require separate implementation and qualification. See the [provider and API design](../../../docs/YT-319-OIDC-OAUTH2-DESIGN.md).
 
 The existing workspace RSA advisory exception is limited to verification-only usage. The optional SDK relying party performs RSA public signature verification and no RSA private-key signing or decryption. Affected dependency versions, downstream audit and production deployment qualification are tracked separately. See [YT-319 design](../../../docs/YT-319-AUTH-OIDC-DESIGN.md), [identity mode revision](../../../docs/YT-319-OIDC-IDENTITY-MODE-DESIGN.md) and [CI security review](../../../docs/CI-SECURITY-REVIEW.md).

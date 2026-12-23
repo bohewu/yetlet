@@ -34,8 +34,8 @@ fn grant_at(started: Instant) -> RefreshGrant {
     .unwrap()
 }
 
-#[test]
-fn refresh_setting_is_opt_in_and_requests_offline_consent() {
+#[tokio::test]
+async fn refresh_setting_is_opt_in_and_requests_offline_consent() {
     let default: OidcConfig = serde_json::from_value(config_value()).unwrap();
     assert!(!default.refresh_enabled);
     let mut value = config_value();
@@ -43,10 +43,11 @@ fn refresh_setting_is_opt_in_and_requests_offline_consent() {
     let explicit: OidcConfig = serde_json::from_value(value).unwrap();
     assert!(explicit.refresh_enabled);
     for enabled in [false, true] {
-        let mut oidc = fixture();
-        Arc::get_mut(&mut oidc.0).unwrap().refresh_enabled = enabled;
-        let (url, _) = oidc.start();
-        let url = reqwest::Url::parse(&url).unwrap();
+        let mut config = config();
+        config.refresh_enabled = enabled;
+        let oidc = fixture_config(config, None);
+        let start = oidc.0.provider.begin().await.unwrap();
+        let url = reqwest::Url::parse(start.redirect_url()).unwrap();
         let query: BTreeMap<_, _> = url.query_pairs().collect();
         assert_eq!(query.get("code_challenge_method").unwrap(), "S256");
         let scope = query.get("scope").unwrap();
@@ -172,18 +173,21 @@ fn refreshed_claims_cannot_change_identity_or_original_authentication() {
     }
 }
 
-#[test]
-fn optional_id_token_and_initial_binding_survive_rotated_refresh_token() {
+#[tokio::test]
+async fn optional_id_token_and_initial_binding_survive_rotated_refresh_token() {
     let oidc = fixture();
     let started = Instant::now();
     let current = grant_at(started);
     let renewed = oidc
+        .0
+        .provider
         .validate_refresh_response(
             current,
             &token_response(Some("second-fixture"), Some(60)),
             started,
             200,
         )
+        .await
         .unwrap();
     assert_eq!(renewed.token.secret(), "second-fixture");
     assert_eq!(renewed.original.identity, identity());
@@ -208,7 +212,10 @@ fn optional_id_token_and_initial_binding_survive_rotated_refresh_token() {
     }))
     .unwrap();
     assert!(matches!(
-        oidc.validate_refresh_response(renewed, &response, started, now),
+        oidc.0
+            .provider
+            .validate_refresh_response(renewed, &response, started, now)
+            .await,
         Err(OidcRequestError::Forbidden)
     ));
 }
@@ -270,6 +277,7 @@ async fn refresh_fixture() -> RefreshFixture {
             pending: None,
             binding: Some(binding.clone()),
             refresh: Some(refresh.clone()),
+            logout: None,
         },
     )
     .merge(captures)
@@ -462,7 +470,10 @@ async fn malformed_access_token_without_id_token_retires_authenticated_continuit
             f.oidc
                 .refresh_if_due(&f.first, &f.binding, |grant| async {
                     f.oidc
+                        .0
+                        .provider
                         .validate_refresh_response(grant, &response, Instant::now(), 200)
+                        .await
                 })
                 .await,
             Err(OidcRequestError::Forbidden)
