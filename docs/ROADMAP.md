@@ -26,20 +26,28 @@ focused verification and review on its independent CLI release track.
   tests and independent review passed after the namespace fix. Two synthetic
   provider trials passed mixed-pair and rollback checks on the original
   candidate. The [management guide](../crates/yetlet/guides/management.md)
-  records the local scope. Consumer migration and release approval remain
-  separate. The published SDK `1.0.0-rc.8` pin is unchanged.
+  records the local scope. [SDK rc.9 publication](SDK-RC9-HOSTED-RECORD.md)
+  completed, and two independent registry providers passed mixed-version and
+  rollback qualification with an unchanged consumer.
 
 ### Queued optional application capability evaluations
 
-After verified SDK rc.9 publication, adoption by both independent management
-providers and consumer compatibility qualification, evaluate Logging (YT-313),
-Metrics (YT-314) and Health (YT-315), in that order. Distributed Tracing,
-Audit, Configuration, OIDC and Admin UI (YT-316–320) follow as actual shared
-consumer demand is demonstrated. The [backlog](BACKLOG.md#queued-optional-application-capabilities)
-records the review and entry gates. Each proposed design requires independent
-review before an implementation decision. Maintain empty-default Core,
-optional dependencies and application-owned policy, with deployment and
-management presentation independent from the SDK.
+Verified SDK rc.9 publication, registry-provider adoption and unchanged-consumer
+qualification completed the entry gate. Evaluate Logging (YT-313), Metrics
+(YT-314) and Health (YT-315) in that order. Distributed Tracing, Audit,
+Configuration, OIDC and Admin UI (YT-316–320) follow as actual shared consumer
+demand is demonstrated. The Management Client evaluation (YT-321) follows
+Health and prioritizes transport-independent checked decoding of provider responses.
+An optional HTTPS adapter needs separately demonstrated transport reuse.
+
+Directional independent review accepted the Logging and Management Client
+evaluation boundaries. Logging starts with opt-in tracing, bounded structured
+context, JSON stdout and a narrow sink seam with one bounded delivery owner per
+sink. OTLP and direct Loki adapters require actual demand. The
+[backlog](BACKLOG.md#queued-optional-application-capabilities) records concrete
+API review, consumer qualification and separate implementation approval gates.
+Maintain empty-default Core, optional dependencies and application-owned
+policy, with deployment and management presentation independent from the SDK.
 
 ## M28 — Composable Application and Multi-Host Research
 
