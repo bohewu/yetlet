@@ -39,6 +39,7 @@
 //! | `html` | Enables `view`; `html` serializes escaped fragments; HTTP document/header ownership stays separate |
 //! | `web` | `web`: native HTTP serving, routing and Tower interoperability; add `html` for pages/SSR |
 //! | `session`, `auth`, `auth-session` | Separate native Session/identity APIs and an explicit Memory Session bridge; business authorization stays application-owned |
+//! | `auth-oidc` | Source-checkout opt-in configured native OIDC relying party over Auth and Memory Session |
 //! | `session-redis`, `session-redis-tls` | Optional native asynchronous remote Session provider and checked TLS transport |
 //! | `request-id`, `rate-limit` | Explicit native request correlation and per-process admission |
 //! | `config`, `secrets`, `secret-provider` | Optional native startup loading, secret lookup and their bridge |

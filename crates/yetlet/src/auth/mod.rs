@@ -13,6 +13,9 @@ compile_error!("yetlet-auth is native-only; keep it out of browser dependencies"
 #[cfg(feature = "auth-session")]
 pub mod session;
 
+#[cfg(feature = "auth-oidc")]
+pub mod oidc;
+
 use std::{fmt, future::Future, pin::Pin, sync::Arc};
 
 use axum::{

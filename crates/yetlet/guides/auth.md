@@ -15,6 +15,8 @@ an anonymous-response closure and resource authorization. The wiring below
 assumes a fallible setup function; it is not a listener or a real login provider.
 Enable `auth-session` only for the separately documented Memory bridge.
 
+The source-checkout [configured OIDC relying party](auth-oidc.md) is an explicitly selected native integration over these Auth and Memory Session contracts. Published feature availability follows the selected release.
+
 ## Minimal integration
 
 ### Native composition
