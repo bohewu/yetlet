@@ -40,10 +40,20 @@ demand is demonstrated. The Management Client evaluation (YT-321) follows
 Health and prioritizes transport-independent checked decoding of provider responses.
 An optional HTTPS adapter needs separately demonstrated transport reuse.
 
-Directional independent review accepted the Logging and Management Client
-evaluation boundaries. Logging starts with opt-in tracing, bounded structured
-context, JSON stdout and a narrow sink seam with one bounded delivery owner per
-sink. OTLP and direct Loki adapters require actual demand. The
+Independent review accepted the Logging (YT-313) [concrete design and
+acceptance contract](YT-313-LOGGING-DESIGN.md) at evaluation scope. The first
+candidate selects opt-in tracing, bounded structured context, JSON stdout and
+a narrow one-shot sink seam with one bounded delivery owner per sink. OTLP and
+direct Loki adapters require actual demand. The separately authorized native
+first slice has passed local L01–L08 qualification, with the
+[checkout-only logging guide](LOGGING.md) and
+[implementation checkpoint](YT-313-LOGGING-DESIGN.md#native-implementation-checkpoint-2026-12-23)
+recording feature isolation, bounded delivery, lifecycle and Starter results.
+Independent implementation review passed with zero issues or required followups.
+YT-313 is Done at design and locally qualified native first-slice scope. Network
+adapters and release approval remain separate. Metrics is next in sequence,
+subject to separate evaluation and owner authorization. Directional review of
+the Management Client evaluation remains accepted. The
 [backlog](BACKLOG.md#queued-optional-application-capabilities) records concrete
 API review, consumer qualification and separate implementation approval gates.
 Maintain empty-default Core, optional dependencies and application-owned

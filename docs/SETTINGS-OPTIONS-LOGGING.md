@@ -123,6 +123,12 @@ tracing_subscriber::fmt()
     .map_err(|_| "logging_unavailable")?;
 ```
 
+The native checkout also offers the explicit `sdk-logging` feature on Starter,
+using the source-only SDK `logging` module with bounded one-shot delivery.
+See the [checkout logging guide](LOGGING.md) for setup,
+owner and sink contracts and independent review status. This feature is absent
+from the published rc.9 SDK. The plain subscriber above remains the default.
+
 Starter emits lifecycle events and an error for incomplete shutdown; its
 [HTTP middleware](../examples/production-starter/src/web.rs) instruments an
 `http_request` span with selected request ID/method fields and a response event.

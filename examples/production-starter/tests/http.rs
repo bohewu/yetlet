@@ -20,6 +20,90 @@ use yetlet_production_starter::{
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+#[cfg(unix)]
+#[test]
+fn starter_selects_one_stdout_format_and_shuts_down_on_term() {
+    use std::{
+        fs,
+        net::TcpListener,
+        process::Command,
+        time::{Duration, Instant},
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("stdout");
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut app = Command::new(env!("CARGO_BIN_EXE_yetlet-production-starter"))
+        .env_clear()
+        .env("APP_SERVER__PORT", port.to_string())
+        .env("APP_SERVICE__API_TOKEN", TOKEN)
+        .env(
+            "APP_DATABASE__PATH",
+            directory.path().join("issues.sqlite3"),
+        )
+        .stdout(fs::File::create(&output).unwrap())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut signalled = false;
+    loop {
+        if let Ok(Some(status)) = app.try_wait() {
+            assert!(status.success() && signalled);
+            break;
+        }
+        if Instant::now() >= deadline {
+            let _ = app.kill();
+            app.wait().unwrap();
+            panic!("starter did not start and shut down within the deadline");
+        }
+        if !signalled && fs::read_to_string(&output).is_ok_and(|s| s.contains("\"started\"")) {
+            signalled = Command::new("kill")
+                .args(["-TERM", &app.id().to_string()])
+                .status()
+                .is_ok_and(|status| status.success());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let stdout = fs::read_to_string(output).unwrap();
+    assert!(stdout.ends_with('\n'));
+    assert!(!stdout.contains(TOKEN));
+    let events: Vec<Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    if cfg!(feature = "sdk-logging") {
+        assert!(!stdout.contains("127.0.0.1"));
+        let run = events[0]["run"].as_str().unwrap();
+        assert!(
+            run.strip_prefix(&format!("{}-", app.id()))
+                .is_some_and(|stamp| stamp.parse::<u128>().is_ok())
+        );
+        assert!(
+            events
+                .iter()
+                .all(|e| e["application"] == env!("CARGO_PKG_NAME")
+                    && e["instance"] == "local"
+                    && e["run"] == run
+                    && e["severity"] == "INFO"
+                    && e["version"] == 1)
+        );
+        // Admission is best effort, including adjacent events during shutdown.
+        assert!(
+            events
+                .iter()
+                .any(|e| e["event"] == "shutdown_requested" || e["event"] == "stopped")
+        );
+    } else {
+        assert!(events.iter().all(|e| e.get("application").is_none()));
+        assert_eq!(events[0]["fields"]["event"], "started");
+        assert_eq!(events.last().unwrap()["fields"]["event"], "stopped");
+    }
+}
+
 fn fixture() -> (tempfile::TempDir, Store, Arc<AtomicBool>, Router) {
     let directory = tempfile::tempdir().unwrap();
     let store = Store::open(directory.path().join("issues.sqlite3")).unwrap();

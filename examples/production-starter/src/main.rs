@@ -36,12 +36,96 @@ fn shutdown_signal(
 
 async fn run() -> Result<(), &'static str> {
     let settings = config::load().map_err(|_| "configuration_invalid")?;
-    tracing_subscriber::fmt()
-        .json()
-        .with_target(false)
-        .with_max_level(settings.logging.level.filter())
-        .try_init()
-        .map_err(|_| "logging_unavailable")?;
+    #[cfg(not(feature = "sdk-logging"))]
+    {
+        tracing_subscriber::fmt()
+            .json()
+            .with_target(false)
+            .with_max_level(settings.logging.level.filter())
+            .try_init()
+            .map_err(|_| "logging_unavailable")?;
+        serve(settings).await
+    }
+    #[cfg(feature = "sdk-logging")]
+    {
+        use std::{
+            task::Poll,
+            time::{Duration, SystemTime},
+        };
+        use tracing_subscriber::prelude::*;
+        use yetlet::{
+            composition::ReleaseCompletion,
+            logging::{FieldPolicy, LogIdentity, Logging, RecordLimits, SinkLimits, SinkSpec},
+        };
+
+        const BUDGET: Duration = Duration::from_secs(1);
+        let started = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_err(|_| "logging_unavailable")?;
+        let run = format!("{}-{}", std::process::id(), started.as_nanos());
+        let identity = LogIdentity::new(env!("CARGO_PKG_NAME"), "local", &run)
+            .map_err(|_| "logging_unavailable")?;
+        let policy = FieldPolicy {
+            targets: &[
+                "yetlet_production_starter",
+                "yetlet_production_starter::web",
+                "yetlet_production_starter::store",
+            ],
+            events: &[
+                "started",
+                "shutdown_requested",
+                "shutdown_incomplete",
+                "stopped",
+                "http_request",
+                "http_admission_rejected",
+                "readiness_checked",
+                "sql_finished",
+            ],
+            fields: &[
+                "request_id",
+                "method",
+                "status",
+                "duration_ms",
+                "reason",
+                "ready",
+                "outcome",
+            ],
+        };
+        let stdout = SinkSpec::stdout(
+            "stdout",
+            SinkLimits {
+                records: 1024,
+                bytes: 1 << 20,
+                operation_budget: BUDGET,
+            },
+        );
+        let (mut owner, layer, _status) =
+            Logging::prepare(identity, RecordLimits::default(), policy, vec![stdout])
+                .map_err(|_| "logging_unavailable")?;
+        tracing_subscriber::registry()
+            .with(layer.with_filter(settings.logging.level.filter()))
+            .try_init()
+            .map_err(|_| "logging_unavailable")?;
+
+        // Retain the same owner through partial startup and early service errors.
+        let result = match owner.start_within(BUDGET) {
+            Poll::Ready(Ok(())) => serve(settings).await,
+            Poll::Ready(Err(_)) | Poll::Pending => Err("logging_unavailable"),
+        };
+        match owner.shutdown_within(BUDGET) {
+            ReleaseCompletion::Released(Ok(())) => result,
+            ReleaseCompletion::Released(Err(_)) => Err("logging_shutdown_failed"),
+            ReleaseCompletion::Pending => {
+                // A blocked stdout write cannot be cancelled. Terminate uncleanly
+                // with the owner still held instead of claiming a completed flush.
+                eprintln!("starter failed: logging_shutdown_incomplete");
+                std::process::exit(1);
+            }
+        }
+    }
+}
+
+async fn serve(settings: config::Settings) -> Result<(), &'static str> {
     let address = settings.address().map_err(|_| "configuration_invalid")?;
     let mut store = Store::open(settings.database_path()).map_err(|_| "database_unavailable")?;
     if settings.metrics.enabled {
