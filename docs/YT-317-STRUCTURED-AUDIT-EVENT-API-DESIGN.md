@@ -1,4 +1,4 @@
-# YT-317 — Native structured audit event API
+# YT-317 — Structured audit event API
 
 **Source baseline:** `e3aa4d2ff51bb9c8e13ad1b20f10a28bbf92f8b9` on
 `parallel/application-services`. **Status:** concrete first-stage design,
@@ -11,6 +11,10 @@ Independent design review passed on the baseline source at document SHA-256
 with zero issues and zero required followups. The reviewer admitted the exact
 first-stage structured event API and both application adoptions. This status
 and receipt follow review without changing the selected contract.
+
+The first-stage design and receipt below describe the original native-only
+implementation. The [target scope continuation](#target-scope-continuation-native-and-wasm)
+records the subsequent owner-selected native and Wasm contract.
 
 ## Evidence and selected scope
 
@@ -33,7 +37,7 @@ is from controlled working repository consumers; no external adoption is
 inferred. A small event value can remove this overlap without owning
 transaction execution or forcing app-specific event serialization.
 
-Select `yetlet::audit` behind an independent optional native `audit` feature
+The original first stage selected `yetlet::audit` behind an independent optional native `audit` feature
 with an empty dependency list. It uses only the standard library and has no
 dependency on Config, Logging, Auth, Session, Web, View or any storage library.
 The event is a caller-owned value. It does not provide a sink, callback registry,
@@ -189,7 +193,7 @@ no demonstrated shared alternate destination requiring that complexity; a
 generic sink abstraction would absorb decisions owned by these applications.
 This first stage selects only the structured value and its safe fixed contract.
 
-## First-stage acceptance
+## First-stage acceptance (native baseline)
 
 | ID | Verification |
 | --- | --- |
@@ -244,3 +248,64 @@ reviewed source manifest SHA-256
 confirmed AE01–AE04 and accepted implementation/adoption at the reviewed
 source scope. Only this review status and receipt follow the verified
 manifest. Guarded local commit and integration handoff follow separately.
+
+## Target scope continuation (native and Wasm)
+
+**Source baseline:** `678e46964c45ed1d97dcd7d04a93234aa1bce058`.
+The owner selects the same structured event value API on native and Wasm
+targets. Both original persistence-owning consumers are native, but the
+shared value implementation uses only portable standard-library operations:
+bounded strings, integer time supplied by the caller, exact comparison,
+typed payload ownership and fixed formatting. The initial target gate
+excluded Wasm despite those properties. The new module gate checks only
+the existing explicit `audit` feature; the dependency list remains empty.
+
+A Wasm application can construct and compare its own event values.
+A client-declared actor, timestamp, correlation or outcome has only the
+authority established by the receiving application. Metadata validity
+does not prove identity, provenance or committed server effects. The owner
+of the actual business transaction determines authoritative history and
+persistence. The same explicit projection and privacy obligations apply
+on both targets. Browser adapters and default Core still select their
+existing independent feature sets. The two native adopter paths, public
+types, field limits, error semantics, SQL and delivery policy are retained.
+
+Acceptance requires compiling the public SDK audit tests for
+`wasm32-unknown-unknown` so the target must resolve and use the actual
+module, native public tests and rustdoc, focused Wasm execution of the
+portable event contract, matching locked dependency graphs and explicit
+Wasm Browser composition. Review, strict/builtin Commit Guard and local
+commit follow verification. This source-only continuation does not change
+SDK package versions or the published reader edition.
+
+### Target scope verification
+
+Linux x86_64 with Cargo 1.99.0 and Node 24.22.1. Removing the native-only
+gate from the existing public test target first reproduced the missing
+`yetlet::audit` import on `wasm32-unknown-unknown`. Changing the library
+gate resolved that failure.
+
+| Verification | Result |
+| --- | --- |
+| Locked native audit-only test target / rustdoc | PASS, 6 tests / 1 doctest |
+| Locked Wasm public test build | PASS, all six existing tests compiled and linked as a Wasm test executable |
+| Wasm API execution | PASS, an independent Rust consumer linked the actual SDK rlib and ran in Node's WebAssembly runtime with zero host imports; tested metadata and payload, comparison, correlation, exact outcome parsing and redacted Debug |
+| Native adopter integration tests | PASS, 3 Starter intake and 3 Shop checkout configuration tests |
+| Native and Wasm audit-only strict Clippy | PASS, library and public test target |
+| Locked compile checks | PASS, native Core, Wasm Core and minimum/default Browser; default Browser with explicit `yetlet/audit` also passed |
+| Dependency isolation | PASS, 12 locked pre/post normal/feature graph pairs identical; Audit normal graphs equal native/Wasm Core; explicit Browser Audit normal graph equals default Browser; inverse feature graphs confirm minimum/default Browser omit Audit and explicit selection includes it |
+| Scoped Rust formatting, Git whitespace, docs and samples | PASS, 29 required documents, 319 backlog items and 17 samples |
+
+The original native-only compile failure and accepted results are retained
+in the ignored verification record. The entire six-test Wasm executable
+was built; the separate import-free runtime consumer executed focused
+assertions. Actual browser execution and CSP, Windows runtime and SDK
+publication are outside this target-only verification. The two adopter
+persistence implementations and manifests, SDK manifests, and both lockfiles
+remain unchanged. Independent implementation review passed with zero issues
+and zero required followups. The reviewer verified all nine changed files
+against manifest SHA-256
+`c24d2966f2b81bc3ef6be0873cf42c69a08fdd4bbc0a19eb7ed8183c6d2b7681`
+and independently re-executed the linked Wasm consumer successfully. This
+review receipt follows the reviewed source. The guarded local commit and
+integration handoff follow.

@@ -244,7 +244,7 @@ original source and design-only scope.
 
 After the application-case study and scoped revision adoption, the owner
 authorized a concrete first-stage structured event API. The
-[native structured event design](YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
+[structured event design](YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
 records the new reuse evidence, independent admission and application
 adoption. Replaceable delivery remains deferred; the original design-only
 receipt above refers to its historical source baseline.

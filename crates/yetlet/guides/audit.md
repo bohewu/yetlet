@@ -1,9 +1,10 @@
 # Structured audit events (checkout-only)
 
-The matching source checkout provides native `yetlet::audit` behind the
-default-off `audit` feature. This additive API is outside the published rc.9
-contract. It has no additional dependencies and composes independently with
-Config and diagnostic Logging.
+The matching source checkout provides `yetlet::audit` on native and Wasm
+targets behind the default-off `audit` feature. This additive API is outside
+the published rc.9 contract. It has no additional dependencies. It composes
+independently with native Config and diagnostic Logging, and with explicitly
+selected Browser capabilities.
 
 An application selects trusted, non-secret actor, action and target codes,
 a disposition, optional correlation and a recording timestamp in signed
@@ -37,7 +38,10 @@ own storage, disclosure, retention and their own transaction policies.
 An event's declared disposition describes the application's selected
 outcome. A candidate committed-effect event has that meaning only after
 the application confirms its transaction. There is no automatic write,
-serialization, clock or delivery.
+serialization, clock or delivery. Wasm applications can construct and compare
+the same values locally. A receiving application must establish the provenance
+and authority of client-supplied event facts before treating them as trusted
+history.
 
 Issue Tracker intake configuration and Modular Shop checkout configuration
 both bind the event's fields and typed transition to their existing history

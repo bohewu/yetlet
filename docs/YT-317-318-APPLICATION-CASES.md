@@ -221,9 +221,10 @@ remain separate.
 
 ## Subsequent structured audit event implementation
 
-The [native structured event API design](YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
-records the first-stage extraction and adoption by these two cases. Each
-configuration feature selects the native, opt-in `yetlet/audit` feature.
+The [structured event API design](YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
+records the first-stage extraction and adoption by these two native cases. Each
+configuration feature selects the opt-in `yetlet/audit` feature, now available
+on native and Wasm targets.
 The applications share bounded event metadata, exact outcome codes, typed
 payload ownership and field comparison. Each retains its own original history
 schema, correlation encoding, explicit JSON projection, authority and

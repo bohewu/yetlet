@@ -45,6 +45,7 @@
 //! | `signing` | Optional native signing/verifying API with caller-owned trust and OpenSSL prerequisites |
 //! | `actions` | Transport-neutral commands/executors with implementation-owned errors; no serialization dependency |
 //! | `actions-http` | Enables `actions`; shared HTTP action errors and serializable wire envelopes |
+//! | `audit` | Experimental structured event values on native and Wasm targets with application-owned history |
 //! | `distributed-tracing` | Experimental native traceparent selection and span correlation with application-owned tracing |
 //! | `health` | Experimental native readiness evaluation with application-owned admission and dependency checks |
 //! | `logging` | Experimental native structured logging with application-owned tracing |
@@ -82,7 +83,7 @@ pub use view::{Attribute, Element, View};
 pub mod actions;
 #[cfg(feature = "actions-http")]
 pub mod actions_http;
-#[cfg(all(feature = "audit", not(target_arch = "wasm32")))]
+#[cfg(feature = "audit")]
 pub mod audit;
 #[cfg(all(feature = "auth", not(target_arch = "wasm32")))]
 pub mod auth;

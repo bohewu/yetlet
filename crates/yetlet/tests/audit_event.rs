@@ -1,5 +1,3 @@
-#![cfg(not(target_arch = "wasm32"))]
-
 use yetlet::audit::{AuditError, AuditEvent, AuditFields, AuditOutcome};
 
 fn fields() -> AuditFields<'static> {

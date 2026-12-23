@@ -1,10 +1,12 @@
-//! Native, structured audit event values for application-owned history.
+//! Structured audit event values for application-owned history on native and Wasm targets.
 //!
 //! The application selects trusted, non-secret metadata, typed payloads and
 //! recording time, and owns authorization, persistence, transaction boundaries
 //! and commit confirmation. A constructed event is a caller declaration,
 //! without an implicit write or acknowledgment. Validate the privacy of each
 //! selected field before construction and each explicit readback projection.
+//! Treat client-supplied events as untrusted input at the receiving application's
+//! authority boundary; structural validity does not establish provenance.
 //!
 //! ```
 //! use yetlet::audit::{AuditEvent, AuditFields, AuditOutcome};
