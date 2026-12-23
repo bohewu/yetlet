@@ -1,0 +1,5 @@
+{
+  "identity": {"application_id":"shop","group_id":"blue","instance_id":"node","run_id":"run-1"},
+  "supported_versions": [1,2],
+  "future": [{"nested":true}, null]
+}

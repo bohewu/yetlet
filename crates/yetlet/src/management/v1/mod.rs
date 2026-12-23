@@ -17,6 +17,9 @@ use std::fmt;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 
+#[cfg(feature = "management-client")]
+pub mod client;
+
 /// A local construction failure. Diagnostics exclude caller-provided data.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct Invalid(&'static str);

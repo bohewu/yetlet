@@ -20,6 +20,7 @@ distributed-tracing = ["dep:tracing", "dep:tracing-subscriber", "dep:opentelemet
 health = []
 logging = ["dep:tracing", "dep:tracing-subscriber", "dep:serde_json"]
 management = ["dep:serde"]
+management-client = ["management", "dep:serde_json"]
 metrics = ["dep:prometheus"]
 reactive = []
 command-bridge = []
@@ -44,6 +45,7 @@ signing = ["dep:openssl", "dep:openssl-sys", "dep:foreign-types", "dep:serde"]
 rate-limit = ["dep:axum", "dep:tower", "dep:governor"]
 
 [dependencies]
+serde_json = { version = "=1.0.157", optional = true }
 serde = { version = "1.0.228", features = ["derive"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -73,7 +75,6 @@ hyper-util = { version = "=0.1.21", features = ["tokio"], optional = true }
 rustls-native-certs = { version = "=0.8.3", optional = true }
 tempfile = { version = "=3.27.0", optional = true }
 x509-parser = { version = "=0.18.1", optional = true }
-serde_json = { version = "=1.0.157", optional = true }
 sha2 = { version = "0.10", optional = true }
 toml = { version = "=0.9.12", default-features = false, features = ["std", "parse", "serde"], optional = true }
 dotenvy = { version = "=0.15.7", optional = true }

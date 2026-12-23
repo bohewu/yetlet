@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "identity": {"application_id":"shop","group_id":"blue","instance_id":"node","run_id":"run-1"},
+  "served_at": "2024-02-29T12:00:00.000Z",
+  "scope": {"mode":"all"},
+  "coverage": "partial",
+  "reason": "source_partial",
+  "observation": {"source":"registry","status":"unavailable","reason":"clock_unknown"},
+  "items": [
+    {"resource_id":"self","health":"unknown","observation":{"source":"checks","status":"observed","sampled_at":"2024-02-29T12:00:00.000Z","age_ms":0,"ttl_ms":200}},
+    {"resource_id":"cache","observation":{"source":"checks","status":"unavailable","reason":"sample_missing"}}
+  ]
+}

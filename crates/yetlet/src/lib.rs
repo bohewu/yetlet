@@ -49,6 +49,7 @@
 //! | `health` | Experimental native readiness evaluation with application-owned admission and dependency checks |
 //! | `logging` | Experimental native structured logging with application-owned tracing |
 //! | `management` | Experimental `management::v1` provider replies for authorized, read-only management data |
+//! | `management-client` | Source checkout only. Enables `management` and checked read decoders in `management::v1::client` |
 //! | `metrics` | Experimental native application-owned metrics with bounded Prometheus text collection |
 //! | `command-bridge` | Native bounded command admission and immutable snapshots; independent of HTTP and action executors |
 //! | `udp` | Native nonblocking datagrams and managed UDP Hosts; no async runtime |

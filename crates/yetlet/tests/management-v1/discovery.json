@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "identity": {"application_id":"shop","group_id":"blue","instance_id":"node","run_id":"run-1"},
+  "served_at": "2024-02-29T12:00:00.000Z",
+  "capabilities": [
+    {"id":"inventory","versions":[1],"scope":{"mode":"assigned","resource_ids":["self"]}},
+    {"id":"health","versions":[1],"scope":{"mode":"all"}},
+    {"id":"resources","versions":[1],"scope":{"mode":"assigned","resource_ids":[]}},
+    {"id":"shop.extra","versions":[2],"scope":{"mode":"all"},"extra":1.5}
+  ]
+}

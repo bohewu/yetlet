@@ -17,6 +17,44 @@ serialization budgets and lifecycle. Importing these types starts no services.
 The feature supplies provider output only, without a client, authentication
 adapter, action interface or deployment integration.
 
+## Checked consumer in this checkout
+
+The separate, default-off `management-client` feature is available in this
+source checkout only. The published rc.9 example above selects provider
+output. With a path dependency on this checkout, enabling `management-client`
+selects `management` and `serde_json` and exposes
+`yetlet::management::v1::client` on native and Wasm. It starts no transport
+and handles no credentials.
+
+1. Construct `client::StableTuple::new(application, group, instance)` from the
+   approved enrollment. Pass the HTTP status, decoded body bytes and a reference
+   to this tuple to `client::versions`. The result selects major 1 when available
+   and identifies the current run. Compare it with the last run and invalidate
+   prior-run samples on change.
+2. Pass the status, bytes and a reference to that result's `identity` to
+   `client::discovery`, then use `capability(id)` to find advertised grants.
+   Check local authority separately. Extension metadata carries independent
+   version lists. The application interprets extension payloads.
+3. For the requested route use `client::inventory`, `client::health` or
+   `client::resources` with the same identity. Each typed collection supplies
+   its current scope, which supersedes discovery for that read. Recheck local
+   permissions, including aggregate access. Discard mixed-run polls on
+   `DecodeError::RunChanged`. A valid remote 406 yields `DecodeError::Remote`,
+   distinct from `Incompatible` when negotiation finds no supported major.
+4. Call `observation.freshness(elapsed, client_ttl_ms)` separately on membership
+   and each row. Supply `Some(duration)` since request start through cache
+   residence, or `None` when continuity is unknown. The latter yields
+   `Freshness::Unavailable` and no `effective_age_ms`. Apply the retention and
+   invalidation rules below, including on 401 or 403 even for a malformed body.
+
+Bound decompression and reads before buffering. The decoders enforce
+`client::BODY_LIMIT`, nesting, duplicate decoded keys and the limits below.
+They accept unknown additive success fields and reject conflicting known
+fields, explicit nulls for omitted protocol fields and excess rows. Only
+decoder outputs have undergone these checks. Treat the public fields as
+snapshots and keep endpoint selection, headers, TLS, credentials, scheduling,
+backoff, storage and display policy in the application.
+
 ## Private HTTPS read profile
 
 The caller explicitly enables a private HTTPS listener, enrolls one stable
