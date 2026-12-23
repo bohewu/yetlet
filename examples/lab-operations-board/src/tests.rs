@@ -577,6 +577,7 @@ async fn native_pages_assets_host_and_private_cache_are_explicit() {
         .await;
     assert!(!reply.body.contains("<script"));
     assert!(reply.body.contains("No work items match"));
+    assert!(!reply.body.contains("<table"));
     assert_eq!(reply.headers[header::CACHE_CONTROL], "no-store");
     assert!(
         reply.headers[header::VARY]
@@ -729,6 +730,20 @@ async fn persisted_text_history_and_conflict_keep_safe_drafts() {
         .unwrap()
         .to_owned();
     let read = client.call(&board.router, Method::GET, &path, None).await;
+    assert!(read.body.contains(concat!(
+        r#"<div class="table-responsive" tabindex="0" role="region" "#,
+        r#"aria-label="History table; scroll horizontally for more columns">"#,
+        r#"<table class="table"><caption>Most recent 100 changes, committed with the work record.</caption>"#,
+        r#"<thead><tr>"#,
+        r#"<th scope="col">Version</th>"#,
+        r#"<th scope="col">Actor</th>"#,
+        r#"<th scope="col">Action</th>"#,
+        r#"<th scope="col">Title at change</th>"#,
+        r#"<th scope="col">Status</th>"#,
+        r#"<th scope="col">Unix seconds</th>"#,
+        r#"</tr></thead><tbody><tr><th scope="row">"#,
+        r#"1</th><td>alice</td>"#,
+    )));
     assert!(read.body.contains("&lt;img"));
     assert!(read.body.contains("&lt;script&gt;"));
     assert!(!read.body.contains("<script"));
@@ -871,6 +886,19 @@ async fn pagination_filter_sort_and_project_snapshot_use_real_records() {
             None,
         )
         .await;
+    assert!(page.body.contains(concat!(
+        r#"<div class="table-responsive" tabindex="0" role="region" "#,
+        r#"aria-label="Work items table; scroll horizontally for more columns">"#,
+        r#"<table class="table board-records align-middle"><caption>Project 1 — 51 matching items; 50 per page.</caption>"#,
+        r#"<thead><tr>"#,
+        r#"<th scope="col">Work item</th>"#,
+        r#"<th scope="col">Status</th>"#,
+        r#"<th scope="col">Priority</th>"#,
+        r#"<th scope="col">Assignee</th>"#,
+        r#"<th scope="col">Version</th>"#,
+        r#"</tr></thead><tbody><tr><th scope="row">"#,
+        r#"<a href="/board/projects/1/items/51">Record 050</a></th>"#,
+    )));
     assert!(page.body.contains("Record 050"));
     assert!(!page.body.contains("Record 000"));
     assert!(page.body.contains("Previous"));

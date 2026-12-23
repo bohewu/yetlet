@@ -297,6 +297,32 @@ fn summary(snapshot: &Snapshot) -> String {
         snapshot.total, snapshot.open, snapshot.active, snapshot.blocked, snapshot.closed
     )
 }
+fn responsive_table(
+    label: &str,
+    class: &str,
+    caption: impl Into<String>,
+    columns: &[&str],
+    rows: Vec<View>,
+) -> Element {
+    let headings = Element::new("tr").children(
+        columns
+            .iter()
+            .map(|&name| text("th", name).attribute("scope", "col").into()),
+    );
+    Element::new("div")
+        .attribute("class", "table-responsive")
+        .attribute("tabindex", "0")
+        .attribute("role", "region")
+        .attribute("aria-label", label)
+        .child(
+            Element::new("table")
+                .attribute("class", class)
+                .child(text("caption", caption))
+                .child(Element::new("thead").child(headings))
+                .child(Element::new("tbody").children(rows)),
+        )
+}
+
 pub(crate) fn listing(user: Principal, csrf: &str, query: &ListQuery, values: &Listing) -> View {
     let root = format!("/board/projects/{}/items", user.project);
     let mut body = Element::new("section")
@@ -412,9 +438,9 @@ pub(crate) fn listing(user: Principal, csrf: &str, query: &ListQuery, values: &L
     if values.items.is_empty() {
         body=body.child(text("p","No work items match this page and filter. Change the filters or create the first item."));
     } else {
-        let mut rows = Element::new("tbody");
+        let mut rows = Vec::new();
         for item in &values.items {
-            rows = rows.child(
+            rows.push(
                 Element::new("tr")
                     .child(
                         Element::new("th")
@@ -431,36 +457,20 @@ pub(crate) fn listing(user: Principal, csrf: &str, query: &ListQuery, values: &L
                             &item.fields.assignee
                         },
                     ))
-                    .child(text("td", item.version.to_string())),
+                    .child(text("td", item.version.to_string()))
+                    .into(),
             );
         }
-        let headings = Element::new("tr").children(
-            ["Work item", "Status", "Priority", "Assignee", "Version"]
-                .map(|v| text("th", v).attribute("scope", "col").into()),
-        );
-        body = body.child(
-            Element::new("div")
-                .attribute("class", "table-responsive")
-                .attribute("tabindex", "0")
-                .attribute("role", "region")
-                .attribute(
-                    "aria-label",
-                    "Work items table; scroll horizontally for more columns",
-                )
-                .child(
-                    Element::new("table")
-                        .attribute("class", "table board-records align-middle")
-                        .child(text(
-                            "caption",
-                            format!(
-                                "Project {} — {} matching items; 50 per page.",
-                                user.project, values.matching
-                            ),
-                        ))
-                        .child(Element::new("thead").child(headings))
-                        .child(rows),
-                ),
-        );
+        body = body.child(responsive_table(
+            "Work items table; scroll horizontally for more columns",
+            "table board-records align-middle",
+            format!(
+                "Project {} — {} matching items; 50 per page.",
+                user.project, values.matching
+            ),
+            &["Work item", "Status", "Priority", "Assignee", "Version"],
+            rows,
+        ));
     }
     let mut pages = Element::new("nav")
         .attribute("aria-label", "Work item pages")
@@ -510,50 +520,34 @@ pub(crate) fn detail(user: Principal, csrf: &str, value: &WorkItem, history: &[H
                 .attribute("class", "btn btn-primary"),
         );
     }
-    let mut rows = Element::new("tbody");
+    let mut rows = Vec::new();
     for entry in history {
-        rows = rows.child(
+        rows.push(
             Element::new("tr")
                 .child(text("th", entry.version.to_string()).attribute("scope", "row"))
                 .child(text("td", &entry.actor))
                 .child(text("td", &entry.action))
                 .child(text("td", &entry.title))
                 .child(text("td", &entry.status))
-                .child(text("td", entry.occurred_at.to_string())),
+                .child(text("td", entry.occurred_at.to_string()))
+                .into(),
         );
     }
-    let headings = Element::new("tr").children(
-        [
-            "Version",
-            "Actor",
-            "Action",
-            "Title at change",
-            "Status",
-            "Unix seconds",
-        ]
-        .map(|s| text("th", s).attribute("scope", "col").into()),
-    );
     body = body
         .child(text("h2", "History").attribute("class", "mt-5"))
-        .child(
-            Element::new("div")
-                .attribute("class", "table-responsive")
-                .attribute("tabindex", "0")
-                .attribute("role", "region")
-                .attribute(
-                    "aria-label",
-                    "History table; scroll horizontally for more columns",
-                )
-                .child(
-                    Element::new("table")
-                        .attribute("class", "table")
-                        .child(text(
-                            "caption",
-                            "Most recent 100 changes, committed with the work record.",
-                        ))
-                        .child(Element::new("thead").child(headings))
-                        .child(rows),
-                ),
-        );
+        .child(responsive_table(
+            "History table; scroll horizontally for more columns",
+            "table",
+            "Most recent 100 changes, committed with the work record.",
+            &[
+                "Version",
+                "Actor",
+                "Action",
+                "Title at change",
+                "Status",
+                "Unix seconds",
+            ],
+            rows,
+        ));
     shell(Some(user), Some(csrf), "Work item", body)
 }
