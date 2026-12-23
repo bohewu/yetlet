@@ -92,6 +92,32 @@ already recorded samples and do not initiate active probes, sampling, workload
 changes or other actions. Normal application work continues independently of
 management enrollment or consumer availability.
 
+### Optional native transport in this checkout
+
+With a path dependency, enable `https-read` to use `yetlet::https_read::Client`
+on a native Tokio runtime with I/O and timers enabled. This default-off
+feature is independent of `management` and `management-client`. It has no
+Wasm implementation. It is absent from the published rc.9 package.
+
+1. Call `Client::new(address, roots)` with an approved private or loopback
+   `SocketAddr` and a nonempty Rustls 0.23 `RootCertStore`. The client checks
+   the certificate against these roots and the literal IP. The port must be
+   nonzero. Choose the endpoint and load and rotate credentials locally.
+2. Start the elapsed clock, then call
+   `client.get(path, &authorization, timeout, limit).await` with a route
+   above and a complete, sensitive `http` 1.x Bearer `HeaderValue`. For
+   example, use five seconds and 262,144 bytes. This sends one HTTP/1.1 GET
+   without a proxy, redirects or automatic retries.
+3. Inspect `response.status()` first. On 401 or 403 immediately invalidate
+   cached authority, even if the body never arrives. Check
+   `response.headers().get_all(...)` for exactly one of each required header
+   with the expected value. Drop unwanted responses or call
+   `response.body().await` once. The original timeout covers these checks
+   and the entire body. The transport counts all body bytes after framing
+   and performs no decompression. Pass the status and validated bytes to
+   the matching decoder. Retain application control of cache, backoff,
+   scheduling and authorization decisions.
+
 ## Construct provider output
 
 All checked constructors return `Result<_, Invalid>`. The returned values

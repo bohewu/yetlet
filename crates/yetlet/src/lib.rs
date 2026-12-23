@@ -47,6 +47,7 @@
 //! | `actions-http` | Enables `actions`; shared HTTP action errors and serializable wire envelopes |
 //! | `distributed-tracing` | Experimental native traceparent selection and span correlation with application-owned tracing |
 //! | `health` | Experimental native readiness evaluation with application-owned admission and dependency checks |
+//! | `https-read` | Source checkout only. Native `https_read` offers bounded HTTPS GETs to a fixed private address |
 //! | `logging` | Experimental native structured logging with application-owned tracing |
 //! | `management` | Experimental `management::v1` provider replies for authorized, read-only management data |
 //! | `management-client` | Source checkout only. Enables `management` and checked read decoders in `management::v1::client` |
@@ -97,6 +98,8 @@ pub mod distributed_tracing;
 pub mod health;
 #[cfg(feature = "html")]
 pub mod html;
+#[cfg(all(feature = "https-read", not(target_arch = "wasm32")))]
+pub mod https_read;
 #[cfg(all(feature = "logging", not(target_arch = "wasm32")))]
 pub mod logging;
 #[cfg(feature = "management")]
