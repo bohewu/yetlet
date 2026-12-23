@@ -168,15 +168,14 @@ impl Store {
                 Err(tokio::sync::TryAcquireError::Closed) => "closed",
                 Err(tokio::sync::TryAcquireError::NoPermits) => "saturated",
             };
-            metrics.sql_admission.with_label_values(&[outcome]).inc();
             // No queue exists: do not mistake syscall time for permit waiting.
-            metrics.sql_wait.observe(0.0);
+            metrics.admission(outcome);
         }
         let permit = permit.map_err(|_| StoreError::Unavailable)?;
         let completion = Completion {
             permit: Some(permit),
             completed: self.completed.clone(),
-            active: self.metrics.as_ref().map(|m| Active::new(&m.sql_active)),
+            active: self.metrics.as_ref().and_then(|m| m.start_sql()),
         };
         let path = self.path.clone();
         let metrics = self.metrics.clone();
@@ -199,7 +198,7 @@ impl Store {
                         Err(StoreError::Internal) => "internal",
                     };
                     if let Some(metrics) = metrics {
-                        metrics.sql_operations.with_label_values(&[outcome]).inc();
+                        metrics.finished(outcome);
                     }
                     // Operation return is not an audit/durability acknowledgment.
                     tracing::info!(event = "sql_finished", outcome);
@@ -556,16 +555,12 @@ mod tests {
             assert!(caller.await.unwrap_err().is_cancelled());
         }
         assert_eq!(store.gate.available_permits(), 0);
-        assert_eq!(metrics.sql_active.get(), 4);
-        assert_eq!(
-            metrics
-                .sql_admission
-                .with_label_values(&["saturated"])
-                .get(),
-            1001
-        );
-        assert_eq!(metrics.sql_wait.get_sample_count(), 1005);
-        assert_eq!(metrics.sql_wait.get_sample_sum(), 0.0);
+        let collected = String::from_utf8(metrics.encode().unwrap()).unwrap();
+        assert!(collected.contains("starter_sql_operations_active 4\n"));
+        assert!(collected.contains("starter_sql_admission_total{outcome=\"saturated\"} 1001\n"));
+        assert!(collected.contains("starter_sql_admission_wait_seconds_count 1005\n"));
+        assert!(collected.contains("starter_sql_admission_wait_seconds_sum 0\n"));
+        assert!(collected.contains("starter_sql_admission_wait_seconds_bucket{le=\"0\"} 1005\n"));
         for release in releases {
             release.send(()).unwrap();
         }
@@ -576,16 +571,15 @@ mod tests {
         })
         .await
         .unwrap();
-        assert_eq!(metrics.sql_active.get(), 0);
-        assert_eq!(metrics.sql_operations.with_label_values(&["ok"]).get(), 4);
+        let collected = String::from_utf8(metrics.encode().unwrap()).unwrap();
+        assert!(collected.contains("starter_sql_operations_active 0\n"));
+        assert!(collected.contains("starter_sql_operations_total{outcome=\"ok\"} 4\n"));
         store.ready().await.unwrap();
         assert!(store.list().await.unwrap().is_empty());
         store.close();
         assert_eq!(store.ready().await, Err(StoreError::Unavailable));
-        assert_eq!(
-            metrics.sql_admission.with_label_values(&["closed"]).get(),
-            1
-        );
+        let collected = String::from_utf8(metrics.encode().unwrap()).unwrap();
+        assert!(collected.contains("starter_sql_admission_total{outcome=\"closed\"} 1\n"));
     }
 
     #[tokio::test]

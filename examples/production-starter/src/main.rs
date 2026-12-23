@@ -79,6 +79,8 @@ async fn run() -> Result<(), &'static str> {
                 "http_request",
                 "http_admission_rejected",
                 "readiness_checked",
+                #[cfg(feature = "sdk-metrics")]
+                "metrics_update_failed",
                 "sql_finished",
             ],
             fields: &[

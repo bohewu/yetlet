@@ -11,6 +11,7 @@ resolver = "3"
 
 [features]
 sdk-logging = ["yetlet/logging"]
+sdk-metrics = ["yetlet/metrics"]
 
 [dependencies]
 axum = "0.8"

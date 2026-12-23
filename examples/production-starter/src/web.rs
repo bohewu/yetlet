@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::observability::{Active, Metrics};
+use crate::observability::Metrics;
 use axum::{
     Form, Json, Router,
     extract::{
@@ -178,7 +178,7 @@ async fn admit(
     };
     let reject = |reason| {
         if let Some(metrics) = admission.store.metrics() {
-            metrics.http_rejections.with_label_values(&[reason]).inc();
+            metrics.reject(reason);
         }
         tracing::info!(event = "http_admission_rejected", reason);
     };
@@ -216,7 +216,7 @@ async fn observe(
     let collect = metrics
         .as_ref()
         .filter(|_| request.uri().path() != "/metrics");
-    let _active = collect.map(|m| Active::new(&m.http_active));
+    let _active = collect.and_then(|m| m.start_http());
     let request_id = request.extensions().get::<RequestId>().map_or(0, |id| id.0);
     let method = match request.method().as_str() {
         "GET" => "GET",
@@ -244,14 +244,11 @@ async fn observe(
     .instrument(span)
     .await;
     if let Some(metrics) = collect {
-        metrics
-            .http_requests
-            .with_label_values(&[method, response.status().as_str()])
-            .inc();
-        metrics
-            .http_duration
-            .with_label_values(&[method])
-            .observe(started.elapsed().as_secs_f64());
+        metrics.response(
+            method,
+            response.status().as_str(),
+            started.elapsed().as_secs_f64(),
+        );
     }
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -294,11 +291,7 @@ async fn ready(State(state): State<WebState>) -> Response {
         && !state.store.is_closed()
         && state.readiness.load(Ordering::Acquire);
     if let Some(metrics) = state.store.metrics() {
-        metrics.readiness.set(i64::from(ready));
-        metrics
-            .readiness_checks
-            .with_label_values(&[if ready { "ready" } else { "not_ready" }])
-            .inc();
+        metrics.probe(ready);
     }
     tracing::info!(event = "readiness_checked", ready);
     if ready {

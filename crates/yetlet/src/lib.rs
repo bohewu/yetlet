@@ -47,6 +47,7 @@
 //! | `actions-http` | Enables `actions`; shared HTTP action errors and serializable wire envelopes |
 //! | `logging` | Experimental native structured logging with application-owned tracing |
 //! | `management` | Experimental `management::v1` provider replies for authorized, read-only management data |
+//! | `metrics` | Experimental native application-owned metrics with bounded Prometheus text collection |
 //! | `command-bridge` | Native bounded command admission and immutable snapshots; independent of HTTP and action executors |
 //! | `udp` | Native nonblocking datagrams and managed UDP Hosts; no async runtime |
 //! | `native-winit` | Caller-thread Winit Host with multiple windows under one root event loop; no renderer |
@@ -93,6 +94,8 @@ pub mod html;
 pub mod logging;
 #[cfg(feature = "management")]
 pub mod management;
+#[cfg(all(feature = "metrics", not(target_arch = "wasm32")))]
+pub mod metrics;
 #[cfg(all(feature = "native-winit", not(target_arch = "wasm32")))]
 pub mod native_winit;
 #[cfg(all(feature = "rate-limit", not(target_arch = "wasm32")))]

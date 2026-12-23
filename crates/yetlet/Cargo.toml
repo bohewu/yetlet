@@ -18,6 +18,7 @@ actions = []
 actions-http = ["actions", "dep:serde"]
 logging = ["dep:tracing", "dep:tracing-subscriber", "dep:serde_json"]
 management = ["dep:serde"]
+metrics = ["dep:prometheus"]
 reactive = []
 command-bridge = []
 udp = []
@@ -44,6 +45,7 @@ rate-limit = ["dep:axum", "dep:tower", "dep:governor"]
 serde = { version = "1.0.228", features = ["derive"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+prometheus = { version = "0.14", default-features = false, optional = true }
 tracing = { version = "0.1.44", default-features = false, features = ["std"], optional = true }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry"], optional = true }
 roxmltree = { version = "=0.21.2", optional = true }

@@ -51,8 +51,16 @@ first slice has passed local L01–L08 qualification, with the
 recording feature isolation, bounded delivery, lifecycle and Starter results.
 Independent implementation review passed with zero issues or required followups.
 YT-313 is Done at design and locally qualified native first-slice scope. Network
-adapters and release approval remain separate. Metrics is next in sequence,
-subject to separate evaluation and owner authorization. Directional review of
+adapters and release approval remain separate.
+
+Metrics (YT-314) is Done at design and locally qualified native first-slice
+scope after independent implementation review passed with zero issues or
+required followups. The [metrics checkpoint](YT-314-METRICS-DESIGN.md#native-implementation-checkpoint--2026-12-23)
+records bounded native recording, controlled resource projection, isolated
+feature graphs and local Starter loopback parity. The
+[checkout metrics guide](METRICS.md) describes the opt-in API. Remote export
+and publication remain separate gates. Health (YT-315) is next in sequence,
+subject to its own evaluation and owner authorization. Directional review of
 the Management Client evaluation remains accepted. The
 [backlog](BACKLOG.md#queued-optional-application-capabilities) records concrete
 API review, consumer qualification and separate implementation approval gates.

@@ -780,6 +780,38 @@ async fn http_admission_deadline_health_exceptions_and_recovery() {
     assert_eq!(status, StatusCode::OK);
     assert!(collected.contains("starter_http_requests_active 1\n"));
     assert!(collected.contains("starter_http_admission_rejections_total{reason=\"capacity\"} 2"));
+    assert!(collected.contains("starter_sql_admission_wait_seconds_count 1\n"));
+    assert!(collected.contains("starter_http_request_duration_seconds_count{method=\"GET\"} 4\n"));
+    assert_eq!(collected.matches("# HELP starter_").count(), 10);
+    assert_eq!(collected.matches("# TYPE starter_").count(), 10);
+    for family in [
+        "http_requests_total counter",
+        "http_request_duration_seconds histogram",
+        "http_requests_active gauge",
+        "http_admission_rejections_total counter",
+        "sql_admission_total counter",
+        "sql_admission_wait_seconds histogram",
+        "sql_operations_active gauge",
+        "sql_operations_total counter",
+        "readiness_last_probe gauge",
+        "readiness_checks_total counter",
+    ] {
+        assert!(collected.contains(&format!("# TYPE starter_{family}\n")));
+    }
+    let buckets: Vec<_> = collected
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("starter_http_request_duration_seconds_bucket{method=\"GET\",le=\"")
+        })
+        .map(|line| line.split_once('"').unwrap().0)
+        .collect();
+    assert_eq!(
+        buckets,
+        [
+            "0.005", "0.01", "0.025", "0.05", "0.1", "0.25", "0.5", "1", "2.5", "5", "10", "60",
+            "+Inf"
+        ]
+    );
     let response = request.await.unwrap().unwrap();
     assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
     assert_eq!(response.headers()["cache-control"], "no-store");
@@ -943,7 +975,32 @@ async fn optional_metrics_are_isolated_bounded_and_report_storage_failure() {
     }
     // Scrapes exclude themselves and never call SQL or change readiness.
     assert_eq!(collected, call(&router, "GET", "/metrics", &[], "").await.2);
+
+    // Repair the damaged schema on the same file, keeping the router and registry.
+    connection
+        .execute_batch(include_str!("../migrations/0001_init.sql"))
+        .unwrap();
+    connection
+        .execute_batch(include_str!("../migrations/0002_status_index.sql"))
+        .unwrap();
+    assert_eq!(
+        call(&router, "GET", "/health/ready", &[], "").await.0,
+        StatusCode::OK
+    );
+    let (status, _, recovered) = call(&router, "GET", "/metrics", &[], "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(recovered.contains("starter_readiness_last_probe 1\n"));
+    assert!(recovered.contains("starter_readiness_checks_total{outcome=\"ready\"} 2\n"));
+    assert!(recovered.contains("starter_readiness_checks_total{outcome=\"not_ready\"} 1\n"));
+    assert!(recovered.contains("starter_sql_operations_total{outcome=\"ok\"} 2\n"));
+    assert!(recovered.contains("starter_sql_admission_wait_seconds_count 3\n"));
+
     let independent = String::from_utf8(separate.encode().unwrap()).unwrap();
+    assert_eq!(independent.matches("# TYPE starter_").count(), 4);
+    assert!(independent.contains("starter_http_requests_active 0\n"));
+    assert!(independent.contains("starter_sql_operations_active 0\n"));
+    assert!(independent.contains("starter_sql_admission_wait_seconds_count 0\n"));
+    assert!(!independent.contains("starter_http_request_duration_seconds_bucket{"));
     assert!(!independent.contains("starter_http_requests_total{"));
     assert!(independent.contains("starter_readiness_last_probe -1\n"));
 }
