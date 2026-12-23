@@ -7,6 +7,8 @@ use openidconnect::core::{CoreHmacKey, CoreIdToken, CoreIdTokenClaims};
 use std::sync::Mutex;
 use tower::ServiceExt;
 
+mod refresh;
+
 const HOST: &str = "127.0.0.1:3012";
 const ORIGIN: &str = "http://127.0.0.1:3012";
 
@@ -64,6 +66,7 @@ fn fixture_in_mode(mapper: Option<Arc<dyn AccountMapper>>) -> Oidc {
         http: reqwest::Client::new(),
         sessions: SessionManager::new(validated.sessions),
         mapper,
+        refresh_enabled: config.refresh_enabled,
     }))
 }
 fn fixture() -> Oidc {
@@ -467,6 +470,7 @@ async fn expired_and_mismatched_issuer_callbacks_never_exchange() {
             SessionState {
                 pending: Some(pending),
                 binding: None,
+                refresh: None,
             },
         )
         .merge(oidc.routes());
@@ -526,6 +530,7 @@ async fn protected_identity_and_account_recheck_deny_after_revocation_or_remap()
                 identity: identity(),
                 account: Some(account.clone()),
             }),
+            refresh: None,
         },
     )
     .merge(oidc.routes())
@@ -625,6 +630,7 @@ async fn retirement_during_async_account_recheck_denies() {
                 identity: identity(),
                 account: Some(account),
             }),
+            refresh: None,
         },
     )
     .merge(oidc.routes())
@@ -683,6 +689,7 @@ async fn identity_only_exposes_verified_principal_without_local_authority() {
                 },
                 account: None,
             }),
+            refresh: None,
         },
     )
     .merge(oidc.routes())
@@ -787,10 +794,10 @@ fn verifier_rejects_symmetric_id_token_even_when_discovery_advertises_it() {
         "access_token":"example", "token_type":"Bearer", "id_token":token.to_string()
     }))
     .unwrap();
-    assert_eq!(
+    assert!(matches!(
         oidc.verify_response(&response, &Nonce::new("fixture-nonce".into())),
         Err(OidcRequestError::InvalidRequest)
-    );
+    ));
 }
 
 #[cfg(feature = "config")]

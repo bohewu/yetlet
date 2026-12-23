@@ -1,6 +1,7 @@
 //! Standalone settings-driven relying party example; see guides/auth-oidc.md.
 use axum::{
     Form, Router,
+    extract::State,
     response::Redirect,
     routing::{get, post},
 };
@@ -36,7 +37,11 @@ async fn home() -> Page {
     )
 }
 
-async fn account(identity: Authenticated, session: OidcSession) -> Result<Page, OidcRequestError> {
+async fn account(
+    State(refresh_enabled): State<bool>,
+    identity: Authenticated,
+    session: OidcSession,
+) -> Result<Page, OidcRequestError> {
     let principal = identity.principal();
     // An application can look up its own active account by (issuer, subject)
     // and enforce admission and resource permissions before accessing business data.
@@ -48,6 +53,11 @@ async fn account(identity: Authenticated, session: OidcSession) -> Result<Page, 
             "Authentication: {}",
             principal.authentication_name()
         ))))
+        .child(Element::new("p").child(View::text(if refresh_enabled {
+            "Provider grant refresh: enabled"
+        } else {
+            "Provider grant refresh: disabled"
+        })))
         .child(
             Element::new("a")
                 .attribute("href", "/auth/logout")
@@ -83,8 +93,8 @@ async fn action(
 ) -> Result<Redirect, OidcRequestError> {
     session.verify_csrf(&form.csrf)?;
     let _principal = session.recheck_identity().await?;
-    // This demonstration only confirms the current identity. An operation on
-    // application data also requires a current local account and permission check.
+    // Rechecking also renews a due provider grant when refresh_enabled is set.
+    // An operation on application data requires a current local account and permission check.
     Ok(Redirect::to("/account"))
 }
 
@@ -97,11 +107,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings.oidc.client_secret_ref.clone(),
         SecretString::from(client_secret),
     )]));
+    let refresh_enabled = settings.oidc.refresh_enabled;
     let oidc = Oidc::discover(settings.oidc, &secrets).await?;
     let protected = oidc.protect(
         Router::new()
             .route("/account", get(account))
-            .route("/account/action", post(action)),
+            .route("/account/action", post(action))
+            .with_state(refresh_enabled),
     );
     let app = Router::new()
         .route("/", get(home))

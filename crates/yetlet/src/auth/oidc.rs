@@ -23,11 +23,12 @@ use axum::{
 };
 use openidconnect::{
     AccessTokenHash, AuthType, AuthorizationCode, ClientId, ClientSecret, CsrfToken,
-    EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce, OAuth2TokenResponse,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, TokenResponse,
+    EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce, NonceVerifier,
+    OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken, Scope,
+    TokenResponse,
     core::{
-        CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod, CoreJwsSigningAlgorithm,
-        CoreProviderMetadata, CoreTokenResponse,
+        CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod,
+        CoreJwsSigningAlgorithm, CoreProviderMetadata, CoreTokenResponse,
     },
     reqwest,
 };
@@ -39,9 +40,10 @@ use std::{
     future::Future,
     pin::Pin,
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use subtle::ConstantTimeEq;
+use tokio::sync::Mutex as AsyncMutex;
 
 fn provider_ca(pem: &str) -> Result<reqwest::Certificate, OidcSetupError> {
     let mut certificates = reqwest::Certificate::from_pem_bundle(pem.as_bytes())
@@ -78,6 +80,9 @@ const CALLBACK: &str = "/auth/callback";
 const LOGOUT: &str = "/auth/logout";
 const PENDING_TTL: Duration = Duration::from_secs(300);
 const MAP_TIMEOUT: Duration = Duration::from_secs(5);
+const REFRESH_LEEWAY: Duration = Duration::from_secs(30);
+const REFRESH_CLOCK_SKEW: i64 = 60;
+const MAX_REFRESH_TOKEN_BYTES: usize = 16384;
 const SUPPORTED_ALG: CoreJwsSigningAlgorithm = CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256;
 
 type Client = CoreClient<
@@ -100,6 +105,9 @@ pub struct OidcConfig {
     pub redirect_uri: String,
     #[serde(default)]
     pub mode: OidcMode,
+    /// Request offline access and renew the provider grant within the local Session.
+    #[serde(default)]
+    pub refresh_enabled: bool,
     #[serde(default)]
     pub accounts: Vec<AccountMapping>,
     #[serde(default = "root_path")]
@@ -320,10 +328,122 @@ struct Pending {
     deadline: Instant,
 }
 
+struct VerifiedToken {
+    identity: VerifiedIdentity,
+    audiences: Vec<String>,
+    authorized_party: Option<String>,
+    auth_time: Option<(i64, u32)>,
+    issued_at: i64,
+}
+
+impl VerifiedToken {
+    fn verify_refresh(
+        &self,
+        refreshed: &Self,
+        started: i64,
+        now: i64,
+    ) -> Result<(), OidcRequestError> {
+        if self.identity != refreshed.identity
+            || self.audiences != refreshed.audiences
+            || self.authorized_party != refreshed.authorized_party
+            || refreshed
+                .auth_time
+                .is_some_and(|time| Some(time) != self.auth_time)
+            || refreshed.issued_at < self.issued_at
+            || refreshed.issued_at < started.saturating_sub(REFRESH_CLOCK_SKEW)
+            || refreshed.issued_at > now.saturating_add(REFRESH_CLOCK_SKEW)
+        {
+            return Err(OidcRequestError::Forbidden);
+        }
+        Ok(())
+    }
+}
+
+struct RefreshGrant {
+    token: RefreshToken,
+    due: Instant,
+    original: VerifiedToken,
+    nonce: Nonce,
+}
+
+impl RefreshGrant {
+    fn verify_nonce(&self, nonce: Option<&Nonce>) -> Result<(), String> {
+        if nonce.is_some() {
+            (&self.nonce).verify(nonce)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn initial(
+        response: &CoreTokenResponse,
+        original: VerifiedToken,
+        nonce: Nonce,
+        started: Instant,
+    ) -> Result<Self, OidcRequestError> {
+        let token = response
+            .refresh_token()
+            .ok_or(OidcRequestError::Forbidden)?;
+        if !valid(token.secret(), MAX_REFRESH_TOKEN_BYTES) {
+            return Err(OidcRequestError::InvalidRequest);
+        }
+        Ok(Self {
+            token: token.clone(),
+            due: refresh_deadline(response, started)?,
+            original,
+            nonce,
+        })
+    }
+
+    fn replace_from_response(
+        mut self,
+        response: &CoreTokenResponse,
+        started: Instant,
+    ) -> Result<Self, OidcRequestError> {
+        self.due = refresh_deadline(response, started)?;
+        if let Some(replacement) = response.refresh_token() {
+            if !valid(replacement.secret(), MAX_REFRESH_TOKEN_BYTES) {
+                return Err(OidcRequestError::InvalidRequest);
+            }
+            self.token = replacement.clone();
+        }
+        Ok(self)
+    }
+}
+
+fn refresh_deadline(
+    response: &CoreTokenResponse,
+    started: Instant,
+) -> Result<Instant, OidcRequestError> {
+    let access_token = response.access_token().secret();
+    if access_token.trim().is_empty() || access_token.chars().any(char::is_control) {
+        return Err(OidcRequestError::InvalidRequest);
+    }
+    let lifetime = response
+        .expires_in()
+        .filter(|lifetime| !lifetime.is_zero())
+        .ok_or(OidcRequestError::InvalidRequest)?;
+    started
+        .checked_add(lifetime - REFRESH_LEEWAY.min(lifetime / 2))
+        .ok_or(OidcRequestError::InvalidRequest)
+}
+
+fn unix_seconds() -> Result<i64, OidcRequestError> {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| OidcRequestError::Unavailable)?
+        .as_secs();
+    i64::try_from(seconds).map_err(|_| OidcRequestError::Unavailable)
+}
+
+// Session snapshots share the same slot; None means consumed or invalid.
+type RefreshSession = Arc<AsyncMutex<Option<RefreshGrant>>>;
+
 #[derive(Clone, Default)]
 struct SessionState {
     pending: Option<Pending>,
     binding: Option<Binding>,
+    refresh: Option<RefreshSession>,
 }
 
 struct Origin {
@@ -481,6 +601,7 @@ struct Inner {
     http: reqwest::Client,
     sessions: SessionManager<SessionState>,
     mapper: Option<Arc<dyn AccountMapper>>,
+    refresh_enabled: bool,
 }
 
 /// Configured relying party; clones share one provider snapshot and Memory Session store.
@@ -541,6 +662,11 @@ impl Oidc {
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(15));
+        if config.refresh_enabled {
+            // A refresh request may have consumed a rotating credential even
+            // when the transport cannot return its response.
+            builder = builder.retry(reqwest::retry::never());
+        }
         if let Some(pem) = &config.provider_ca_pem {
             builder = builder.add_root_certificate(provider_ca(pem)?);
         }
@@ -592,6 +718,7 @@ impl Oidc {
             http,
             sessions: SessionManager::new(validated.sessions),
             mapper,
+            refresh_enabled: config.refresh_enabled,
         })))
     }
 
@@ -648,6 +775,10 @@ impl Oidc {
         if session.read()?.binding.as_ref() != Some(binding) {
             return Err(OidcRequestError::Forbidden);
         }
+        if self.0.refresh_enabled {
+            self.refresh_if_due(session, binding, |grant| self.exchange_refresh(grant))
+                .await?;
+        }
         let current = self.map(&binding.identity).await?;
         if current != binding.account || session.read()?.binding.as_ref() != Some(binding) {
             return Err(OidcRequestError::Forbidden);
@@ -657,9 +788,93 @@ impl Oidc {
             .map_err(|_| OidcRequestError::Misconfigured)
     }
 
+    async fn refresh_if_due<F, Fut>(
+        &self,
+        session: &Session<SessionState>,
+        binding: &Binding,
+        exchange: F,
+    ) -> Result<(), OidcRequestError>
+    where
+        F: FnOnce(RefreshGrant) -> Fut,
+        Fut: Future<Output = Result<RefreshGrant, OidcRequestError>>,
+    {
+        let current = session.read()?;
+        if current.binding.as_ref() != Some(binding) {
+            return Err(OidcRequestError::Forbidden);
+        }
+        let Some(refresh) = current.refresh else {
+            session.destroy()?;
+            return Err(OidcRequestError::Forbidden);
+        };
+        let mut slot = refresh.lock().await;
+        check_refresh_binding(session, binding, &refresh)?;
+        let Some(grant) = slot.as_ref() else {
+            session.destroy()?;
+            return Err(OidcRequestError::Forbidden);
+        };
+        if grant.due > Instant::now() {
+            return Ok(());
+        }
+        // A cancelled or ambiguous exchange must never reuse a potentially
+        // consumed token. Taking it leaves the shared slot invalid on cancellation.
+        let grant = slot.take().ok_or(OidcRequestError::Forbidden)?;
+        let result = exchange(grant).await;
+        check_refresh_binding(session, binding, &refresh)?;
+        match result {
+            Ok(grant) => {
+                *slot = Some(grant);
+                Ok(())
+            }
+            Err(error) => {
+                session.destroy()?;
+                Err(error)
+            }
+        }
+    }
+
+    async fn exchange_refresh(
+        &self,
+        grant: RefreshGrant,
+    ) -> Result<RefreshGrant, OidcRequestError> {
+        let started = Instant::now();
+        let started_seconds = unix_seconds()?;
+        let response = self
+            .0
+            .client
+            .exchange_refresh_token(&grant.token)
+            .map_err(|_| OidcRequestError::Misconfigured)?
+            .request_async(&self.0.http)
+            .await
+            .map_err(|error| match error {
+                openidconnect::RequestTokenError::Request(_) => OidcRequestError::Unavailable,
+                _ => OidcRequestError::Forbidden,
+            })?;
+        self.validate_refresh_response(grant, &response, started, started_seconds)
+    }
+
+    fn validate_refresh_response(
+        &self,
+        grant: RefreshGrant,
+        response: &CoreTokenResponse,
+        started: Instant,
+        started_seconds: i64,
+    ) -> Result<RefreshGrant, OidcRequestError> {
+        if response.id_token().is_some() {
+            let refreshed = self
+                .verify_response(response, |nonce: Option<&Nonce>| grant.verify_nonce(nonce))
+                .map_err(|_| OidcRequestError::Forbidden)?;
+            grant
+                .original
+                .verify_refresh(&refreshed, started_seconds, unix_seconds()?)?;
+        }
+        grant
+            .replace_from_response(response, started)
+            .map_err(|_| OidcRequestError::Forbidden)
+    }
+
     fn start(&self) -> (String, Pending) {
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let (url, state, nonce) = self
+        let request = self
             .0
             .client
             .authorize_url(
@@ -667,8 +882,15 @@ impl Oidc {
                 CsrfToken::new_random,
                 Nonce::new_random,
             )
-            .set_pkce_challenge(challenge)
-            .url();
+            .set_pkce_challenge(challenge);
+        let request = if self.0.refresh_enabled {
+            request
+                .add_scope(Scope::new("offline_access".into()))
+                .add_prompt(CoreAuthPrompt::Consent)
+        } else {
+            request
+        };
+        let (url, state, nonce) = request.url();
         (
             url.to_string(),
             Pending {
@@ -684,7 +906,8 @@ impl Oidc {
         &self,
         code: String,
         pending: Pending,
-    ) -> Result<VerifiedIdentity, OidcRequestError> {
+    ) -> Result<(VerifiedIdentity, Option<RefreshSession>), OidcRequestError> {
+        let started = Instant::now();
         let response = self
             .0
             .client
@@ -697,14 +920,22 @@ impl Oidc {
                 openidconnect::RequestTokenError::Request(_) => OidcRequestError::Unavailable,
                 _ => OidcRequestError::InvalidRequest,
             })?;
-        self.verify_response(&response, &pending.nonce)
+        let verified = self.verify_response(&response, &pending.nonce)?;
+        let identity = verified.identity.clone();
+        let refresh = if self.0.refresh_enabled {
+            let grant = RefreshGrant::initial(&response, verified, pending.nonce, started)?;
+            Some(Arc::new(AsyncMutex::new(Some(grant))))
+        } else {
+            None
+        };
+        Ok((identity, refresh))
     }
 
     fn verify_response(
         &self,
         response: &CoreTokenResponse,
-        nonce: &Nonce,
-    ) -> Result<VerifiedIdentity, OidcRequestError> {
+        nonce: impl NonceVerifier,
+    ) -> Result<VerifiedToken, OidcRequestError> {
         let token = response
             .id_token()
             .ok_or(OidcRequestError::InvalidRequest)?;
@@ -738,8 +969,41 @@ impl Oidc {
         if identity.issuer != self.0.issuer || identity.principal(None).is_err() {
             return Err(OidcRequestError::InvalidRequest);
         }
-        Ok(identity)
+        let mut audiences: Vec<String> = claims
+            .audiences()
+            .iter()
+            .map(|aud| aud.as_str().to_owned())
+            .collect();
+        audiences.sort();
+        Ok(VerifiedToken {
+            identity,
+            audiences,
+            authorized_party: claims
+                .authorized_party()
+                .map(|party| party.as_str().to_owned()),
+            auth_time: claims
+                .auth_time()
+                .map(|time| (time.timestamp(), time.timestamp_subsec_nanos())),
+            issued_at: claims.issue_time().timestamp(),
+        })
     }
+}
+
+fn check_refresh_binding(
+    session: &Session<SessionState>,
+    binding: &Binding,
+    refresh: &RefreshSession,
+) -> Result<(), OidcRequestError> {
+    let current = session.read()?;
+    if current.binding.as_ref() != Some(binding)
+        || !current
+            .refresh
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, refresh))
+    {
+        return Err(OidcRequestError::Forbidden);
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -980,6 +1244,7 @@ async fn begin(
     session.replace_and_rotate(SessionState {
         pending: Some(pending),
         binding: None,
+        refresh: None,
     })?;
     Ok(Redirect::to(&url).into_response())
 }
@@ -1020,11 +1285,12 @@ async fn callback(
         .code
         .filter(|code| !code.is_empty() && code.len() <= 4096)
         .ok_or(OidcRequestError::InvalidRequest)?;
-    let identity = oidc.finish(code, pending).await?;
+    let (identity, refresh) = oidc.finish(code, pending).await?;
     let account = oidc.map(&identity).await?;
     session.replace_and_rotate(SessionState {
         pending: None,
         binding: Some(Binding { identity, account }),
+        refresh,
     })?;
     Ok(Redirect::to(&oidc.0.after_login).into_response())
 }
