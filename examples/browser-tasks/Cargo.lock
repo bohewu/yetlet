@@ -175,11 +175,11 @@ dependencies = [
 
 [[package]]
 name = "yetlet"
-version = "1.0.0-rc.8"
+version = "1.0.0-rc.9"
 
 [[package]]
 name = "yetlet-browser"
-version = "1.0.0-rc.8"
+version = "1.0.0-rc.9"
 dependencies = [
  "wasm-bindgen",
  "web-sys",

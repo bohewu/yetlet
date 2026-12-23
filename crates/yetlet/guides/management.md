@@ -1,7 +1,6 @@
 # Experimental application management v1
 
-The `management` feature is available in the source checkout only. It is
-absent from the published SDK `1.0.0-rc.8`. It selects only `dep:serde` and
+The Experimental `management` feature selects only `dep:serde` and
 exposes checked, transport-independent provider output in
 `yetlet::management::v1`. The read protocol supplies a foundation for an
 independent management Console consuming authorized application observations.
@@ -9,7 +8,7 @@ A consumer can implement the same wire contract in any language.
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", default-features = false, features = ["management"] }
+yetlet = { version = "=1.0.0-rc.9", default-features = false, features = ["management"] }
 serde_json = "1"
 ```
 
@@ -249,5 +248,4 @@ checks, and local native Web/TLS and no-JS SSR regression tests. Two private
 synthetic providers were tested with an unchanged independent consumer, both
 candidate providers together, both mixed candidate/original pairs and rollback.
 The candidate reduced duplicate provider output implementations. This evidence
-is limited to the local tested read profile; publication and production
-qualification remain open.
+is limited to the local tested read profile. Production qualification remains open.

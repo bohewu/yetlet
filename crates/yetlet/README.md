@@ -1,7 +1,7 @@
 # Yetlet
 
 A small, composable Rust application framework. This guide covers version
-`1.0.0-rc.8`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
+`1.0.0-rc.9`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 
 Core provides application lifetimes. Select View, HTML, Web, native windows, UDP,
@@ -13,14 +13,14 @@ Use Rust 1.99+ and this exact registry dependency for HTML rendering:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.8", default-features = false, features = ["html"] }
+yetlet = { version = "=1.0.0-rc.9", default-features = false, features = ["html"] }
 ```
 
 For the current checkout, enable the same HTML capability explicitly:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.8", default-features = false, features = ["html"] }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.9", default-features = false, features = ["html"] }
 ```
 
 ```rust
@@ -43,7 +43,7 @@ For Core lifetimes alone, select the package without optional features:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.8", default-features = false }
+yetlet = { version = "=1.0.0-rc.9", default-features = false }
 ```
 
 `HostGroup` coordinates startup, observed readiness, admission, original
@@ -122,9 +122,8 @@ exchange when `web-tls-post-quantum` is enabled. See the
 
 ## Features and guides
 
-The Experimental `management` feature is a source-checkout addition providing
-checked v1 management read replies for application-owned providers. It is absent
-from the published SDK `1.0.0-rc.8`.
+This release includes the Experimental `management` feature, providing checked
+v1 management read replies for application-owned providers.
 
 | Capability | Feature | Guide |
 |---|---|---|
@@ -134,7 +133,7 @@ from the published SDK `1.0.0-rc.8`.
 | Experimental build-time single-file components with typed View slots | `sfc` | [Single-file components](#single-file-components) |
 | Neutral commands and caller-selected executor errors | `actions` (no serde) | [Actions](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/actions.md) |
 | Portable HTTP action errors/envelopes | `actions-http` (enables `actions` and serde) | [Actions](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/actions.md) |
-| Experimental management read replies (checkout only) | `management` (serde) | [Management](guides/management.md) |
+| Experimental management read replies | `management` (serde) | [Management](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/management.md) |
 | Local reactive graph | `reactive` | [Reactive](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/reactive.md) |
 | Native HTTP/Router/Tower integration | `web`; add `html` for SSR | [Server](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md) |
 | Experimental managed HTTPS, SNI and optional startup HTTPS probe | `web-tls` | [HTTPS](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#per-host-https) |
