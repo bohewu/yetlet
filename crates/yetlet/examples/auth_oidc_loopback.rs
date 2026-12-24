@@ -4,20 +4,21 @@ use tokio::process::Command;
 use yetlet::auth::{
     RevocationTarget,
     oidc::{
-        NativeLoopbackClient, NativeLoopbackConfig, OidcClaimMapping, OidcClaimSource, OidcOptions,
+        NativeLoopbackClient, NativeLoopbackConfig, NativeLoopbackLogin, OidcClaimOptions,
+        OidcClaimRefreshPolicy, OidcClaimSource, OidcOptions,
     },
 };
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
-    const USAGE: &str = "usage: auth_oidc_loopback ISSUER CLIENT_ID [--browser PROGRAM] [--ipv6] [--scope SCOPE]... [--user-info] [--claim-source id_token|user_info] [--username-claim NAME] [--roles-claim NAME] [--refresh-once] [--revoke access_token|refresh_token|both] [--timeout-seconds 1..300]";
+    const USAGE: &str = "usage: auth_oidc_loopback ISSUER CLIENT_ID [--browser PROGRAM] [--ipv6] [--scope SCOPE]... [--user-info] [--claim-source id_token|user_info] [--username-claim NAME|--username-claim-pointer PATH] [--roles-claim NAME|--roles-claim-pointer PATH] [--refresh-once] [--claim-refresh login_snapshot|on_refresh] [--revoke access_token|refresh_token|both] [--timeout-seconds 1..300]";
     let mut args = env::args().skip(1);
     let mut config =
         NativeLoopbackConfig::new(args.next().ok_or(USAGE)?, args.next().ok_or(USAGE)?);
     let mut browser = "xdg-open".to_owned();
     let mut seconds = 180;
     let mut options = OidcOptions::default();
-    let mut mapping = OidcClaimMapping::default();
+    let mut mapping = OidcClaimOptions::default();
     let mut revoke = None;
     while let Some(flag) = args.next() {
         match flag.as_str() {
@@ -37,7 +38,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     _ => return Err(USAGE.into()),
                 };
             }
-            "--username-claim" => mapping.mapping.username_claim = args.next().ok_or(USAGE)?,
+            "--username-claim" => mapping.mapping.username_claim = Some(args.next().ok_or(USAGE)?),
+            "--username-claim-pointer" => {
+                mapping.mapping.username_claim_pointer = Some(args.next().ok_or(USAGE)?)
+            }
+            "--roles-claim-pointer" => {
+                mapping.mapping.roles_claim_pointer = Some(args.next().ok_or(USAGE)?)
+            }
+            "--claim-refresh" => {
+                mapping.refresh = match args.next().as_deref() {
+                    Some("login_snapshot") => OidcClaimRefreshPolicy::LoginSnapshot,
+                    Some("on_refresh") => OidcClaimRefreshPolicy::OnRefresh,
+                    _ => return Err(USAGE.into()),
+                };
+            }
             "--roles-claim" => mapping.mapping.roles_claim = Some(args.next().ok_or(USAGE)?),
             "--revoke" => {
                 revoke = Some(match args.next().as_deref() {
@@ -69,14 +83,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
 async fn sign_in(
     config: NativeLoopbackConfig,
     options: OidcOptions,
-    mapping: OidcClaimMapping,
+    mapping: OidcClaimOptions,
     revoke: Option<RevocationTarget>,
     browser: String,
     timeout: Duration,
 ) -> Result<(), Box<dyn Error>> {
     let refresh_once = config.refresh_enabled;
-    let check_roles = mapping.mapping.roles_claim.is_some();
-    let client = NativeLoopbackClient::new_with_claim_mapping(config, options, mapping)?;
+    let check_roles =
+        mapping.mapping.roles_claim.is_some() || mapping.mapping.roles_claim_pointer.is_some();
+    let client = NativeLoopbackClient::new_with_claim_options(config, options, mapping)?;
     let pending = client.begin(timeout).await?;
     let mut opener = Command::new(browser)
         .arg(pending.authorization_url())
@@ -102,7 +117,48 @@ async fn sign_in(
         login.identity().issuer(),
         login.identity().subject()
     );
+    show_claims(&login, check_roles);
+    if refresh_once {
+        if login.can_refresh() {
+            login.refresh().await?;
+            println!(
+                "Access renewed. Issuer {:?}, subject {:?}",
+                login.identity().issuer(),
+                login.identity().subject()
+            );
+            show_claims(&login, check_roles);
+        } else {
+            println!("No refresh grant issued. Sign in again when access expires.");
+        }
+    }
+    if let Some(target) = revoke {
+        let report = login.revoke(target).await;
+        let mut incomplete = false;
+        for (kind, result) in [("Refresh", report.refresh), ("Access", report.access)] {
+            match result {
+                Some(Ok(())) => println!("{kind} token revocation acknowledged."),
+                Some(Err(error)) => {
+                    eprintln!("{kind} token revocation incomplete: {error:?}");
+                    incomplete = true;
+                }
+                None => {}
+            }
+        }
+        if incomplete {
+            return Err("credentials retired locally, remote revocation incomplete".into());
+        }
+    }
+    Ok(())
+}
+
+fn show_claims(login: &NativeLoopbackLogin, check_roles: bool) {
     let principal = login.principal();
+    if let Some(elapsed) = principal
+        .claims_updated_at()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+    {
+        println!("Claims observed at (Unix ms): {}", elapsed.as_millis());
+    }
     if principal.username() != principal.subject() {
         println!("Username: {:?}", principal.username());
     }
@@ -129,34 +185,4 @@ async fn sign_in(
         };
         println!("{status}");
     }
-    if refresh_once {
-        if login.can_refresh() {
-            login.refresh().await?;
-            println!(
-                "Access renewed. Issuer {:?}, subject {:?}",
-                login.identity().issuer(),
-                login.identity().subject()
-            );
-        } else {
-            println!("No refresh grant issued. Sign in again when access expires.");
-        }
-    }
-    if let Some(target) = revoke {
-        let report = login.revoke(target).await;
-        let mut incomplete = false;
-        for (kind, result) in [("Refresh", report.refresh), ("Access", report.access)] {
-            match result {
-                Some(Ok(())) => println!("{kind} token revocation acknowledged."),
-                Some(Err(error)) => {
-                    eprintln!("{kind} token revocation incomplete: {error:?}");
-                    incomplete = true;
-                }
-                None => {}
-            }
-        }
-        if incomplete {
-            return Err("credentials retired locally, remote revocation incomplete".into());
-        }
-    }
-    Ok(())
 }

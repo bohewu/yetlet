@@ -1,6 +1,6 @@
 //! Provider protocol only. Browser binding, local sessions and account mapping belong to the caller.
 use super::*;
-use crate::auth::oauth_client::valid_scopes;
+use crate::auth::{ClaimMappingConfig, oauth_client::valid_scopes};
 use OidcRequestError::{InvalidRequest, Unavailable};
 use OidcSetupError::{InvalidConfiguration, InvalidProvider};
 use base64::prelude::*;
@@ -36,7 +36,7 @@ impl OidcOptions {
     }
 }
 
-/// Select one verified login snapshot for both username and roles.
+/// Select one verified source for both username and roles.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OidcClaimSource {
@@ -56,16 +56,55 @@ pub struct OidcClaimMapping {
     pub source: OidcClaimSource,
 }
 
-impl OidcClaimMapping {
-    pub(super) fn validate(&self, options: &OidcOptions) -> Result<(), OidcSetupError> {
-        if self.source == OidcClaimSource::UserInfo && !options.user_info {
+/// When to observe the selected source for username and roles.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OidcClaimRefreshPolicy {
+    /// Retain both login observations across grant renewals.
+    #[default]
+    LoginSnapshot,
+    /// Require a new verified ID token or fetch subject-bound UserInfo with
+    /// the renewed access token. Failure rejects renewal.
+    OnRefresh,
+}
+
+/// Map both attributes from one verified source, without merging or fallback.
+/// Applications decide authorization. Grant refresh must be enabled separately.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OidcClaimOptions {
+    pub mapping: ClaimMappingConfig,
+    pub source: OidcClaimSource,
+    pub refresh: OidcClaimRefreshPolicy,
+}
+
+impl From<OidcClaimMapping> for OidcClaimOptions {
+    fn from(mapping: OidcClaimMapping) -> Self {
+        Self {
+            mapping: mapping.mapping.into(),
+            source: mapping.source,
+            refresh: OidcClaimRefreshPolicy::LoginSnapshot,
+        }
+    }
+}
+
+impl OidcClaimOptions {
+    pub(super) fn validate(
+        &self,
+        options: &OidcOptions,
+        refresh_enabled: bool,
+    ) -> Result<(), OidcSetupError> {
+        if (self.source == OidcClaimSource::UserInfo && !options.user_info)
+            || (self.refresh == OidcClaimRefreshPolicy::OnRefresh && !refresh_enabled)
+        {
             return Err(InvalidConfiguration);
         }
         self.mapping.validate().map_err(|_| InvalidConfiguration)
     }
 }
 
-/// Login-time attributes. UserInfo never replaces signed ID-token claims.
+/// Separate verified observations. Opt-in refresh updates only the selected
+/// source. Check [`VerifiedClaims::observed_at`] on each snapshot.
 #[derive(Clone)]
 pub struct OidcClaims {
     pub(super) principal: Arc<Principal>,
@@ -232,7 +271,7 @@ pub(super) struct Registration {
     refresh_enabled: bool,
     require_par: bool,
     options: OidcOptions,
-    mapping: OidcClaimMapping,
+    mapping: OidcClaimOptions,
 }
 
 impl Registration {
@@ -240,7 +279,7 @@ impl Registration {
         config: OidcProviderConfig,
         secret: ClientSecret,
         options: OidcOptions,
-        mapping: OidcClaimMapping,
+        mapping: OidcClaimOptions,
     ) -> Result<Self, OidcSetupError> {
         let (issuer, redirect) = config.validate()?;
         Ok(Self {
@@ -263,7 +302,7 @@ impl Registration {
         issuer: IssuerUrl,
         redirect: RedirectUrl,
         options: OidcOptions,
-        mapping: OidcClaimMapping,
+        mapping: OidcClaimOptions,
     ) -> Self {
         Self {
             issuer,
@@ -290,11 +329,23 @@ pub(super) struct CodeExchange {
     pub(super) nonce: Nonce,
 }
 
+pub(super) struct RenewedExchange {
+    pub(super) grant: RefreshGrant,
+    pub(super) response: CoreTokenResponse,
+    pub(super) started: Instant,
+    pub(super) claims: Option<OidcClaims>,
+}
+
+pub(super) struct RefreshOutcome {
+    pub(super) credentials: Credentials,
+    pub(super) claims: Option<OidcClaims>,
+}
+
 struct Provider {
     client: Client,
     scopes: Vec<String>,
     user_info: bool,
-    claim_mapping: OidcClaimMapping,
+    claim_mapping: OidcClaimOptions,
     revocation: Option<RevocationClient>,
     issuer: IssuerUrl,
     jwks: JsonWebKeySetUrl,
@@ -516,6 +567,13 @@ fn request_error(error: ClientError) -> OidcRequestError {
     }
 }
 
+fn refresh_error(error: OidcRequestError) -> OidcRequestError {
+    match error {
+        Unavailable => Unavailable,
+        _ => OidcRequestError::Forbidden,
+    }
+}
+
 impl OidcProvider {
     /// Validate discovered endpoints before fetching keys or sending credentials.
     pub async fn discover(
@@ -541,8 +599,18 @@ impl OidcProvider {
         options: OidcOptions,
         mapping: OidcClaimMapping,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_claim_options(config, secrets, options, mapping.into()).await
+    }
+
+    /// Select a verified source, claim selectors and observation policy before discovery.
+    pub async fn discover_with_claim_options(
+        config: OidcProviderConfig,
+        secrets: &dyn SecretProvider,
+        options: OidcOptions,
+        claim_options: OidcClaimOptions,
+    ) -> Result<Self, OidcSetupError> {
         config.validate()?;
-        mapping.validate(&options)?;
+        claim_options.validate(&options, config.refresh_enabled)?;
         let options = options.normalize(config.refresh_enabled)?;
         let secret = tokio::time::timeout(MAP_TIMEOUT, secrets.get(&config.client_secret_ref))
             .await
@@ -556,7 +624,7 @@ impl OidcProvider {
             config,
             ClientSecret::new(secret.expose_secret().to_owned()),
             options,
-            mapping,
+            claim_options,
         )?;
         Self::discover_registration(registration, http).await
     }
@@ -942,27 +1010,35 @@ impl OidcProvider {
         } else {
             None
         };
-        let mapping = &self.0.claim_mapping;
-        let source = match mapping.source {
-            OidcClaimSource::IdToken => &id_token,
-            OidcClaimSource::UserInfo => user_info.as_ref().ok_or(InvalidRequest)?,
-        };
-        let principal = verified
-            .identity
-            .principal(None)
-            .and_then(|principal| mapping.mapping.apply(principal, source))
-            .map_err(|_| InvalidRequest)?;
         Ok(CodeExchange {
-            claims: OidcClaims {
-                principal: Arc::new(principal),
-                id_token,
-                user_info,
-            },
+            claims: self.map_claims(&verified.identity, id_token, user_info)?,
             response,
             verified,
             expires_at,
             started,
             nonce: transaction.nonce,
+        })
+    }
+
+    fn map_claims(
+        &self,
+        identity: &VerifiedIdentity,
+        id_token: VerifiedClaims,
+        user_info: Option<VerifiedClaims>,
+    ) -> Result<OidcClaims, OidcRequestError> {
+        let mapping = &self.0.claim_mapping;
+        let source = match mapping.source {
+            OidcClaimSource::IdToken => &id_token,
+            OidcClaimSource::UserInfo => user_info.as_ref().ok_or(InvalidRequest)?,
+        };
+        let principal = identity
+            .principal(None)
+            .and_then(|principal| mapping.mapping.apply(principal, source))
+            .map_err(|_| InvalidRequest)?;
+        Ok(OidcClaims {
+            principal: Arc::new(principal),
+            id_token,
+            user_info,
         })
     }
 
@@ -1068,23 +1144,32 @@ impl OidcProvider {
         }
         Ok(())
     }
+    pub(super) fn updates_claims_on_refresh(&self) -> bool {
+        self.0.claim_mapping.refresh == OidcClaimRefreshPolicy::OnRefresh
+    }
+
     pub(super) async fn exchange_refresh(
         &self,
         grant: RefreshGrant,
-    ) -> Result<Credentials, OidcRequestError> {
-        let (grant, response, _) = self.renew(grant).await?;
-        Ok(Credentials {
-            refresh: Some(grant),
-            access: self
-                .revocable_access(&response)
-                .map_err(|_| OidcRequestError::Forbidden)?,
+        previous: OidcClaims,
+    ) -> Result<RefreshOutcome, OidcRequestError> {
+        let renewed = self.renew(grant, previous).await?;
+        Ok(RefreshOutcome {
+            credentials: Credentials {
+                refresh: Some(renewed.grant),
+                access: self
+                    .revocable_access(&renewed.response)
+                    .map_err(|_| OidcRequestError::Forbidden)?,
+            },
+            claims: renewed.claims,
         })
     }
 
     pub(super) async fn renew(
         &self,
         grant: RefreshGrant,
-    ) -> Result<(RefreshGrant, CoreTokenResponse, Instant), OidcRequestError> {
+        previous: OidcClaims,
+    ) -> Result<RenewedExchange, OidcRequestError> {
         let started = Instant::now();
         let started_seconds = unix_seconds()?;
         let response = self
@@ -1103,10 +1188,39 @@ impl OidcProvider {
                 }
                 _ => OidcRequestError::Forbidden,
             })?;
-        let grant = self
+        let (grant, id_token) = self
             .validate_refresh_response(grant, &response, started, started_seconds)
             .await?;
-        Ok((grant, response, started))
+        let claims = if self.updates_claims_on_refresh() {
+            let identity = &grant.original.identity;
+            // Only the selected source changes, even if a new ID token also
+            // accompanied the access token used for UserInfo.
+            let (id_token, user_info) = match self.0.claim_mapping.source {
+                OidcClaimSource::IdToken => (
+                    id_token.ok_or(OidcRequestError::Forbidden)?,
+                    previous.user_info,
+                ),
+                OidcClaimSource::UserInfo => {
+                    let fresh = self
+                        .user_info(&response, identity.subject())
+                        .await
+                        .map_err(refresh_error)?;
+                    (previous.id_token, Some(fresh))
+                }
+            };
+            Some(
+                self.map_claims(identity, id_token, user_info)
+                    .map_err(refresh_error)?,
+            )
+        } else {
+            None
+        };
+        Ok(RenewedExchange {
+            grant,
+            response,
+            started,
+            claims,
+        })
     }
 
     pub(super) async fn validate_refresh_response(
@@ -1115,29 +1229,27 @@ impl OidcProvider {
         response: &CoreTokenResponse,
         started: Instant,
         started_seconds: i64,
-    ) -> Result<RefreshGrant, OidcRequestError> {
-        if response.id_token().is_some() {
-            let (refreshed, _, _) = self
+    ) -> Result<(RefreshGrant, Option<VerifiedClaims>), OidcRequestError> {
+        let id_token = if response.id_token().is_some() {
+            let (refreshed, _, claims) = self
                 .verify_response(
                     response,
                     |nonce: Option<&Nonce>| grant.verify_nonce(nonce),
                     None,
                 )
                 .await
-                .map_err(|err| {
-                    if err == Unavailable {
-                        err
-                    } else {
-                        OidcRequestError::Forbidden
-                    }
-                })?;
+                .map_err(refresh_error)?;
             grant
                 .original
                 .verify_refresh(&refreshed, started_seconds, unix_seconds()?)?;
-        }
-        grant
+            Some(claims)
+        } else {
+            None
+        };
+        let grant = grant
             .replace_from_response(response, started)
-            .map_err(|_| OidcRequestError::Forbidden)
+            .map_err(refresh_error)?;
+        Ok((grant, id_token))
     }
 
     pub(super) async fn verify_response(

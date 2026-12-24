@@ -43,6 +43,7 @@ struct Replies {
     user_info: String,
     media: Vec<&'static str>,
     user_info_reads: usize,
+    user_info_status: StatusCode,
     revoke_status: StatusCode,
     revoke_stall: Option<Arc<tokio::sync::Notify>>,
     forms: Vec<(bool, BTreeMap<String, String>)>,
@@ -100,6 +101,7 @@ async fn serve(State(data): State<Arc<Mutex<Replies>>>, req: Request) -> Respons
             assert_eq!(parts.headers[header::ACCEPT], "application/json");
             replies.user_info_reads += 1;
             let mut response = Response::new(Body::from(replies.user_info.clone()));
+            *response.status_mut() = replies.user_info_status;
             for media in &replies.media {
                 response
                     .headers_mut()
@@ -303,6 +305,7 @@ async fn par_auth_issuer_ownership_and_fresh_code_and_refresh_keys() {
             UNIX_EPOCH + Duration::from_secs((now + 300) as u64)
         );
         let mut login = login;
+        let previous = login.claims().clone();
         let grant = login.credentials.refresh.take().unwrap();
         let logout = provider.begin_logout(login.into_logout().unwrap()).unwrap();
         let state = logout.state().to_owned();
@@ -318,8 +321,9 @@ async fn par_auth_issuer_ownership_and_fresh_code_and_refresh_keys() {
             data.token["refresh_token"].as_str().unwrap().to_owned()
         };
         assert!(grant.token.secret() != &rotated);
-        let renewed = provider.exchange_refresh(grant).await.unwrap();
-        assert!(renewed.refresh.unwrap().token.secret() == &rotated);
+        let renewed = provider.exchange_refresh(grant, previous).await.unwrap();
+        assert!(renewed.claims.is_none());
+        assert!(renewed.credentials.refresh.unwrap().token.secret() == &rotated);
         {
             let mut data = server.data.lock().unwrap();
             assert_eq!(data.forms.len(), 6);
@@ -559,6 +563,253 @@ async fn sign_out(app: &Router, main: &str) -> Response {
     let page = rp(app, Method::GET, LOGOUT, main, "", "").await;
     let form = format!("csrf={}", csrf(&body(page).await));
     rp(app, Method::POST, LOGOUT, main, RP, &form).await
+}
+
+fn nested_options(source: OidcClaimSource, refresh: OidcClaimRefreshPolicy) -> OidcClaimOptions {
+    OidcClaimOptions {
+        mapping: ClaimMappingConfig {
+            username_claim_pointer: Some("/account/handle".into()),
+            roles_claim_pointer: Some("/account/roles".into()),
+            ..Default::default()
+        },
+        source,
+        refresh,
+    }
+}
+
+impl Fixture {
+    // Both clients use PAR. Reuse the original nonce and identity on refresh.
+    fn attributes(
+        &self,
+        signing: &CoreRsaPrivateSigningKey,
+        source: OidcClaimSource,
+        account: Value,
+    ) {
+        let mut data = self.data.lock().unwrap();
+        let fields = &data
+            .forms
+            .iter()
+            .rev()
+            .find(|(_, form)| form.contains_key("nonce"))
+            .unwrap()
+            .1;
+        let other = json!({"handle":"unselected","roles":"ignored"});
+        let (id, profile) = match source {
+            OidcClaimSource::IdToken => (account, other),
+            OidcClaimSource::UserInfo => (other, account),
+        };
+        let now = unix_seconds().unwrap();
+        data.token = token(
+            signing,
+            json!({
+                "iss":self.issuer, "aud":fields["client_id"], "sub":"subject-1",
+                "iat":now, "exp":now+300, "nonce":fields["nonce"],
+                "account":id, "account.handle":"literal", "/account/roles":"literal"
+            }),
+        );
+        data.user_info = json!({
+            "sub":"subject-1", "account":profile, "account.handle":"literal", "/account/roles":"literal"
+        }).to_string();
+        data.user_info_status = StatusCode::OK;
+    }
+}
+
+fn observations(
+    claims: &OidcClaims,
+    source: OidcClaimSource,
+) -> (&VerifiedClaims, &VerifiedClaims) {
+    let id = claims.id_token();
+    let profile = claims.user_info().unwrap();
+    match source {
+        OidcClaimSource::IdToken => (id, profile),
+        OidcClaimSource::UserInfo => (profile, id),
+    }
+}
+
+fn assert_attributes(
+    principal: &Principal,
+    claims: &OidcClaims,
+    source: OidcClaimSource,
+    username: &str,
+    roles: &[&str],
+) {
+    let (selected, other) = observations(claims, source);
+    assert_eq!(principal.subject(), "subject-1");
+    assert_eq!(principal.username(), username);
+    assert_eq!(principal.roles(), roles);
+    assert_eq!(principal.claims_updated_at(), Some(selected.observed_at()));
+    assert_eq!(
+        selected
+            .get_as_pointer::<String>("/account/handle")
+            .unwrap()
+            .as_deref(),
+        Some(username)
+    );
+    assert_eq!(selected.get("account.handle").unwrap(), "literal");
+    assert_eq!(
+        other.get_pointer("/account/handle").unwrap().unwrap(),
+        "unselected"
+    );
+}
+
+async fn web_observation(app: &Router, cookie: &str) -> (Authenticated, Arc<OidcSession>) {
+    let mut response = rp(app, Method::GET, "/private", cookie, "", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(!response.headers().contains_key(header::SET_COOKIE));
+    response.extensions_mut().remove().unwrap()
+}
+
+#[tokio::test]
+async fn web_refresh_observes_one_snapshot_and_requires_login_after_failure() {
+    let signing = key();
+    let server = Fixture::new(&signing).await;
+    let secrets = SettingsSecrets::new(BTreeMap::from([(
+        "example-reference".into(),
+        "fixture-secret".into(),
+    )]));
+    let accounts = Arc::new(StaticAccounts(BTreeMap::from([(
+        "subject-1".into(),
+        Account::new("local", Some("tenant-1")).unwrap(),
+    )])));
+    for source in [OidcClaimSource::IdToken, OidcClaimSource::UserInfo] {
+        for policy in [
+            OidcClaimRefreshPolicy::default(),
+            OidcClaimRefreshPolicy::OnRefresh,
+        ] {
+            let mut config: OidcConfig = serde_json::from_value(config_value()).unwrap();
+            config.mode = OidcMode::Mapped;
+            config.refresh_enabled = true;
+            config.issuer = server.issuer.clone();
+            config.provider_ca_pem = Some(server.ca.clone());
+            config.redirect_uri = format!("{RP}{FINISH}");
+            let oidc = Oidc::discover_with_mapper_and_claim_options(
+                config,
+                &secrets,
+                accounts.clone(),
+                OidcWebOptions {
+                    provider: OidcOptions {
+                        user_info: true,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                nested_options(source, policy),
+            )
+            .await
+            .unwrap();
+            let app = oidc.routes().merge(oidc.protect(Router::new().route(
+                "/private",
+                get(|auth: Authenticated, session: OidcSession| async move {
+                    assert_eq!(auth.principal().tenant(), Some("tenant-1"));
+                    assert_eq!(session.recheck().await.unwrap().id(), "local");
+                    (Extension((auth, Arc::new(session))), StatusCode::OK)
+                }),
+            )));
+            let login = async |account: Value| {
+                let (begun, form) = server.begin_rp(&app, &signing).await;
+                server.attributes(&signing, source, account);
+                let completed = rp(
+                    &app,
+                    Method::GET,
+                    &format!("{FINISH}?{form}"),
+                    &cookie(&begun),
+                    "",
+                    "",
+                )
+                .await;
+                assert_eq!(completed.status(), StatusCode::SEE_OTHER);
+                cookie(&completed)
+            };
+            let main = login(json!({"handle":"first","roles":["writer"]})).await;
+            let (initial, session) = web_observation(&app, &main).await;
+            assert_attributes(
+                initial.principal(),
+                session.claims(),
+                source,
+                "first",
+                &["writer"],
+            );
+            let csrf = session.csrf_token().unwrap();
+            let slot = session.0.session.read().unwrap().refresh.unwrap();
+            slot.lock().await.refresh.as_mut().unwrap().due = Instant::now();
+            server.attributes(&signing, source, json!({"handle":"second"}));
+            let before = SystemTime::now();
+            let (auth, current) = web_observation(&app, &main).await;
+            current.verify_csrf(&csrf).unwrap();
+            let (old, retained) = observations(session.claims(), source);
+            let (new, other) = observations(current.claims(), source);
+            assert_eq!(retained.observed_at(), other.observed_at());
+            if policy == OidcClaimRefreshPolicy::LoginSnapshot {
+                assert_attributes(
+                    auth.principal(),
+                    current.claims(),
+                    source,
+                    "first",
+                    &["writer"],
+                );
+                assert_eq!(new.observed_at(), old.observed_at());
+                continue;
+            }
+            assert!((before..=SystemTime::now()).contains(&new.observed_at()));
+            assert!(new.get_pointer("/account/roles").unwrap().is_none());
+            let checked = session.recheck_identity().await.unwrap();
+            for principal in [auth.principal(), &checked] {
+                assert_eq!(principal.tenant(), Some("tenant-1"));
+                assert_attributes(principal, current.claims(), source, "second", &[]);
+            }
+            assert_attributes(
+                initial.principal(),
+                session.claims(),
+                source,
+                "first",
+                &["writer"],
+            );
+
+            // Rechecking a prior request can itself renew, without mutating its snapshot.
+            slot.lock().await.refresh.as_mut().unwrap().due = Instant::now();
+            server.attributes(&signing, source, json!({"handle":"third","roles":"editor"}));
+            let rechecked = current.recheck_identity().await.unwrap();
+            assert_eq!(rechecked.username(), "third");
+            assert_eq!(rechecked.roles(), ["editor"]);
+            assert_attributes(auth.principal(), current.claims(), source, "second", &[]);
+
+            slot.lock().await.refresh.as_mut().unwrap().due = Instant::now();
+            {
+                let mut data = server.data.lock().unwrap();
+                match source {
+                    OidcClaimSource::IdToken => {
+                        data.token.as_object_mut().unwrap().remove("id_token");
+                    }
+                    OidcClaimSource::UserInfo => {
+                        data.user_info =
+                            json!({"sub":"other","account":{"handle":"different"}}).to_string()
+                    }
+                }
+            }
+            let failed = rp(&app, Method::GET, "/private", &main, "", "").await;
+            assert_eq!(failed.status(), StatusCode::FORBIDDEN);
+            assert!(set_cookie(&failed, "yetlet-oidc=").contains("Max-Age=0"));
+            assert!(slot.lock().await.refresh.is_none());
+            assert!(matches!(
+                current.recheck_identity().await,
+                Err(OidcRequestError::Forbidden)
+            ));
+            let denied = rp(&app, Method::GET, "/private", &main, "", "").await;
+            assert_eq!(denied.status(), StatusCode::SEE_OTHER);
+            assert_eq!(denied.headers()[header::LOCATION], LOGIN);
+            let next = login(json!({"handle":"again", "roles":"reader"})).await;
+            assert!(next != main);
+            let (auth, session) = web_observation(&app, &next).await;
+            assert_attributes(
+                auth.principal(),
+                session.claims(),
+                source,
+                "again",
+                &["reader"],
+            );
+        }
+    }
+    server.stop().await;
 }
 
 #[tokio::test]

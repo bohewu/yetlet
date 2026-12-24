@@ -40,7 +40,7 @@ impl NativeLoopbackConfig {
 pub struct NativeLoopbackClient {
     config: NativeLoopbackConfig,
     options: OidcOptions,
-    mapping: OidcClaimMapping,
+    mapping: OidcClaimOptions,
     issuer: IssuerUrl,
     ip: IpAddr,
     http: NativeHttp,
@@ -64,7 +64,16 @@ impl NativeLoopbackClient {
         options: OidcOptions,
         mapping: OidcClaimMapping,
     ) -> Result<Self, OidcSetupError> {
-        mapping.validate(&options)?;
+        Self::new_with_claim_options(config, options, mapping.into())
+    }
+
+    /// Select a verified source, mapping and refresh policy before discovery.
+    pub fn new_with_claim_options(
+        config: NativeLoopbackConfig,
+        options: OidcOptions,
+        mapping: OidcClaimOptions,
+    ) -> Result<Self, OidcSetupError> {
+        mapping.validate(&options, config.refresh_enabled)?;
         let options = options.normalize(config.refresh_enabled)?;
         let ip = if config.ipv6 {
             IpAddr::V6(Ipv6Addr::LOCALHOST)
@@ -253,11 +262,14 @@ pub struct NativeLoopbackLogin {
 }
 
 impl NativeLoopbackLogin {
-    /// Verified login-time attributes. Refresh never replaces them.
+    /// Current attributes. After a failed or cancelled on-refresh exchange
+    /// only the original identity remains, without roles or observation time.
     pub fn principal(&self) -> &Principal {
         &self.claims.principal
     }
 
+    /// Last verified snapshots. These are historical after a failed or cancelled
+    /// exchange. Sign in again before relying on them for access decisions.
     pub fn claims(&self) -> &OidcClaims {
         &self.claims
     }
@@ -298,9 +310,17 @@ impl NativeLoopbackLogin {
         let grant = self.grant.take().ok_or(Forbidden)?;
         self.access.expires_at = Instant::now();
         self.access.token.clear();
-        let (grant, response, started) = self.provider.renew(grant).await?;
-        self.access = Bearer::new(&response, started)?;
-        self.grant = Some(grant);
+        let previous = self.claims.clone();
+        if self.provider.updates_claims_on_refresh() {
+            self.claims.principal =
+                Arc::new(self.identity.principal(None).map_err(|_| Misconfigured)?);
+        }
+        let renewed = self.provider.renew(grant, previous).await?;
+        self.access = Bearer::new(&renewed.response, renewed.started)?;
+        self.grant = Some(renewed.grant);
+        if let Some(claims) = renewed.claims {
+            self.claims = claims;
+        }
         Ok(())
     }
 }

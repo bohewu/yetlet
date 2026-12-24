@@ -670,6 +670,16 @@ impl Oidc {
         options: OidcWebOptions,
         mapping: OidcClaimMapping,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_claim_options(config, secrets, options, mapping.into()).await
+    }
+
+    /// Select a verified claim source, mapping and refresh policy.
+    pub async fn discover_with_claim_options(
+        config: OidcConfig,
+        secrets: &dyn SecretProvider,
+        options: OidcWebOptions,
+        mapping: OidcClaimOptions,
+    ) -> Result<Self, OidcSetupError> {
         if config.mode == OidcMode::VerifiedIdentity {
             if !config.accounts.is_empty() {
                 return Err(OidcSetupError::InvalidConfiguration);
@@ -731,6 +741,24 @@ impl Oidc {
         options: OidcWebOptions,
         mapping: OidcClaimMapping,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_mapper_and_claim_options(
+            config,
+            secrets,
+            mapper,
+            options,
+            mapping.into(),
+        )
+        .await
+    }
+
+    /// Select claim mapping and renewal independently of the local account and tenant.
+    pub async fn discover_with_mapper_and_claim_options(
+        config: OidcConfig,
+        secrets: &dyn SecretProvider,
+        mapper: Arc<dyn AccountMapper>,
+        options: OidcWebOptions,
+        mapping: OidcClaimOptions,
+    ) -> Result<Self, OidcSetupError> {
         if config.mode != OidcMode::Mapped || !config.accounts.is_empty() {
             return Err(OidcSetupError::InvalidConfiguration);
         }
@@ -742,11 +770,11 @@ impl Oidc {
         secrets: &dyn SecretProvider,
         mapper: Option<Arc<dyn AccountMapper>>,
         mut options: OidcWebOptions,
-        mapping: OidcClaimMapping,
+        mapping: OidcClaimOptions,
     ) -> Result<Self, OidcSetupError> {
         let validated = config.validate()?;
         options.provider.revocation_enabled |= options.revoke_on_logout.is_some();
-        let provider = OidcProvider::discover_with_claim_mapping(
+        let provider = OidcProvider::discover_with_claim_options(
             validated.provider,
             secrets,
             options.provider,
@@ -844,13 +872,13 @@ impl Oidc {
         &self,
         session: &Session<SessionState>,
         binding: &Binding,
-    ) -> Result<Principal, OidcRequestError> {
+    ) -> Result<(Principal, OidcClaims), OidcRequestError> {
         if session.read()?.binding.as_ref() != Some(binding) {
             return Err(OidcRequestError::Forbidden);
         }
         if self.0.refresh_enabled {
-            self.refresh_if_due(session, binding, |grant| {
-                self.0.provider.exchange_refresh(grant)
+            self.refresh_if_due(session, binding, |grant, previous| {
+                self.0.provider.exchange_refresh(grant, previous)
             })
             .await?;
         }
@@ -859,14 +887,12 @@ impl Oidc {
         if current != binding.account || state.binding.as_ref() != Some(binding) {
             return Err(OidcRequestError::Forbidden);
         }
-        let login = state
-            .claims
-            .ok_or(OidcRequestError::Misconfigured)?
-            .principal;
-        binding
+        let claims = state.claims.ok_or(OidcRequestError::Misconfigured)?;
+        let principal = binding
             .principal()
-            .and_then(|principal| principal.with_attributes(login.username(), login.roles()))
-            .map_err(|_| OidcRequestError::Misconfigured)
+            .and_then(|principal| principal.with_mapped_attributes(&claims.principal))
+            .map_err(|_| OidcRequestError::Misconfigured)?;
+        Ok((principal, claims))
     }
 
     async fn refresh_if_due<F, Fut>(
@@ -876,8 +902,8 @@ impl Oidc {
         exchange: F,
     ) -> Result<(), OidcRequestError>
     where
-        F: FnOnce(RefreshGrant) -> Fut,
-        Fut: Future<Output = Result<Credentials, OidcRequestError>>,
+        F: FnOnce(RefreshGrant, OidcClaims) -> Fut,
+        Fut: Future<Output = Result<RefreshOutcome, OidcRequestError>>,
     {
         let current = session.read()?;
         if current.binding.as_ref() != Some(binding) {
@@ -888,7 +914,8 @@ impl Oidc {
             return Err(OidcRequestError::Forbidden);
         };
         let mut slot = refresh.lock().await;
-        check_refresh_binding(&session.read()?, binding, &refresh)?;
+        let current = session.read()?;
+        check_refresh_binding(&current, binding, &refresh)?;
         let Some(grant) = slot.refresh.as_ref() else {
             session.destroy()?;
             return Err(OidcRequestError::Forbidden);
@@ -896,17 +923,21 @@ impl Oidc {
         if grant.due > Instant::now() {
             return Ok(());
         }
+        let previous = current.claims.ok_or(OidcRequestError::Misconfigured)?;
         // A cancelled or ambiguous exchange must never reuse a potentially
         // consumed token. Taking it leaves the shared slot invalid on cancellation.
         let grant = slot.refresh.take().ok_or(OidcRequestError::Forbidden)?;
         slot.access = None;
-        match exchange(grant).await {
+        match exchange(grant, previous).await {
             // The generation check and installation share the Session store lock.
             // All network I/O runs outside that lock.
-            Ok(credentials) => session
+            Ok(outcome) => session
                 .try_update(|current| {
                     check_refresh_binding(current, binding, &refresh)?;
-                    *slot = credentials;
+                    if let Some(claims) = outcome.claims {
+                        current.claims = Some(claims);
+                    }
+                    *slot = outcome.credentials;
                     Ok(())
                 })
                 .map_err(|error| match error {
@@ -959,7 +990,7 @@ fn resolve<'a>(parts: &'a mut Parts, oidc: &'a Oidc) -> ResolveFuture<'a> {
         let Some(binding) = current.binding else {
             return Ok(None);
         };
-        let principal = oidc
+        let (principal, claims) = oidc
             .check_binding(&session, &binding)
             .await
             .map_err(IntoResponse::into_response)?;
@@ -967,9 +998,7 @@ fn resolve<'a>(parts: &'a mut Parts, oidc: &'a Oidc) -> ResolveFuture<'a> {
             oidc: oidc.clone(),
             session,
             binding,
-            claims: current
-                .claims
-                .ok_or_else(|| OidcRequestError::Misconfigured.into_response())?,
+            claims,
         });
         Ok(Some(principal))
     })
@@ -1018,7 +1047,8 @@ impl<S: Send + Sync> FromRequestParts<S> for Account {
 /// writes. Recheck is a fresh identity observation, not a business transaction.
 pub struct OidcSession(ResolvedSession);
 impl OidcSession {
-    /// Login-time attributes observed for this request. Refresh does not replace them.
+    /// Snapshot used to authenticate this request, including any refresh it triggered.
+    /// Later rechecks do not change this request's snapshot.
     pub fn claims(&self) -> &OidcClaims {
         &self.0.claims
     }
@@ -1033,13 +1063,15 @@ impl OidcSession {
             Err(OidcRequestError::Forbidden)
         }
     }
-    /// Recheck the currently bound verified identity in either mode.
+    /// Return the current principal after any due refresh, which can differ
+    /// from the request snapshot returned by [`Self::claims`].
     /// Mapped mode also revalidates the account and tenant with its mapper.
     pub async fn recheck_identity(&self) -> Result<Principal, OidcRequestError> {
         self.0
             .oidc
             .check_binding(&self.0.session, &self.0.binding)
             .await
+            .map(|(principal, _)| principal)
     }
 
     /// Recheck the mapped local account. Identity-only sessions are forbidden.

@@ -20,7 +20,7 @@ mod oauth_callback;
 #[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
 mod oauth_client;
 #[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
-pub use claims::{ClaimMapping, ClaimSource, ClaimValueError, VerifiedClaims};
+pub use claims::{ClaimMapping, ClaimMappingConfig, ClaimSource, ClaimValueError, VerifiedClaims};
 #[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
 pub use oauth_client::{ClientAuthMethod, RevocationError, RevocationReport, RevocationTarget};
 
@@ -29,7 +29,7 @@ pub mod oauth2;
 #[cfg(feature = "auth-oidc")]
 pub mod oidc;
 
-use std::{fmt, future::Future, pin::Pin, sync::Arc};
+use std::{fmt, future::Future, pin::Pin, sync::Arc, time::SystemTime};
 
 use axum::{
     extract::{FromRequestParts, OptionalFromRequestParts, Request, State},
@@ -75,6 +75,7 @@ pub struct Principal {
     subject: String,
     username: Option<String>,
     roles: Vec<String>,
+    claims_updated_at: Option<SystemTime>,
     authentication_name: String,
     tenant: Option<String>,
 }
@@ -102,6 +103,7 @@ impl Principal {
             subject: subject.to_owned(),
             username: None,
             roles: Vec::new(),
+            claims_updated_at: None,
             authentication_name: authentication_name.to_owned(),
             tenant: tenant.map(str::to_owned),
         })
@@ -111,6 +113,7 @@ impl Principal {
     /// Each string must be nonblank and control-free, up to 255 UTF-8 bytes.
     /// At most 128 roles totaling 16 KiB are accepted before deduplication.
     /// Issuer, subject, authentication name and tenant are preserved.
+    /// Replacing attributes locally clears the provider observation time.
     pub fn with_attributes(
         self,
         username: &str,
@@ -128,6 +131,7 @@ impl Principal {
         {
             return Err(InvalidAuthenticationInput);
         }
+        self.claims_updated_at = None;
         self.username = username.map(str::to_owned);
         self.roles.clear();
         let mut bytes = 0;
@@ -144,7 +148,30 @@ impl Principal {
         Ok(self)
     }
 
-    /// Mapped username, defaulting to the verified subject. May change across logins.
+    /// Local observation time of the verified snapshot used for these attributes.
+    /// Locally asserted identities and attributes have no provider observation.
+    pub fn claims_updated_at(&self) -> Option<SystemTime> {
+        self.claims_updated_at
+    }
+
+    #[cfg(feature = "auth-oidc")]
+    pub(crate) fn with_mapped_attributes(
+        mut self,
+        observed: &Principal,
+    ) -> Result<Self, InvalidAuthenticationInput> {
+        if !self.same_identity(observed)
+            || self.authentication_name != observed.authentication_name
+            || observed.claims_updated_at.is_none()
+        {
+            return Err(InvalidAuthenticationInput);
+        }
+        self.username.clone_from(&observed.username);
+        self.roles.clone_from(&observed.roles);
+        self.claims_updated_at = observed.claims_updated_at;
+        Ok(self)
+    }
+
+    /// Mapped username, defaulting to the verified subject. May change on refresh.
     pub fn username(&self) -> &str {
         self.username.as_deref().unwrap_or(&self.subject)
     }

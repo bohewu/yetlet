@@ -51,18 +51,26 @@ async fn invalid_mapping_is_rejected_before_introspection_secret_lookup() {
         }
     }
 
-    let config = serde_json::from_value(json!({
+    let config = json!({
         "issuer":"https://issuer.test", "audience":"api",
         "validation":{"mode":"introspection","endpoint":"https://provider.test/introspect",
             "client_id":"service","client_secret_ref":"reference"}
-    }))
-    .unwrap();
+    });
+    let parse = || serde_json::from_value(config.clone()).unwrap();
     let mapping = ClaimMapping {
         roles_claim: Some(" ".into()),
         ..Default::default()
     };
     assert!(matches!(
-        ResourceServer::new_with_claim_mapping(config, &NoLookup, mapping).await,
+        ResourceServer::new_with_claim_mapping(parse(), &NoLookup, mapping).await,
+        Err(InvalidConfiguration)
+    ));
+    let mapping = ClaimMappingConfig {
+        roles_claim_pointer: Some("/realm_access/~roles".into()),
+        ..Default::default()
+    };
+    assert!(matches!(
+        ResourceServer::new_with_claim_mapping_config(parse(), &NoLookup, mapping).await,
         Err(InvalidConfiguration)
     ));
 }

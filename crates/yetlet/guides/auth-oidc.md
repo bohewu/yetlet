@@ -2,6 +2,8 @@
 
 **Source-checkout capability (YT-319).** The optional `auth-oidc` feature adds a native relying party to `yetlet::auth::oidc`. It uses the existing Auth resolver, Memory Session and SecretProvider, and the maintained [openidconnect client](https://docs.rs/openidconnect/4.1.0/openidconnect/). Core remains empty-default. This capability is a checkout addition and does not change the published SDK reader edition.
 
+Try the [local Keycloak sample](../examples/keycloak/README.md) for a complete HTTPS issuer, nested attributes, role removal and reauthentication.
+
 ## A configured application
 
 For the checkout example, select `auth-oidc,config`; an application that deserializes settings itself can select only `auth-oidc`. Supply a protected client secret through the application's SecretProvider. Register an exact callback at a trusted OpenID Provider. Use a different hostname from the application for the issuer and provider endpoints.
@@ -45,13 +47,13 @@ user_info = true
 
 The default requests only `openid`. The SDK includes it once, removes duplicate scope tokens in order and rejects invalid tokens or a scope string over 16 KiB. Supply one token per entry. Use `refresh_enabled` in `[oidc]` to request `offline_access` with consent. Specifying that scope without enabling refresh fails configuration. Direct and pushed requests follow the same rules. A requested scope does not guarantee a returned attribute or give the caller permission to use application data.
 
-Both identity modes expose the login snapshot through `OidcSession::claims()` on a protected request. The lower-level and native examples can call `login.claims()` directly. Read each source separately.
+Both identity modes expose the request’s verified snapshots through `OidcSession::claims()` on a protected request. The lower-level and native examples can call `login.claims()` directly. Read each source separately.
 
 - `claims.id_token()` exposes attributes from the verified, signed ID token.
 - `claims.user_info()` defaults to `None`. When enabled, the SDK requires a trusted HTTPS UserInfo endpoint with no embedded credentials, query or fragment. After ID-token verification it uses the access token once to fetch a JSON response. A missing or mismatched `sub`, bad response or timeout fails login before mapping or Session rotation. UserInfo never replaces ID-token attributes, even for identical names.
 - Each `VerifiedClaims` reports its `source()`. Use `get("sub")` for a JSON value or `get_as::<Vec<String>>("groups")` for a typed result. A missing field gives `Ok(None)` for a typed lookup. An incompatible value gives a redacted error.
 
-With UserInfo enabled, the two examples compare the standard `sub` values and show **Profile preview: available** only for a signed `example_preview` boolean of `true` and a UserInfo `groups` string array containing `previewers`. These two attributes are provider-specific. Configure the provider to issue them for your registration or expect **Profile preview: unavailable**. The examples show the profile decision without exposing the groups list. Keep private fields out of logs, Session cookies, HTML and hydration. Refresh leaves both snapshots unchanged and does not refetch UserInfo. Sign in again for updated attributes. Consult current local policy before any sensitive action.
+With UserInfo enabled, the two examples compare the standard `sub` values and show **Profile preview: available** only for a signed `example_preview` boolean of `true` and a UserInfo `groups` string array containing `previewers`. These two attributes are provider-specific. Configure the provider to issue them for your registration or expect **Profile preview: unavailable**. The examples show the profile decision without exposing the groups list. Keep private fields out of logs, Session cookies, HTML and hydration. By default refresh retains both observations. Opt into updated attributes as described below. Consult current local policy before any sensitive action.
 
 ## Map a username and roles at login
 
@@ -83,15 +85,42 @@ When role mapping is enabled, the example allows a report preview if
 The example shows the decision only. It serves no report data. The issuer and
 subject remain the account key in both identity modes.
 
-The Web example passes `OidcClaimMapping` after `OidcWebOptions` to
-`Oidc::discover_with_claim_mapping` or `Oidc::discover_with_mapper_and_claim_mapping`.
-For a standalone provider, call
-`OidcProvider::discover_with_claim_mapping(config, secrets, options, mapping)`
-with `OidcOptions` and read `login.principal()`. The same login-time username
-and roles survive grant refresh and `OidcSession::recheck_identity()`. Rechecks
-still verify Session continuity and any local account mapping. Sign in again
-to update provider attributes and consult current application policy before
-sensitive actions.
+### Update mapped attributes on refresh
+
+The Web example passes `OidcClaimOptions` after `OidcWebOptions` to
+`Oidc::discover_with_claim_options` or `Oidc::discover_with_mapper_and_claim_options`.
+The standalone provider accepts
+`OidcProvider::discover_with_claim_options(config, secrets, options, claim_options)`.
+Existing `OidcClaimMapping` constructors and settings that omit `refresh` retain
+the login snapshots, including their observation times (`login_snapshot`).
+
+To update attributes on successful renewal, set `refresh_enabled = true` in
+`[oidc]` and replace the mapping tables with the following. Configure the
+provider to include these nested claims in each signed ID token.
+
+```toml
+[claim_mapping]
+source = "id_token"
+refresh = "on_refresh"
+
+[claim_mapping.mapping]
+username_claim_pointer = "/profile_data/display"
+roles_claim_pointer = "/realm_access/roles"
+```
+
+`on_refresh` requires grant refresh. It requires a fresh verified ID token
+for `id_token`, or a new subject-bound UserInfo response fetched with the
+renewed access token for `user_info`. The other source keeps its previous
+snapshot. Compare each source's `observed_at()` with the mapped Principal's
+`claims_updated_at()`. The examples show the latter in Unix milliseconds.
+
+A missing role path clears previous roles. A malformed role, missing required
+username or failed source check ends continuity. Sign in again. Any ID token
+returned during renewal must verify even when mapping from UserInfo.
+A request's extracted claims are a snapshot. Use the Principal returned by
+`recheck_identity().await?` for a sensitive operation and check current
+application policy. A successful renewal preserves issuer, subject and any
+bound local account and tenant.
 
 ## HTTPS callbacks, PAR and provider logout
 
@@ -235,7 +264,7 @@ session_ttl_seconds = 28800
 
 Refresh is disabled by default. Enable the provider's offline access and refresh grant for the confidential client. The relying party adds `offline_access` and requests consent on sign-in. When explicitly enabled, a successful callback needs a valid refresh token and positive access-token `expires_in` before establishing the authenticated Session. Provider-specific offline-access and consent policies can deny this grant. The updated example displays the configured refresh setting on the protected page. With a short-lived provider access token, wait until renewal is due and reload the protected page or submit **Confirm identity** to exercise automatic refresh through ordinary request handling. The example requires no additional browser code.
 
-The refresh deadline uses the provider's reported access-token lifetime and a lead time of up to 30 seconds, capped at half the lifetime. When a protected request or request-bound identity recheck reaches that deadline, the native relying party exchanges the private Refresh Token over the existing verified HTTPS connection. A returned ID token is verified against the original identity and authentication binding. The response may omit an ID token; the original verified identity remains bound to the existing grant. A replacement Refresh Token supersedes the previous one. If the provider omits a replacement, the current credential remains in use. One exchange per Session can run at a time. Provider rejection, invalid responses, cancellation and uncertain exchange failures retire local authenticated continuity rather than retrying a potentially consumed credential. A subsequent protected request requires sign-in.
+The refresh deadline uses the provider's reported access-token lifetime and a lead time of up to 30 seconds, capped at half the lifetime. When a protected request or request-bound identity recheck reaches that deadline, the native relying party exchanges the private Refresh Token over the existing verified HTTPS connection. A returned ID token is verified against the original identity and authentication binding. The response may omit an ID token unless updating mapped attributes from that source. The original verified identity remains bound to the grant. A replacement Refresh Token supersedes the previous one. If the provider omits a replacement, the current credential remains in use. One exchange per Session can run at a time. Provider rejection, invalid responses, cancellation and uncertain exchange failures retire local authenticated continuity rather than retrying a potentially consumed credential. A subsequent protected request requires sign-in.
 
 The local Session lifetime remains absolute, with its existing one-second through 30-day bounds. Refresh preserves the same Session ID, CSRF token, and original expiry. The eight-hour value above is an explicit application choice; the default remains 30 minutes. Only requests to protected routes or explicit rechecks can trigger refresh; idle Sessions do not run background exchanges. Logout, expiry, replacement and process restart discard local grant continuity. Only explicit logout can start the optional provider logout flow. Only a configured sign-out POST can request token revocation through the wrapper. Provider-side grant expiration, revocation and upstream account changes follow the provider's own policy. Local application admission and permissions remain authoritative, and mapped mode rechecks the current account before access.
 
@@ -261,7 +290,7 @@ The example passes the authorization URL as one argument to `xdg-open`. Use `--b
 
 Sign in and approve the request in the browser. The plain callback page acknowledges receipt only. Check the terminal for the verified issuer and subject after state, issuer, PKCE and ID-token verification including the nonce. The listener closes on the matching callback, cancellation or expiry. Press Ctrl-C to cancel. The default 180-second limit covers discovery through sign-in verification. Use `--timeout-seconds 1..300` to select another limit. This limit includes an opted-in UserInfo request. A shorter provider PAR deadline also closes an idle listener. Subsequent renewal and revocation have their own request timeouts. Denial and timeout exit with an error. Timeout shares the service-unavailable error. Close the tab and start again for a fresh transaction.
 
-Add `--refresh-once` to request `offline_access` with consent and try one immediate renewal. Enable the refresh grant at the provider for this option. If no refresh grant is issued, sign-in still succeeds and the example reports that another sign-in will be needed. A successful renewal preserves the verified issuer and subject. A returned ID token must verify against the original binding. An omitted ID token leaves the original identity in place. The client retains a replacement refresh token when issued. A failed or cancelled exchange retires the credentials. Sign in again to recover.
+Add `--refresh-once` to request `offline_access` with consent and try one immediate renewal. Enable the refresh grant at the provider for this option. If no refresh grant is issued, sign-in still succeeds and the example reports that another sign-in will be needed. A successful renewal preserves the verified issuer and subject. A returned ID token must verify against the original binding. An ID token is required for `on_refresh` mapping from that source. The client retains a replacement refresh token when issued. A failed or cancelled exchange retires the credentials. Sign in again to recover.
 
 For the same preview policy as the Web example, pass each extra scope separately and enable UserInfo. This command also requests one renewal and revokes both current credentials before exit.
 
@@ -271,9 +300,14 @@ cargo run --locked -p yetlet --features auth-oidc --example auth_oidc_loopback -
 
 To use the report policy, add `--username-claim preferred_username --roles-claim report_roles`
 to the command. The source defaults to `id_token`. For the UserInfo version,
-include both `--user-info` and `--claim-source user_info`. The example calls
-`NativeLoopbackClient::new_with_claim_mapping(config, options, mapping)`
-with `OidcOptions` and `OidcClaimMapping`.
+include both `--user-info` and `--claim-source user_info`. To use the nested
+example above, replace the literal selectors with
+`--username-claim-pointer /profile_data/display --roles-claim-pointer /realm_access/roles`.
+Use `--refresh-once --claim-refresh on_refresh` for a fresh observation.
+The default is `login_snapshot`. The CLI calls
+`NativeLoopbackClient::new_with_claim_options(config, options, mapping)` and
+shows the mapped time and preview decision again after renewal. After failed
+or cancelled renewal, treat retained snapshots as historical and sign in again.
 
 Register public client authentication at the revocation endpoint for `--revoke`. Choose `access_token`, `refresh_token` or `both`. A requested refresh credential requires `--refresh-once` and an issued grant. A failed renewal stops the example with retired credentials. After a successful renewal, revocation uses the replacement credentials. Without a refresh grant, `both` reports `MissingToken` for refresh and still attempts access revocation.
 

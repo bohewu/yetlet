@@ -12,7 +12,7 @@ use yetlet::{
     auth::{
         Authenticated,
         oidc::{
-            Account, AccountFuture, AccountMapper, Oidc, OidcClaimMapping, OidcConfig,
+            Account, AccountFuture, AccountMapper, Oidc, OidcClaimOptions, OidcConfig,
             OidcRequestError, OidcSession, OidcWebOptions, VerifiedIdentity,
         },
     },
@@ -28,7 +28,7 @@ struct Settings {
     #[serde(default)]
     options: OidcWebOptions,
     #[serde(default)]
-    claim_mapping: OidcClaimMapping,
+    claim_mapping: OidcClaimOptions,
     directory: Option<DirectoryEntry>,
 }
 
@@ -92,6 +92,15 @@ async fn account(
         } else {
             "Provider grant refresh: disabled"
         })));
+    if let Some(elapsed) = principal
+        .claims_updated_at()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+    {
+        body = body.child(Element::new("p").child(View::text(format!(
+            "Claims observed at (Unix ms): {}",
+            elapsed.as_millis()
+        ))));
+    }
     if principal.username() != principal.subject() {
         body = body.child(
             Element::new("p").child(View::text(format!("Username: {}", principal.username()))),
@@ -172,11 +181,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         SecretString::from(client_secret),
     )]));
     let refresh_enabled = settings.oidc.refresh_enabled;
-    let check_roles = settings.claim_mapping.mapping.roles_claim.is_some();
+    let check_roles = settings.claim_mapping.mapping.roles_claim.is_some()
+        || settings.claim_mapping.mapping.roles_claim_pointer.is_some();
     let oidc = if let Some(entry) = settings.directory {
         let account = Account::new(&entry.account_id, Some(&entry.tenant))?;
         let directory = Arc::new(Directory { entry, account });
-        Oidc::discover_with_mapper_and_claim_mapping(
+        Oidc::discover_with_mapper_and_claim_options(
             settings.oidc,
             &secrets,
             directory,
@@ -185,7 +195,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .await?
     } else {
-        Oidc::discover_with_claim_mapping(
+        Oidc::discover_with_claim_options(
             settings.oidc,
             &secrets,
             settings.options,

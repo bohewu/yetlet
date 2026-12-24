@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, time::Instant};
 use tower::ServiceExt;
 use yetlet::{
     auth::{
-        ClaimMapping, RevocationTarget,
+        ClaimMappingConfig, RevocationTarget,
         oauth2::{
             AccessTokenValidation, ClientCredentials, ClientCredentialsConfig, ResourceServer,
             ResourceServerConfig, VerifiedAccessToken,
@@ -28,7 +28,7 @@ struct Settings {
     revocation_endpoint: Option<String>,
     resource: ResourceServerConfig,
     #[serde(default)]
-    claim_mapping: ClaimMapping,
+    claim_mapping: ClaimMappingConfig,
     policy: ReportPolicy,
 }
 
@@ -47,6 +47,9 @@ async fn read_report(State(policy): State<ReportPolicy>, token: VerifiedAccessTo
     // This application's report policy also requires an enabled assignment.
     let principal = token.principal();
     let claims = token.claims();
+    if let Ok(elapsed) = claims.observed_at().duration_since(std::time::UNIX_EPOCH) {
+        println!("Claims observed at (Unix ms): {}", elapsed.as_millis());
+    }
     let department_matches = policy.department.as_ref().is_none_or(|required| {
         matches!(claims.get_as::<String>("department"), Ok(Some(value)) if value == *required)
     });
@@ -92,7 +95,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             SecretString::from(std::env::var("YT_OAUTH_INTROSPECTION_SECRET")?),
         );
     }
-    let api = ResourceServer::new_with_claim_mapping(
+    let api = ResourceServer::new_with_claim_mapping_config(
         settings.resource,
         &SettingsSecrets::new(api_secrets),
         settings.claim_mapping,

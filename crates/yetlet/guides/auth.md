@@ -144,12 +144,14 @@ lookup because display names can change or be shared.
 
 The optional [OIDC](auth-oidc.md) and [OAuth 2.0](auth-oauth2.md) providers
 accept `yetlet::auth::ClaimMapping` through their mapping constructors. Existing
-constructors keep the defaults. Select exact top-level keys in one verified
-snapshot. Dots in a name are literal.
+constructors keep the defaults. The examples use `ClaimMappingConfig` to
+select either a literal name or a JSON Pointer for each attribute in one
+verified snapshot. Choose just one form per attribute. Literal keys keep
+dots and slashes exactly as written.
 
 - `username_claim` defaults to `"sub"`. A missing or invalid custom username
   rejects authentication.
-- Omit `roles_claim` to disable role mapping. A missing selected claim or an
+- Omit both role selectors to disable role mapping. A missing selected claim or an
   empty array gives no roles. A string gives one role, even if it contains
   commas or spaces. An array must contain only valid strings. Null or a
   malformed element rejects authentication.
@@ -157,6 +159,26 @@ snapshot. Dots in a name are literal.
   most 255 UTF-8 bytes each. Invalid selectors fail setup. At most 128 roles
   and 16 KiB of role text are allowed before exact duplicates are removed.
   The first occurrence of each role keeps its position.
+
+For nested data, set `username_claim_pointer = "/profile/display"` or
+`roles_claim_pointer = "/realm_access/roles"`. For an individual client use
+`/resource_access/reports-api/roles`. These are nonempty [JSON Pointers](https://www.rfc-editor.org/rfc/rfc6901)
+starting with `/`. Escape a literal slash as `~1` and a tilde as `~0`.
+Use `/teams/0/name` for the first array entry. Empty member names are valid.
+A missing member or out-of-range index yields no value. Bad escapes,
+noncanonical array indices and traversal through scalars are errors.
+
+Use `claims.get_pointer("/profile/display")?` for an optional JSON value or
+`claims.get_as_pointer::<Vec<String>>("/realm_access/roles")?` for a typed
+array. A present JSON null is distinct from a missing path. The requested
+type must accept that value. Duplicate object keys invalidate a response,
+including within nested objects. Existing `get` and `get_as` read literal keys.
+
+`claims.observed_at()` is the local wall-clock time of verification.
+`principal.claims_updated_at()` returns that observation for mapped attributes
+and `None` for locally constructed or manually replaced attributes. Reusing a
+snapshot preserves its time. A new observation can contain unchanged values.
+The timestamp cannot establish token lifetime, provider update time or access.
 
 Use `principal.has_role("report-reader")` for one exact, case-sensitive match,
 `principal.has_any_role(&["report-reader", "report-editor"])` for either or

@@ -117,8 +117,16 @@ username_claim = "preferred_username"
 roles_claim = "report_roles"
 ```
 
-The example passes `yetlet::auth::ClaimMapping` to
-`ResourceServer::new_with_claim_mapping(config, secrets, mapping)`. The default
+For a nested role array replace `roles_claim` with
+`roles_claim_pointer = "/realm_access/roles"`. For a nested username replace
+`username_claim` with `username_claim_pointer = "/profile/display"`.
+The [Keycloak sample](../examples/keycloak/README.md) shows how to configure
+a service audience, scope and introspection registration.
+
+The example passes `yetlet::auth::ClaimMappingConfig` to
+`ResourceServer::new_with_claim_mapping_config(config, secrets, mapping)`.
+The previous `new_with_claim_mapping` constructor still accepts literal keys.
+The default
 username is the subject and role mapping is disabled. The application can read
 `token.principal().username()` for display. It still checks the verified subject
 for the assignment. A missing or invalid custom username or malformed role
@@ -129,7 +137,9 @@ Both `"report-reader"` and `["report-reader", "auditor"]` satisfy this check.
 If the claim is missing or role mapping is disabled, the Principal has no roles
 and the requirement fails with 403. See the
 [shared mapping rules](auth.md#username-and-roles-in-the-source-checkout).
-Each protected request uses that validation's claims. A signed JWT keeps its
+Each protected request uses that validation's claims. The example prints
+the local `claims.observed_at()` time in Unix milliseconds, even if the
+provider attributes are unchanged. A signed JWT keeps its
 issued attributes until replaced. Active introspection can return different
 attributes on the next request. Keep checking current application permissions
 independently.

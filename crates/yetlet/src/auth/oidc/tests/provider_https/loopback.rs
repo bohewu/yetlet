@@ -190,6 +190,145 @@ async fn one_shot_public_par_pkce_and_verified_rotation() {
     server.stop().await;
 }
 
+fn retired(login: &NativeLoopbackLogin) {
+    assert!(!login.can_refresh() && login.access_token().is_none());
+    assert_eq!(login.principal().subject(), "subject-1");
+    assert_eq!(login.principal().username(), "subject-1");
+    assert!(login.principal().roles().is_empty());
+    assert!(login.principal().claims_updated_at().is_none());
+}
+
+#[tokio::test]
+async fn native_refresh_replaces_or_retires_attributes_and_allows_new_login() {
+    let signing = key();
+    let (server, _) = public(&signing).await;
+    for source in [OidcClaimSource::IdToken, OidcClaimSource::UserInfo] {
+        for policy in [
+            OidcClaimRefreshPolicy::default(),
+            OidcClaimRefreshPolicy::OnRefresh,
+        ] {
+            let mut config = NativeLoopbackConfig::new(&server.issuer, "native");
+            config.provider_ca_pem = Some(server.ca.clone());
+            config.refresh_enabled = true;
+            let client = NativeLoopbackClient::new_with_claim_options(
+                config,
+                OidcOptions {
+                    user_info: true,
+                    ..Default::default()
+                },
+                nested_options(source, policy),
+            )
+            .unwrap();
+            let sign_in = async |account: Value, grant: bool| {
+                let pending = client.begin(WINDOW).await.unwrap();
+                let fields = server.data.lock().unwrap().forms.last().unwrap().1.clone();
+                server.attributes(&signing, source, account);
+                if !grant {
+                    server
+                        .data
+                        .lock()
+                        .unwrap()
+                        .token
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("refresh_token");
+                }
+                let url = callback(&server, &fields);
+                let (result, reply) =
+                    tokio::join!(pending.finish(), browser().get(url.clone()).send());
+                assert_eq!(reply.unwrap().status(), StatusCode::OK);
+                closed(&url).await;
+                result.unwrap()
+            };
+            let mut login = sign_in(json!({"handle":"first","roles":"writer"}), true).await;
+            let initial = login.claims().clone();
+            assert_attributes(login.principal(), &initial, source, "first", &["writer"]);
+            server.attributes(&signing, source, json!({"handle":"second","roles":[]}));
+            if source == OidcClaimSource::UserInfo {
+                server
+                    .data
+                    .lock()
+                    .unwrap()
+                    .token
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("id_token");
+            }
+            let before = SystemTime::now();
+            login.refresh().await.unwrap();
+            assert!(login.can_refresh());
+            assert!(
+                login.access_token() == server.data.lock().unwrap().token["access_token"].as_str()
+            );
+            let (old, retained) = observations(&initial, source);
+            let (new, other) = observations(login.claims(), source);
+            assert_eq!(retained.observed_at(), other.observed_at());
+            if policy == OidcClaimRefreshPolicy::LoginSnapshot {
+                assert_attributes(
+                    login.principal(),
+                    login.claims(),
+                    source,
+                    "first",
+                    &["writer"],
+                );
+                assert_eq!(new.observed_at(), old.observed_at());
+                continue;
+            }
+            assert_attributes(login.principal(), login.claims(), source, "second", &[]);
+            assert!((before..=SystemTime::now()).contains(&new.observed_at()));
+            server.attributes(&signing, source, json!({"handle":"third","roles":"editor"}));
+            login.refresh().await.unwrap();
+            assert_attributes(
+                login.principal(),
+                login.claims(),
+                source,
+                "third",
+                &["editor"],
+            );
+            let last = login.principal().claims_updated_at();
+            server.attributes(
+                &signing,
+                source,
+                json!({"handle":"invalid","roles":["reader",1]}),
+            );
+            assert_eq!(login.refresh().await, Err(OidcRequestError::Forbidden));
+            retired(&login);
+            assert_eq!(
+                Some(observations(login.claims(), source).0.observed_at()),
+                last
+            );
+
+            let again = json!({"handle":"again","roles":["reader"]});
+            let mut fresh = sign_in(again.clone(), true).await;
+            assert_attributes(
+                fresh.principal(),
+                fresh.claims(),
+                source,
+                "again",
+                &["reader"],
+            );
+            if source == OidcClaimSource::UserInfo {
+                server.data.lock().unwrap().user_info_status = StatusCode::SERVICE_UNAVAILABLE;
+                assert_eq!(fresh.refresh().await, Err(OidcRequestError::Unavailable));
+            } else {
+                assert!(futures::FutureExt::now_or_never(fresh.refresh()).is_none());
+            }
+            retired(&fresh);
+            let mut no_grant = sign_in(again, false).await;
+            assert_eq!(no_grant.refresh().await, Err(OidcRequestError::Forbidden));
+            assert!(no_grant.access_token().is_some());
+            assert_attributes(
+                no_grant.principal(),
+                no_grant.claims(),
+                source,
+                "again",
+                &["reader"],
+            );
+        }
+    }
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn direct_login_optional_grant_and_cancelled_renewal() {
     let signing = key();

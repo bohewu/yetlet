@@ -1,4 +1,5 @@
 use super::*;
+use crate::auth::ClaimMappingConfig;
 use axum::{
     body::{Body, to_bytes},
     http::Method,
@@ -57,7 +58,7 @@ fn fixture_config(config: OidcConfig, mapper: Option<Arc<dyn AccountMapper>>) ->
             OidcOptions::default()
                 .normalize(config.refresh_enabled)
                 .unwrap(),
-            OidcClaimMapping::default(),
+            OidcClaimOptions::default(),
         )
         .unwrap(),
         NativeHttp::new(None).unwrap(),
@@ -93,15 +94,19 @@ fn fixture() -> Oidc {
 }
 
 fn session_claims(subject: &str) -> OidcClaims {
+    let id_token = VerifiedClaims::from_verified_object(
+        ClaimSource::OidcIdToken,
+        serde_json::Map::from_iter([("sub".into(), subject.into())]),
+    )
+    .unwrap();
+    let principal = Principal::from_verified("https://idp.example/", subject, NAME, None).unwrap();
     OidcClaims {
         principal: Arc::new(
-            Principal::from_verified("https://idp.example/", subject, NAME, None).unwrap(),
+            ClaimMappingConfig::default()
+                .apply(principal, &id_token)
+                .unwrap(),
         ),
-        id_token: VerifiedClaims::from_verified_object(
-            ClaimSource::OidcIdToken,
-            serde_json::Map::from_iter([("sub".into(), subject.into())]),
-        )
-        .unwrap(),
+        id_token,
         user_info: None,
     }
 }
@@ -240,6 +245,25 @@ async fn claim_source_and_selectors_are_checked_before_secret_resolution() {
     assert_eq!(defaults.source, OidcClaimSource::IdToken);
     assert!(serde_json::from_str::<OidcClaimMapping>(r#"{"unknown":true}"#).is_err());
     let secrets = crate::secrets::SettingsSecrets::new(BTreeMap::new());
+    let on_refresh: OidcClaimOptions = serde_json::from_str(r#"{"refresh":"on_refresh"}"#).unwrap();
+    assert!(matches!(
+        Oidc::discover_with_claim_options(
+            config(),
+            &secrets,
+            OidcWebOptions::default(),
+            on_refresh.clone()
+        )
+        .await,
+        Err(OidcSetupError::InvalidConfiguration)
+    ));
+    assert!(matches!(
+        NativeLoopbackClient::new_with_claim_options(
+            NativeLoopbackConfig::new("https://idp.example/", "native"),
+            OidcOptions::default(),
+            on_refresh
+        ),
+        Err(OidcSetupError::InvalidConfiguration)
+    ));
     for raw in [
         r#"{"source":"user_info"}"#,
         r#"{"mapping":{"username_claim":" "}}"#,

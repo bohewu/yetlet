@@ -178,7 +178,7 @@ async fn optional_id_token_and_initial_binding_survive_rotated_refresh_token() {
     let oidc = fixture();
     let started = Instant::now();
     let current = grant_at(started);
-    let renewed = oidc
+    let (renewed, claims) = oidc
         .0
         .provider
         .validate_refresh_response(
@@ -189,6 +189,7 @@ async fn optional_id_token_and_initial_binding_survive_rotated_refresh_token() {
         )
         .await
         .unwrap();
+    assert!(claims.is_none());
     assert_eq!(renewed.token.secret(), "second-fixture");
     assert_eq!(renewed.original.identity, identity());
     // A supplied ID token must go through the maintained verifier even on refresh.
@@ -242,6 +243,13 @@ fn credentials(grant: RefreshGrant) -> Credentials {
     Credentials {
         refresh: Some(grant),
         access: None,
+    }
+}
+
+fn retained(grant: RefreshGrant) -> RefreshOutcome {
+    RefreshOutcome {
+        credentials: credentials(grant),
+        claims: None,
     }
 }
 
@@ -345,7 +353,7 @@ async fn concurrent_requests_share_rotation_and_preserve_session_csrf_and_expiry
             calls.clone(),
         );
         tokio::spawn(async move {
-            oidc.refresh_if_due(&session, &binding, move |grant| async move {
+            oidc.refresh_if_due(&session, &binding, move |grant, _| async move {
                 calls.fetch_add(1, Ordering::SeqCst);
                 entered.notify_one();
                 resume.notified().await;
@@ -354,7 +362,7 @@ async fn concurrent_requests_share_rotation_and_preserve_session_csrf_and_expiry
                         &token_response(Some("rotated-fixture"), Some(60)),
                         Instant::now(),
                     )
-                    .map(credentials)
+                    .map(retained)
             })
             .await
         })
@@ -370,9 +378,9 @@ async fn concurrent_requests_share_rotation_and_preserve_session_csrf_and_expiry
             calls.clone(),
         );
         tokio::spawn(async move {
-            oidc.refresh_if_due(&session, &binding, move |grant| async move {
+            oidc.refresh_if_due(&session, &binding, move |grant, _| async move {
                 calls.fetch_add(1, Ordering::SeqCst);
-                Ok(credentials(grant))
+                Ok(retained(grant))
             })
             .await
         })
@@ -402,11 +410,11 @@ async fn concurrent_requests_share_rotation_and_preserve_session_csrf_and_expiry
     f.refresh.lock().await.refresh.as_mut().unwrap().due = Instant::now();
     assert!(
         f.oidc
-            .refresh_if_due(&f.second, &f.binding, |grant| async move {
+            .refresh_if_due(&f.second, &f.binding, |grant, _| async move {
                 assert_eq!(grant.token.secret(), "rotated-fixture");
                 grant
                     .replace_from_response(&token_response(None, Some(60)), Instant::now())
-                    .map(credentials)
+                    .map(retained)
             })
             .await
             .is_ok()
@@ -432,9 +440,9 @@ async fn cancelled_or_failed_refresh_never_reuses_the_consumed_credential() {
             entered.clone(),
         );
         tokio::spawn(async move {
-            oidc.refresh_if_due(&session, &binding, move |_grant| async move {
+            oidc.refresh_if_due(&session, &binding, move |_, _| async move {
                 entered.notify_one();
-                std::future::pending::<Result<Credentials, OidcRequestError>>().await
+                std::future::pending::<Result<RefreshOutcome, OidcRequestError>>().await
             })
             .await
         })
@@ -447,7 +455,7 @@ async fn cancelled_or_failed_refresh_never_reuses_the_consumed_credential() {
     assert!(f.refresh.lock().await.refresh.is_none());
     assert_eq!(
         f.oidc
-            .refresh_if_due(&f.second, &f.binding, |_| async {
+            .refresh_if_due(&f.second, &f.binding, |_, _| async {
                 panic!("cancelled grant must not be retried")
             })
             .await,
@@ -458,7 +466,7 @@ async fn cancelled_or_failed_refresh_never_reuses_the_consumed_credential() {
     let f = refresh_fixture().await;
     assert_eq!(
         f.oidc
-            .refresh_if_due(&f.first, &f.binding, |_| async {
+            .refresh_if_due(&f.first, &f.binding, |_, _| async {
                 Err(OidcRequestError::Unavailable)
             })
             .await,
@@ -492,13 +500,13 @@ async fn malformed_access_token_without_id_token_retires_authenticated_continuit
         );
         assert_eq!(
             f.oidc
-                .refresh_if_due(&f.first, &f.binding, |grant| async {
+                .refresh_if_due(&f.first, &f.binding, |grant, _| async {
                     f.oidc
                         .0
                         .provider
                         .validate_refresh_response(grant, &response, Instant::now(), 200)
                         .await
-                        .map(credentials)
+                        .map(|(grant, _)| retained(grant))
                 })
                 .await,
             Err(OidcRequestError::Forbidden)
@@ -529,7 +537,7 @@ async fn refresh_completion_cannot_resurrect_logged_out_or_expired_session() {
                 resume.clone(),
             );
             tokio::spawn(async move {
-                oidc.refresh_if_due(&session, &binding, move |grant| async move {
+                oidc.refresh_if_due(&session, &binding, move |grant, _| async move {
                     entered.notify_one();
                     resume.notified().await;
                     grant
@@ -537,7 +545,7 @@ async fn refresh_completion_cannot_resurrect_logged_out_or_expired_session() {
                             &token_response(Some("late-fixture"), Some(60)),
                             Instant::now(),
                         )
-                        .map(credentials)
+                        .map(retained)
                 })
                 .await
             })

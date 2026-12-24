@@ -3,8 +3,9 @@
 //! Configure the provider endpoints explicitly. The application selects trusted
 //! API destinations and authorizes each action using its own current policy.
 use super::{
-    Authenticated, Authentication, ClaimMapping, ClaimSource, ClientAuthMethod, MAX_ISSUER_BYTES,
-    Principal, ResolveFuture, RevocationReport, RevocationTarget, VerifiedClaims, authenticate,
+    Authenticated, Authentication, ClaimMapping, ClaimMappingConfig, ClaimSource, ClientAuthMethod,
+    MAX_ISSUER_BYTES, Principal, ResolveFuture, RevocationReport, RevocationTarget, VerifiedClaims,
+    authenticate,
     claims::ClaimObject,
     oauth_client::{
         ClientError, NativeHttp, RevocationClient, normalize_scopes, parse_claim_object,
@@ -407,7 +408,7 @@ enum Validator {
 struct Server {
     issuer: String,
     audience: String,
-    mapping: ClaimMapping,
+    mapping: ClaimMappingConfig,
     validator: Validator,
     http: NativeHttp,
 }
@@ -467,6 +468,17 @@ impl ResourceServer {
         config: ResourceServerConfig,
         secrets: &dyn SecretProvider,
         mapping: ClaimMapping,
+    ) -> Result<Self, OAuth2Error> {
+        Self::new_with_claim_mapping_config(config, secrets, mapping.into()).await
+    }
+
+    /// Select literal names or JSON Pointers from each verified JWT or active
+    /// introspection response. Attributes and their local observation time are
+    /// specific to that validation. Applications decide access.
+    pub async fn new_with_claim_mapping_config(
+        config: ResourceServerConfig,
+        secrets: &dyn SecretProvider,
+        mapping: ClaimMappingConfig,
     ) -> Result<Self, OAuth2Error> {
         mapping.validate().map_err(|_| InvalidConfiguration)?;
         if !valid(&config.issuer, MAX_ISSUER_BYTES) || !valid(&config.audience, MAX_AUDIENCE) {

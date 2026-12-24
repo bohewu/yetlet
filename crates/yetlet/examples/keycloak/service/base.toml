@@ -1,0 +1,24 @@
+[client]
+token_endpoint = "https://localhost:8443/realms/yetlet/protocol/openid-connect/token"
+client_id = "report-worker"
+client_secret_ref = "worker-registration"
+scopes = ["reports.read"]
+
+[resource]
+issuer = "https://localhost:8443/realms/yetlet"
+audience = "reports-api"
+
+[resource.validation]
+mode = "introspection"
+endpoint = "https://localhost:8443/realms/yetlet/protocol/openid-connect/token/introspect"
+client_id = "reports-api"
+client_secret_ref = "api-registration"
+
+[claim_mapping]
+roles_claim_pointer = "/realm_access/roles"
+
+[policy]
+client_id = "report-worker"
+subject = "a519f223-97dd-4ef1-a6e0-4d96990dc467"
+enabled = true
+required_role = "report-reader"

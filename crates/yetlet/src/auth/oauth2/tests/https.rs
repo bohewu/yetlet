@@ -103,9 +103,12 @@ async fn service_grants_require_bearer_and_finite_lifetime() {
     }).await;
 }
 
+const LITERAL_ROLES: &str = "resource_access.api.roles";
+
 fn metadata() -> Value {
     json!({"iss":"https://issuer.test","aud":["api","other"],"sub":"subject","client_id":"service",
-        "login":"reader","groups":["admin","audit","admin"],
+        "login":"reader",(LITERAL_ROLES):["admin","audit","admin"],
+        "profile":{"login":"writer"},"resource_access":{"api":{"roles":["editor"]}},
         "tenant":"external","roles":["admin"],"provider":{"region":4,"other":null},
         "access_token": ::oauth2::CsrfToken::new_random().into_secret(),
         "iat":now()-10,"nbf":now()-10,"exp":now()+300,"scope":"read write"})
@@ -124,9 +127,54 @@ async fn check_mapping(
     assert_eq!(token.principal().username(), "subject");
     assert!(token.principal().roles().is_empty());
 
+    let nested = ResourceServer::new_with_claim_mapping_config(
+        serde_json::from_value(config.clone()).unwrap(),
+        secrets,
+        ClaimMappingConfig {
+            username_claim_pointer: Some("/profile/login".into()),
+            roles_claim_pointer: Some("/resource_access/api/roles".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let observe = async |claims: &Value| {
+        let credential = issue(claims);
+        let start = SystemTime::now();
+        let verified = nested.validate(&credential).await.unwrap();
+        let observed = verified.claims().observed_at();
+        assert!((start..=SystemTime::now()).contains(&observed));
+        assert_eq!(verified.principal().claims_updated_at(), Some(observed));
+        assert!(verified.principal().same_identity(token.principal()));
+        assert_eq!(verified.scopes(), token.scopes());
+        verified
+    };
+    let first = observe(original).await;
+    assert_eq!(first.principal().username(), "writer");
+    assert_eq!(first.principal().roles(), ["editor"]);
+    let mut changed = original.clone();
+    changed["profile"]["login"] = json!("former-writer");
+    changed["resource_access"]["api"] = json!({});
+    let next = observe(&changed).await;
+    assert_eq!(next.principal().username(), "former-writer");
+    assert!(next.principal().roles().is_empty());
+    for (name, value) in [
+        ("profile", json!({})),
+        ("profile", json!({"login":false})),
+        ("resource_access", json!({"api":null})),
+        ("resource_access", json!({"api":{"roles":["editor",42]}})),
+    ] {
+        let mut invalid = original.clone();
+        invalid[name] = value;
+        assert_eq!(
+            nested.validate(&issue(&invalid)).await.unwrap_err(),
+            InvalidToken
+        );
+    }
+
     let mapping = ClaimMapping {
         username_claim: "login".into(),
-        roles_claim: Some("groups".into()),
+        roles_claim: Some(LITERAL_ROLES.into()),
     };
     let api = ResourceServer::new_with_claim_mapping(
         serde_json::from_value(config).unwrap(),
@@ -136,10 +184,10 @@ async fn check_mapping(
     .await
     .unwrap();
     let mut claims = original.clone();
-    claims["groups"] = json!("one role");
+    claims[LITERAL_ROLES] = json!("one role");
     let single = api.validate(&issue(&claims)).await.unwrap();
     assert_eq!(single.principal().roles(), ["one role"]);
-    claims.as_object_mut().unwrap().remove("groups");
+    claims.as_object_mut().unwrap().remove(LITERAL_ROLES);
     let absent = api.validate(&issue(&claims)).await.unwrap();
     assert!(absent.principal().roles().is_empty());
     claims.as_object_mut().unwrap().remove("login");
@@ -147,7 +195,10 @@ async fn check_mapping(
         api.validate(&issue(&claims)).await.unwrap_err(),
         InvalidToken
     );
-    for (name, value) in [("groups", json!(["admin", null])), ("login", json!(42))] {
+    for (name, value) in [
+        (LITERAL_ROLES, json!(["admin", null])),
+        ("login", json!(42)),
+    ] {
         let mut invalid = original.clone();
         invalid[name] = value;
         assert_eq!(
@@ -160,7 +211,10 @@ async fn check_mapping(
     assert_eq!(mapped.principal().authentication_name(), "oauth2");
     assert_eq!(mapped.principal().username(), "reader");
     assert_eq!(mapped.principal().roles(), ["admin", "audit"]);
-    assert_eq!(mapped.claims().get("groups"), Some(&original["groups"]));
+    assert_eq!(
+        mapped.claims().get(LITERAL_ROLES),
+        Some(&original[LITERAL_ROLES])
+    );
     api
 }
 
@@ -278,13 +332,18 @@ async fn opaque_introspection_is_per_request_and_application_policy_remains_requ
             initial
                 .to_string()
                 .replacen('{', r#"{"tenant":"duplicate","#, 1),
+            initial.to_string().replacen(
+                '{',
+                r#"{"realm_access":{"roles":[],"roles":["admin"]},"#,
+                1,
+            ),
             format!("{initial} {{}}"),
         ] {
             *reply.lock().unwrap() = (StatusCode::OK, invalid);
             assert_eq!(api.validate(&opaque).await.unwrap_err(), InvalidToken);
         }
         for (name, value) in [
-            ("groups", json!(null)),
+            (LITERAL_ROLES, json!(null)),
             ("active", json!(false)),
             ("token_type", json!("refresh_token")),
             ("iss", json!("other")),
@@ -369,13 +428,28 @@ async fn jwt_checks_access_profile_signature_and_fresh_unique_provider_keys() {
         struct Duplicate<'a> {
             #[serde(flatten)]
             original: &'a Value,
-            tenant: &'a str,
+            roles: &'a str,
         }
         let duplicate = Duplicate {
             original: &claims,
-            tenant: "duplicate",
+            roles: "duplicate",
         };
         let ambiguous = encode(&header, &duplicate, &first).unwrap();
+        assert_eq!(api.validate(&ambiguous).await.unwrap_err(), InvalidToken);
+        #[derive(Serialize)]
+        struct NestedDuplicate<'a> {
+            #[serde(flatten)]
+            original: &'a Value,
+            realm_access: Duplicate<'a>,
+        }
+        let nested = NestedDuplicate {
+            original: &claims,
+            realm_access: Duplicate {
+                original: &json!({"roles":[]}),
+                roles: "admin",
+            },
+        };
+        let ambiguous = encode(&header, &nested, &first).unwrap();
         assert_eq!(api.validate(&ambiguous).await.unwrap_err(), InvalidToken);
         for (name, value) in [
             ("iss", json!("other")),
