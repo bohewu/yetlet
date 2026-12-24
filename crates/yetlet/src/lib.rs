@@ -39,12 +39,16 @@
 //! | `html` | Enables `view`; `html` serializes escaped fragments; HTTP document/header ownership stays separate |
 //! | `web` | `web`: native HTTP serving, routing and Tower interoperability; add `html` for pages/SSR |
 //! | `session`, `auth`, `auth-session` | Separate native Session/identity APIs and an explicit Memory Session bridge; business authorization stays application-owned |
+//! | `auth-oidc` | Source checkout only. Native OIDC relying party, Memory Session integration and application-owned login flows |
+//! | `auth-oauth2` | Source checkout only. Native OAuth 2.0 clients and Bearer validation without requiring OIDC or Session |
 //! | `session-redis`, `session-redis-tls` | Optional native asynchronous remote Session provider and checked TLS transport |
 //! | `request-id`, `rate-limit` | Explicit native request correlation and per-process admission |
 //! | `config`, `secrets`, `secret-provider` | Optional native startup loading, secret lookup and their bridge |
+//! | `config-revision` | Source checkout only. Portable `config::revision` values for typed intent and preview, also included by native `config` |
 //! | `signing` | Optional native signing/verifying API with caller-owned trust and OpenSSL prerequisites |
 //! | `actions` | Transport-neutral commands/executors with implementation-owned errors; no serialization dependency |
 //! | `actions-http` | Enables `actions`; shared HTTP action errors and serializable wire envelopes |
+//! | `audit` | Source checkout only. Structured event values on native and Wasm targets with application-owned history |
 //! | `distributed-tracing` | Experimental native traceparent selection and span correlation with application-owned tracing |
 //! | `health` | Experimental native readiness evaluation with application-owned admission and dependency checks |
 //! | `https-read` | Source checkout only. Native `https_read` offers bounded HTTPS GETs to a fixed private address |
@@ -84,6 +88,8 @@ pub use view::{Attribute, Element, View};
 pub mod actions;
 #[cfg(feature = "actions-http")]
 pub mod actions_http;
+#[cfg(feature = "audit")]
+pub mod audit;
 #[cfg(all(feature = "auth", not(target_arch = "wasm32")))]
 pub mod auth;
 #[cfg(all(feature = "command-bridge", not(target_arch = "wasm32")))]
@@ -91,6 +97,12 @@ pub mod command_bridge;
 pub mod composition;
 pub use composition::{Host, HostGroup, ResourceGroup};
 #[cfg(all(feature = "config", not(target_arch = "wasm32")))]
+pub mod config;
+#[cfg(all(
+    feature = "config-revision",
+    any(target_arch = "wasm32", not(feature = "config"))
+))]
+#[path = "config/revision_only.rs"]
 pub mod config;
 #[cfg(all(feature = "distributed-tracing", not(target_arch = "wasm32")))]
 pub mod distributed_tracing;

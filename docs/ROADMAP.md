@@ -33,12 +33,10 @@ focused verification and review on its independent CLI release track.
 ### Queued optional application capability evaluations
 
 Verified SDK rc.9 publication, registry-provider adoption and unchanged-consumer
-qualification completed the entry gate. Evaluate Logging (YT-313), Metrics
-(YT-314) and Health (YT-315) in that order. Distributed Tracing, Audit,
-Configuration, OIDC and Admin UI (YT-316–320) follow as actual shared consumer
-demand is demonstrated. The Management Client evaluation (YT-321) follows
-Health and prioritizes transport-independent checked decoding of provider responses.
-An optional HTTPS adapter needs separately demonstrated transport reuse.
+qualification completed the entry gate. The [backlog](BACKLOG.md#queued-optional-application-capabilities)
+records the independently reviewed scope of each subsequent evaluation.
+The new [checkout APIs](API-REFERENCE.md#checkout-only-application-apis)
+remain Experimental and outside published rc.9.
 
 Independent review accepted the Logging (YT-313) [concrete design and
 acceptance contract](YT-313-LOGGING-DESIGN.md) at evaluation scope. The first
@@ -59,10 +57,7 @@ required followups. The [metrics checkpoint](YT-314-METRICS-DESIGN.md#native-imp
 records bounded native recording, controlled resource projection, isolated
 feature graphs and local Starter loopback parity. The
 [checkout metrics guide](METRICS.md) describes the opt-in API. Remote export
-and publication remain separate gates. Directional review of
-the Management Client evaluation remains accepted. The
-[backlog](BACKLOG.md#queued-optional-application-capabilities) records concrete
-API review, consumer qualification and separate implementation approval gates.
+and publication remain separate gates.
 Health (YT-315) is Done at design and locally qualified native first-slice
 scope after independent implementation review passed with zero issues or
 required followups. The [health checkpoint](YT-315-HEALTH-DESIGN.md#native-implementation-checkpoint--2026-12-23)
@@ -95,10 +90,36 @@ two SIGINT exits of 0 and six rebound ports. Locked build, strict Clippy,
 formatting and docs passed. Independent review passed with zero issues or
 required followups. Sampling, limits and lifecycle remain application-owned.
 External export, browser/CSP, Windows, production and publication remain
-separate gates. Audit (YT-317) remains a queued evaluation, blocked pending
-demonstrated reusable demand and the existing review gate. Configuration,
-OIDC, Admin UI and Management Client evaluations remain gated by demonstrated
-reusable demand.
+separate gates.
+
+The initial [Audit](YT-317-AUDIT-DESIGN.md) and
+[Configuration](YT-318-CONFIGURATION-DESIGN.md) studies found insufficient
+shared demand. The [Starter and Shop cases](YT-317-318-APPLICATION-CASES.md)
+then demonstrated transactional reuse. YT-317 and YT-318 are Done for
+[structured event values](YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
+and [scoped revisions with typed intent and preview](YT-318-SCOPED-REVISION-API-DESIGN.md).
+The [Wasm preferences editor](../examples/configuration-audit-wasm/README.md)
+is a third consumer. Generic startup validation, persisted approvals and
+replaceable audit delivery remain deferred.
+
+YT-319 is Done for the reviewed native [OIDC](../crates/yetlet/guides/auth-oidc.md)
+and [OAuth 2.0](../crates/yetlet/guides/auth-oauth2.md) integrations.
+The [original evaluation](YT-319-OIDC-INTEGRATION-DESIGN.md) describes
+Board and Admin's shared implementation. The [later SDK decision](YT-319-AUTH-OIDC-DESIGN.md)
+supports new applications and leaves local account and permission policy
+with each consumer. Keycloak and Hydra qualification covers the SDK provider
+flows. WAF adoption still requires a published SDK and downstream verification.
+
+YT-320 is Done at [private Board component scope](YT-320-ADMIN-UI-DESIGN.md).
+Listing and history reuse one accessible table structure. A general Admin UI
+library and reusable dialog remain deferred.
+
+YT-321 is Done for the [checked management client](YT-321-MANAGEMENT-CLIENT-DESIGN.md)
+and independent [native HTTPS reader](YT-321-HTTPS-ADAPTER-DESIGN.md).
+The Console source trial and migration branch exercised both GET paths.
+[Registry-only Console adoption](https://github.com/bohewu/yetlet-console/issues/1)
+still requires publication and consumer requalification. Deployment writes
+remain application-owned.
 
 Maintain empty-default Core, optional dependencies and application-owned
 policy, with deployment and management presentation independent from the SDK.

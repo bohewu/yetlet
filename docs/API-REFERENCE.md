@@ -1,7 +1,7 @@
 # Current API reference
 
-Updated on 2026-12-23. This map distinguishes the published Experimental two-package
-SDK (`1.0.0-rc.9`) from independent CLI tooling and checkout samples. `yetlet` contains the shared View and opt-in
+Updated on 2026-12-24. This map distinguishes the published Experimental two-package
+SDK (`1.0.0-rc.9`) from independent CLI tooling, checkout APIs and samples. `yetlet` contains the shared View and opt-in
 native capabilities; `yetlet-browser` contains browser integrations and depends
 one-way on the same View. Both packages are available from crates.io at this version.
 Earlier release tags retain their original layouts and evidence.
@@ -254,6 +254,29 @@ must not enter browser builds or serialized hydration state. Package selection
 and Cargo features determine compiled availability; application startup decides
 whether an available capability is installed for an instance. Workspace-wide
 builds are not the default dependency graph of a small SSR application.
+
+### Checkout-only application APIs
+
+Use a path dependency on this checkout for these Experimental features. The
+manifest still reports `1.0.0-rc.9`. The published package at that version
+includes the `management` provider and native startup `config` loader but
+does not include the additions below.
+
+| Feature and target | Entry points in `yetlet` | What the caller controls |
+|---|---|---|
+| [`management-client`](../crates/yetlet/guides/management.md#checked-consumer-in-this-checkout), native and Wasm | `management::v1::client::{versions, discovery, inventory, health, resources}` | Supply status, bytes and expected identity or enrollment. Check grants, run changes and freshness before using a response. |
+| [`https-read`](../crates/yetlet/guides/management.md#optional-native-transport-in-this-checkout), native | `https_read::Client::new`, `Client::get`, `Response::body` | Approve a fixed private or loopback address, roots and credentials. Inspect status and headers before consuming the bounded body under the same deadline. |
+| [`audit`](../crates/yetlet/guides/audit.md), native and Wasm | `audit::{AuditEvent, AuditFields, AuditOutcome}` | Choose trusted metadata, time and typed payload. Commit history with the business transaction. |
+| [`config-revision`](../crates/yetlet/guides/config.md#revisioned-intent-and-preview-checkout-only), native and Wasm | `config::revision::{ScopedRevision, TypedIntent, Preview}` | Issue revisions, compare validated values and recheck the revision at commit. Native `config` also includes this API. |
+| [`auth-oidc`](../crates/yetlet/guides/auth-oidc.md), native | `auth::oidc::{Oidc, OidcProvider, NativeLoopbackClient}` | Select the configured Memory Session flow, application-owned callbacks or a native loopback client. Verified identity leaves account admission and authorization to the application. |
+| [`auth-oauth2`](../crates/yetlet/guides/auth-oauth2.md), native | `auth::oauth2::{AuthorizationCodeClient, DeviceAuthorizationClient, ClientCredentials, ResourceServer}` | Choose the grant or Bearer validation profile and enforce resource policy. OIDC and Session are independent. |
+
+For a [local Wasm preferences editor](../examples/configuration-audit-wasm/README.md),
+select only `config-revision,audit`. This combination needs no SDK dependencies
+or native loader. To decode management replies, add `management-client`, which
+selects the provider and JSON support. Transport is a separate choice.
+On Wasm, explicitly selecting a native feature that requests `serde_json`
+can also compile JSON support, even though the native module remains absent.
 
 ## Application options and tools
 

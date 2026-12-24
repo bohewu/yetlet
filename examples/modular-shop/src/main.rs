@@ -6,6 +6,37 @@ use yetlet_modular_shop::{
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(feature = "checkout-configuration")]
+    {
+        let mut args = std::env::args_os().skip(1);
+        if let Some(verb) = args.next() {
+            if verb != "checkout-policy" {
+                return Err("invalid shop command".into());
+            }
+            let args: Result<Vec<_>, _> = args.map(|arg| arg.into_string()).collect();
+            let args = args.map_err(|_| "invalid checkout policy command")?;
+            let database_path = PathBuf::from(match std::env::var("YETLET_SHOP_DB") {
+                Ok(path) => path,
+                Err(std::env::VarError::NotPresent) => {
+                    "target/yetlet-modular-shop.sqlite3".to_owned()
+                }
+                Err(std::env::VarError::NotUnicode(_)) => {
+                    return Err("invalid shop database selection".into());
+                }
+            });
+            // Use the bounded Display error here rather than returning a raw error
+            // chain from the local operator entry point.
+            match yetlet_modular_shop::checkout_configuration::command(&database_path, &args) {
+                Ok(output) => {
+                    use std::io::Write;
+                    writeln!(std::io::stdout().lock(), "{output}")
+                        .map_err(|_| "checkout policy output unavailable; inspect show and audit before retry")?;
+                }
+                Err(error) => return Err(error.to_string().into()),
+            }
+            return Ok(());
+        }
+    }
     let options = database_options(std::env::var("YETLET_SHOP_CATALOG_CACHE_ENABLED"))?;
     let address = listen_address(
         &std::env::var("YETLET_SHOP_LISTEN").unwrap_or_else(|_| "127.0.0.1:3008".to_owned()),

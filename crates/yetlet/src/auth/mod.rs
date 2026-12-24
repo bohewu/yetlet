@@ -13,7 +13,25 @@ compile_error!("yetlet-auth is native-only; keep it out of browser dependencies"
 #[cfg(feature = "auth-session")]
 pub mod session;
 
-use std::{fmt, future::Future, pin::Pin, sync::Arc};
+#[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
+mod claims;
+#[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
+mod oauth_callback;
+#[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
+mod oauth_client;
+#[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
+pub use claims::{ClaimMapping, ClaimMappingConfig, ClaimSource, ClaimValueError, VerifiedClaims};
+#[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
+pub use oauth_client::{
+    ClientAuthMethod, ProviderTrust, RevocationError, RevocationReport, RevocationTarget,
+};
+
+#[cfg(feature = "auth-oauth2")]
+pub mod oauth2;
+#[cfg(feature = "auth-oidc")]
+pub mod oidc;
+
+use std::{fmt, future::Future, pin::Pin, sync::Arc, time::SystemTime};
 
 use axum::{
     extract::{FromRequestParts, OptionalFromRequestParts, Request, State},
@@ -47,11 +65,19 @@ fn valid(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.len() <= max && !value.chars().any(char::is_control)
 }
 
-/// Immutable verified identity. No roles, credentials, serde or View conversion.
+const MAX_ATTRIBUTE_BYTES: usize = 255;
+const MAX_ROLES: usize = 128;
+const MAX_ROLE_BYTES: usize = 16 * 1024;
+
+/// Immutable verified identity and attributes. Authorization is application-owned.
+/// No credentials, serde or View conversion.
 #[derive(Clone)]
 pub struct Principal {
     issuer: String,
     subject: String,
+    username: Option<String>,
+    roles: Vec<String>,
+    claims_updated_at: Option<SystemTime>,
     authentication_name: String,
     tenant: Option<String>,
 }
@@ -77,9 +103,99 @@ impl Principal {
         Ok(Self {
             issuer: issuer.to_owned(),
             subject: subject.to_owned(),
+            username: None,
+            roles: Vec::new(),
+            claims_updated_at: None,
             authentication_name: authentication_name.to_owned(),
             tenant: tenant.map(str::to_owned),
         })
+    }
+
+    /// Replace attributes from a trusted verifier, checking shape only.
+    /// Each string must be nonblank and control-free, up to 255 UTF-8 bytes.
+    /// At most 128 roles totaling 16 KiB are accepted before deduplication.
+    /// Issuer, subject, authentication name and tenant are preserved.
+    /// Replacing attributes locally clears the provider observation time.
+    pub fn with_attributes(
+        self,
+        username: &str,
+        roles: &[String],
+    ) -> Result<Self, InvalidAuthenticationInput> {
+        self.with_attribute_values(Some(username), roles.iter().map(|role| Some(role.as_str())))
+    }
+
+    fn with_attribute_values<'a>(
+        mut self,
+        username: Option<&str>,
+        roles: impl ExactSizeIterator<Item = Option<&'a str>>,
+    ) -> Result<Self, InvalidAuthenticationInput> {
+        if username.is_some_and(|name| !valid(name, MAX_ATTRIBUTE_BYTES)) || roles.len() > MAX_ROLES
+        {
+            return Err(InvalidAuthenticationInput);
+        }
+        self.claims_updated_at = None;
+        self.username = username.map(str::to_owned);
+        self.roles.clear();
+        let mut bytes = 0;
+        for role in roles {
+            let role = role.ok_or(InvalidAuthenticationInput)?;
+            if !valid(role, MAX_ATTRIBUTE_BYTES) || bytes + role.len() > MAX_ROLE_BYTES {
+                return Err(InvalidAuthenticationInput);
+            }
+            bytes += role.len();
+            if !self.has_role(role) {
+                self.roles.push(role.to_owned());
+            }
+        }
+        Ok(self)
+    }
+
+    /// Local observation time of the verified snapshot used for these attributes.
+    /// Locally asserted identities and attributes have no provider observation.
+    pub fn claims_updated_at(&self) -> Option<SystemTime> {
+        self.claims_updated_at
+    }
+
+    #[cfg(feature = "auth-oidc")]
+    pub(crate) fn with_mapped_attributes(
+        mut self,
+        observed: &Principal,
+    ) -> Result<Self, InvalidAuthenticationInput> {
+        if !self.same_identity(observed)
+            || self.authentication_name != observed.authentication_name
+            || observed.claims_updated_at.is_none()
+        {
+            return Err(InvalidAuthenticationInput);
+        }
+        self.username.clone_from(&observed.username);
+        self.roles.clone_from(&observed.roles);
+        self.claims_updated_at = observed.claims_updated_at;
+        Ok(self)
+    }
+
+    /// Mapped username, defaulting to the verified subject. May change on refresh.
+    pub fn username(&self) -> &str {
+        self.username.as_deref().unwrap_or(&self.subject)
+    }
+
+    /// Distinct roles in first-seen order, empty by default. Roles grant no permissions.
+    pub fn roles(&self) -> &[String] {
+        &self.roles
+    }
+
+    /// Exact, case-sensitive membership without splitting or normalization.
+    pub fn has_role(&self, role: &str) -> bool {
+        self.roles.iter().any(|value| value == role)
+    }
+
+    /// Whether any requested role is present. An empty request returns false.
+    pub fn has_any_role(&self, roles: &[&str]) -> bool {
+        roles.iter().any(|role| self.has_role(role))
+    }
+
+    /// Whether every requested role is present. An empty request returns false.
+    pub fn has_all_roles(&self, roles: &[&str]) -> bool {
+        !roles.is_empty() && roles.iter().all(|role| self.has_role(role))
     }
 
     pub fn issuer(&self) -> &str {

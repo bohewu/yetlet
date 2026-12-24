@@ -1,5 +1,6 @@
-//! Explicit, startup-only native application configuration. See the repository
-//! configuration guide for file ownership, precedence and platform limits.
+//! Explicit native application configuration. The loader is startup-only;
+//! [`revision`] supplies pure values for application-owned revisioned edits.
+//! See the configuration guide for ownership, precedence and platform limits.
 //!
 //! ```
 //! use yetlet::config::{Environment, Loader};
@@ -15,6 +16,8 @@ compile_error!("yetlet-config is native application configuration, not browser s
 mod secrets;
 #[cfg(feature = "secret-provider")]
 pub use secrets::SecretBinding;
+
+pub mod revision;
 
 use serde::de::DeserializeOwned;
 use std::{

@@ -21,6 +21,9 @@ use std::os::unix::fs::OpenOptionsExt;
 
 const MIGRATION: &str = include_str!("../migrations/0001_init.sql");
 const STATUS_INDEX: &str = include_str!("../migrations/0002_status_index.sql");
+#[cfg(feature = "intake-configuration")]
+const SCHEMA_VERSION: i64 = 3;
+#[cfg(not(feature = "intake-configuration"))]
 const SCHEMA_VERSION: i64 = 2;
 const SQL_CAPACITY: usize = 4;
 
@@ -56,6 +59,10 @@ pub struct Issue {
 pub enum StoreError {
     NotFound,
     Conflict,
+    #[cfg(feature = "intake-configuration")]
+    IntakePaused,
+    #[cfg(feature = "intake-configuration")]
+    IntakeLimit,
     Unavailable,
     InvalidSchema,
     Internal,
@@ -66,6 +73,10 @@ impl fmt::Display for StoreError {
         formatter.write_str(match self {
             Self::NotFound => "issue was not found",
             Self::Conflict => "issue version is stale",
+            #[cfg(feature = "intake-configuration")]
+            Self::IntakePaused => "new issue intake is paused",
+            #[cfg(feature = "intake-configuration")]
+            Self::IntakeLimit => "new issue intake has reached its active issue limit",
             Self::Unavailable => "issue storage is unavailable",
             Self::InvalidSchema => "issue storage schema is unsupported",
             Self::Internal => "issue storage operation failed",
@@ -205,6 +216,8 @@ impl Store {
                         Ok(_) => "ok",
                         Err(StoreError::NotFound) => "not_found",
                         Err(StoreError::Conflict) => "conflict",
+                        #[cfg(feature = "intake-configuration")]
+                        Err(StoreError::IntakePaused | StoreError::IntakeLimit) => "conflict",
                         Err(StoreError::Unavailable) => "unavailable",
                         Err(StoreError::InvalidSchema) => "invalid_schema",
                         Err(StoreError::Internal) => "internal",
@@ -312,6 +325,23 @@ impl Store {
         self.run(move |connection| {
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            #[cfg(feature = "intake-configuration")]
+            {
+                let policy = crate::intake_configuration::current(&transaction)?;
+                if !policy.accepting {
+                    return Err(StoreError::IntakePaused);
+                }
+                if let Some(limit) = policy.max_active {
+                    let active: i64 = transaction.query_row(
+                        "SELECT count(*) FROM (SELECT 1 FROM issues WHERE status IN ('open', 'in_progress') LIMIT ?1)",
+                        [limit],
+                        |row| row.get(0),
+                    )?;
+                    if active >= i64::from(limit) {
+                        return Err(StoreError::IntakeLimit);
+                    }
+                }
+            }
             transaction.execute(
                 "INSERT INTO issues(title, body) VALUES (?1, ?2)",
                 params![title, body],
@@ -378,11 +408,17 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
             transaction.execute_batch(MIGRATION)?;
         }
         1 => verify_issue_table(&transaction)?,
+        #[cfg(feature = "intake-configuration")]
+        2 => verify_status_index(&transaction)?,
         SCHEMA_VERSION => verify_schema(&transaction)?,
         _ => return Err(StoreError::InvalidSchema),
     }
-    if version < SCHEMA_VERSION {
+    if version < 2 {
         transaction.execute_batch(STATUS_INDEX)?;
+    }
+    if version < SCHEMA_VERSION {
+        #[cfg(feature = "intake-configuration")]
+        transaction.execute_batch(crate::intake_configuration::MIGRATION)?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         verify_schema(&transaction)?;
     }
@@ -394,8 +430,19 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn verify_schema(connection: &Connection) -> Result<(), StoreError> {
+pub(crate) fn verify_schema(connection: &Connection) -> Result<(), StoreError> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version != SCHEMA_VERSION {
+        return Err(StoreError::InvalidSchema);
+    }
+    verify_status_index(connection)?;
+    #[cfg(feature = "intake-configuration")]
+    crate::intake_configuration::verify_schema(connection)
+        .map_err(|_| StoreError::InvalidSchema)?;
+    Ok(())
+}
+
+fn verify_status_index(connection: &Connection) -> Result<(), StoreError> {
     verify_issue_table(connection)?;
     let index: Option<String> = connection
         .query_row(
@@ -404,9 +451,7 @@ fn verify_schema(connection: &Connection) -> Result<(), StoreError> {
             |row| row.get(0),
         )
         .optional()?;
-    if version != SCHEMA_VERSION
-        || index.as_deref() != Some(STATUS_INDEX.trim().trim_end_matches(';'))
-    {
+    if index.as_deref() != Some(STATUS_INDEX.trim().trim_end_matches(';')) {
         return Err(StoreError::InvalidSchema);
     }
     Ok(())
@@ -461,6 +506,43 @@ fn select_issue(connection: &Connection, id: i64) -> Result<Option<Issue>, Store
 mod tests {
     use super::*;
 
+    #[cfg(feature = "intake-configuration")]
+    #[tokio::test]
+    async fn intake_configuration_migrates_existing_v2_without_changing_issue_data() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("v2.sqlite3");
+        let connection = Connection::open(&path).unwrap();
+        connection.execute_batch(MIGRATION).unwrap();
+        connection.execute_batch(STATUS_INDEX).unwrap();
+        connection.pragma_update(None, "user_version", 2).unwrap();
+        connection.execute("INSERT INTO issues(id,title,body,status,version) VALUES (42,'existing','','closed',4)", []).unwrap();
+        let before = select_issue(&connection, 42).unwrap().unwrap();
+        drop(connection);
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.get(42).await.unwrap(), before);
+        let connection = open_connection(&path).unwrap();
+        assert_eq!(
+            connection
+                .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+                .unwrap(),
+            3
+        );
+        assert_eq!(
+            crate::intake_configuration::current(&connection).unwrap(),
+            crate::intake_configuration::IntakePolicy {
+                accepting: true,
+                max_active: None
+            }
+        );
+        assert_eq!(
+            connection
+                .query_row("SELECT count(*) FROM intake_audit", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+
     #[tokio::test]
     async fn v1_upgrade_preserves_all_fields_and_sequence_and_filters_before_limit() {
         let directory = tempfile::tempdir().unwrap();
@@ -483,7 +565,7 @@ mod tests {
             connection
                 .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
                 .unwrap(),
-            2
+            SCHEMA_VERSION
         );
         assert_eq!(
             connection

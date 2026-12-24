@@ -7,6 +7,8 @@ mod cart;
 mod catalog;
 #[cfg(feature = "catalog-cache")]
 mod catalog_cache;
+#[cfg(feature = "checkout-configuration")]
+pub mod checkout_configuration;
 mod database;
 mod identity;
 mod orders;
@@ -138,6 +140,8 @@ pub(crate) enum Failure {
     Conflict,
     InvalidCart,
     OutOfStock,
+    #[cfg(feature = "checkout-configuration")]
+    CheckoutLimit,
     Session,
     Database,
 }
@@ -151,6 +155,8 @@ impl Failure {
             Self::InvalidCredentials | Self::Unauthenticated => StatusCode::UNAUTHORIZED,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Conflict | Self::OutOfStock => StatusCode::CONFLICT,
+            #[cfg(feature = "checkout-configuration")]
+            Self::CheckoutLimit => StatusCode::CONFLICT,
             Self::Session | Self::Database => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
@@ -167,6 +173,8 @@ impl Failure {
             Self::Conflict => "The cart or order state changed; reload and retry",
             Self::InvalidCart => "Cart content is invalid",
             Self::OutOfStock => "One or more products are out of stock",
+            #[cfg(feature = "checkout-configuration")]
+            Self::CheckoutLimit => "The order exceeds the current checkout limits",
             Self::Session => "Session unavailable",
             Self::Database => "Shop storage unavailable",
         }

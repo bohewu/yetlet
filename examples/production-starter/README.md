@@ -223,6 +223,91 @@ preserve schema-2 data and forward-fix after new writes. The B2 runbook's schema
 commands and measurements describe v1; current backups require schema-2/index
 checks and a matching binary. Bounded local C1 verification received independent reviewer PASS and controller acceptance.
 
+### Opt-in issue intake configuration and audit (YT-318 / YT-317)
+
+The native application feature `intake-configuration` is a configuration
+consumer study. The default binary and its schema-2 deployment qualification
+remain applicable to their existing scope. The selected feature migrates an
+existing schema-1 or schema-2 issue database to schema 3 on startup, preserving
+issue rows and the status index. Stop and drain all older writers, select a
+disposable database or an appropriate verified backup, and start the feature
+binary before operating on its settings. An older binary refuses schema 3 on
+startup. The historical schema-2 deployment preflight and recovery receipts
+do not qualify this experimental schema-3 path.
+
+Use the existing application settings and private API token configuration. In
+two local operator terminals, select the same separate database and compile
+the same feature. Start the ordinary server in the first terminal.
+
+```sh
+export APP_DATABASE__PATH=data/intake-configuration-case.sqlite3
+cargo run --locked --features intake-configuration
+```
+
+In the other terminal, with the same configuration and environment, inspect
+and preview a new policy.
+
+```sh
+cargo run --locked --features intake-configuration -- intake show
+cargo run --locked --features intake-configuration -- intake preview paused 10
+```
+
+The preview displays the current scoped revision, proposed typed policy and
+changed fields. Substitute the displayed `base_revision` for `REVISION` in the
+following command to approve those exact values.
+
+```sh
+cargo run --locked --features intake-configuration -- intake apply 'REVISION' paused 10
+cargo run --locked --features intake-configuration -- intake audit
+```
+
+New issue creation through the existing SSR form and Bearer API now returns
+409 while paused. Preview and apply `open 10` to reopen intake. `unlimited`
+removes the active-issue threshold. The threshold (1–100000) counts open and
+in-progress issues when a new issue would be created. It does not limit status
+changes or mutate existing issues. The default migrated policy preserves the
+original unlimited, open behavior. Changes take effect at the next creation
+transaction, with no restart or resource acquisition required.
+
+The command opens only an existing database, and preview/show/audit use a
+read-only connection. The application owns the private local operator
+boundary through filesystem access. No anonymous SSR user, API bearer or
+browser input grants configuration authority. The operator explicitly approves
+the typed values and scoped revision in `apply`; drafts and approvals are
+not separately persisted. Re-preview after modifying the proposed values.
+Applying a stale revision returns a conflict. A current no-op preserves the
+revision and skips history. A successful change advances the revision and
+appends the structured committed event in the same Immediate transaction.
+
+Audit readback returns the latest 50 durable events with a classified local
+operator actor, action, target, committed outcome, revision-based correlation,
+timestamp and allowlisted before/after settings. It excludes API credentials,
+issue content and raw error payloads. The actor identifies the local operator
+authority class rather than an individual OS identity. If audit append fails,
+the settings write rolls back. Output loss or an unconfirmed commit requires
+authorized `show`/`audit` readback before retry. Direct database edits,
+untrusted local users, backup rollback and separate copies that preserve the
+same store identity are outside the revision guarantees. Discard pending
+plans after restoration. Retention and backup remain application-owned.
+
+Focused verification of the case and existing routes:
+
+```sh
+cargo test --locked --features intake-configuration --all-targets
+```
+
+See the [application case assessment](../../docs/YT-317-318-APPLICATION-CASES.md)
+for the shared-demand evaluation with Modular Shop.
+The later checkout-only [scoped revision and typed intent API](../../docs/YT-318-SCOPED-REVISION-API-DESIGN.md)
+now supplies the shared pure value and preview operations while retaining the
+original operator token, projection and transaction-owned audit history.
+The intake feature also selects the checkout-only `yetlet/audit`
+structured event value for its metadata and typed policy transition. The
+[structured event design](../../docs/YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
+describes the shared write and readback checks. The existing schema-3 history,
+colon-delimited correlation, JSON fields and same-transaction append remain
+application-owned.
+
 Application routes also admit at most 32 active HTTP handler futures with zero
 waiters and a five-second request deadline. Capacity rejection is 503, separate
 from rate-limit quotas/429. The deadline returns 504 with an explicit warning

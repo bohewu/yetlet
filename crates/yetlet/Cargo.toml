@@ -16,6 +16,7 @@ sfc = ["dep:roxmltree"]
 html = ["view"]
 actions = []
 actions-http = ["actions", "dep:serde"]
+audit = []
 distributed-tracing = ["dep:tracing", "dep:tracing-subscriber", "dep:opentelemetry", "dep:opentelemetry_sdk", "dep:tracing-opentelemetry"]
 health = []
 https-read = ["dep:tokio", "tokio/time", "dep:rustls", "dep:hyper", "hyper/client", "dep:hyper-rustls", "dep:hyper-util", "hyper-util/client-legacy", "hyper-util/http1", "dep:http-body-util"]
@@ -37,9 +38,12 @@ request-id = ["web"]
 session = ["web", "dep:cookie", "dep:getrandom", "dep:subtle"]
 auth = ["dep:axum"]
 auth-session = ["auth", "session"]
+auth-oidc = ["auth-session", "html", "secrets", "dep:openidconnect", "dep:oauth2", "dep:base64", "dep:serde_json", "dep:hyper", "dep:hyper-util", "dep:rustls", "dep:x509-parser"]
+auth-oauth2 = ["auth", "secrets", "dep:oauth2", "dep:jsonwebtoken", "dep:serde", "dep:serde_json", "dep:tokio", "tokio/time", "dep:hyper", "dep:hyper-util", "dep:subtle", "dep:rustls", "dep:x509-parser"]
 session-redis = ["web", "tokio/macros", "tokio/rt-multi-thread", "tokio/sync", "tokio/time", "dep:redis", "dep:serde", "dep:serde_json", "dep:getrandom", "dep:sha2", "dep:subtle"]
 session-redis-tls = ["session-redis", "redis/tokio-rustls-comp", "dep:rustls"]
 config = ["dep:serde", "dep:toml", "dep:dotenvy", "dep:libc"]
+config-revision = []
 secrets = ["dep:secrecy"]
 secret-provider = ["config", "secrets"]
 signing = ["dep:openssl", "dep:openssl-sys", "dep:foreign-types", "dep:serde"]
@@ -62,6 +66,10 @@ wgpu = { version = "=27.0.1", default-features = false, features = ["std", "vulk
 axum = { version = "=0.8.9", optional = true }
 tower = { version = "=0.5.3", optional = true }
 cookie = { version = "0.18", optional = true }
+base64 = { version = "=0.22.1", optional = true }
+oauth2 = { version = "=5.0.0", default-features = false, features = ["reqwest", "rustls-tls"], optional = true }
+jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["aws_lc_rs"], optional = true }
+openidconnect = { version = "=4.1.0", default-features = false, features = ["reqwest", "rustls-tls"], optional = true }
 getrandom = { version = "0.2", optional = true }
 subtle = { version = "2.6", optional = true }
 tokio = { version = "=1.53.3", features = ["net", "rt"], optional = true }
@@ -118,6 +126,30 @@ name = "composition_local"
 [[example]]
 name = "acme_http01"
 required-features = ["acme"]
+
+[[example]]
+name = "auth_oidc"
+required-features = ["auth-oidc", "config"]
+
+[[example]]
+name = "auth_oidc_provider"
+required-features = ["auth-oidc", "config"]
+
+[[example]]
+name = "auth_oidc_loopback"
+required-features = ["auth-oidc"]
+
+[[example]]
+name = "auth_oauth2"
+required-features = ["auth-oauth2", "config"]
+
+[[example]]
+name = "auth_oauth2_code"
+required-features = ["auth-oauth2"]
+
+[[example]]
+name = "auth_oauth2_device"
+required-features = ["auth-oauth2"]
 
 [[example]]
 name = "native_winit_foreground"
@@ -214,6 +246,13 @@ required-features = ["config"]
 [[test]]
 name = "config_public_naming"
 required-features = ["config"]
+
+[[test]]
+name = "config_revision"
+
+[[test]]
+name = "audit_event"
+required-features = ["audit"]
 
 [[test]]
 name = "secrets_provider"

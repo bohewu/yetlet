@@ -1,0 +1,22 @@
+:root {
+    color-scheme: light;
+    font: 16px/1.5 system-ui, sans-serif;
+    color: #203046;
+    background: #f4f6fa;
+}
+body { margin: 0; }
+main { max-width: 48rem; margin: 2rem auto; padding: 0 1rem; }
+h1, h2 { line-height: 1.2; }
+section { background: white; border: 1px solid #c5cedb; border-radius: .65rem; padding: 1rem 1.25rem; margin: 1rem 0; }
+.controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+button, select { font: inherit; padding: .45rem .65rem; }
+button:focus-visible, select:focus-visible { outline: 3px solid #2265c1; outline-offset: 2px; }
+button:disabled { opacity: .65; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
+#example { padding: .75rem; border-left: 3px solid #2265c1; background: #edf3fb; }
+.font-size-14 { font-size: 14px; }
+.font-size-16 { font-size: 16px; }
+.font-size-18 { font-size: 18px; }
+.font-size-20 { font-size: 20px; }
+.font-size-22 { font-size: 22px; }
+.hint { color: #4e6075; }

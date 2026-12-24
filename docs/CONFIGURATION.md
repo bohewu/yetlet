@@ -293,3 +293,50 @@ clients require their own adoption lifecycle. The
 [MSVC evidence](QUALIFICATION-MATRIX.md#secret-provider-native-and-review-evidence)
 cover that specific composition. The original typed-loader checkpoint's
 unverified Windows ACL claims above retain their original scope.
+
+## Checkout-only revisioned configuration proposals (YT-318)
+
+The current checkout provides the pure helper `yetlet::config::revision`
+through existing native `config` and the independent default-off,
+dependency-free `config-revision` feature for native and Wasm. It is source-only
+relative to the published rc.9 Config contract. Startup `Loader` and
+`SecretBinding` behavior and native-only gates are unchanged.
+
+```rust
+use yetlet::config::revision::{ScopedRevision, TypedIntent};
+
+let base = ScopedRevision::new("0123456789abcdef0123456789abcdef", 1).unwrap();
+let intent = TypedIntent::new(base.clone(), 8_u32);
+let preview = intent.preview(&base, &3, |before, after| (*before, *after)).unwrap();
+assert_eq!(*preview.changes(), (3, 8));
+```
+
+Choose an application-issued canonical 128-bit hexadecimal scope for each
+logical configuration object and authority epoch, with a positive signed
+64-bit generation. Read the current coherent typed snapshot and revision under
+the application's own policy. `parse_parts` accepts the same canonical scope
+and positive decimal generation from app-owned token encoding. Compare the
+expected revision inside the authoritative transaction and advance the
+generation only according to the application's confirmed-write policy.
+`checked_next` computes a candidate; it issues no revision and commits no work.
+
+`TypedIntent` keeps the complete app-validated proposed value bound to its
+expected revision. `preview` checks that revision before invoking the supplied
+comparison. The application chooses stable values, a pure deterministic and
+redacted projection, current authorization, no-op policy, commit boundary,
+storage and recovery. `Preview` binds the typed intent and the selected
+projection; it is not stored approval or proof of authority. It does not
+automatically serialize or render the proposed setting. The SDK exposes safe
+finite `RevisionError` categories and redacted wrapper Debug; never expose
+scope secrets, full protected configuration or arbitrary projections.
+
+The two native consumers are [Issue Tracker intake](../examples/production-starter/README.md#opt-in-issue-intake-configuration-and-audit-yt-318--yt-317)
+and [Modular Shop checkout](../examples/modular-shop/README.md#optional-checkout-configuration-and-audit-yt-318--yt-317).
+Both retain their existing application transactions and structured audit
+history, and share the pure helper without changing legacy token encodings.
+The [Wasm preferences sample](../examples/configuration-audit-wasm/README.md)
+uses `config-revision,audit` for explicit local preview, apply, conflict handling
+and structured event readback. Its state and authority are confined to the
+local Wasm instance.
+See the [reviewed API design](YT-318-SCOPED-REVISION-API-DESIGN.md) for its
+exact scope and checkout acceptance evidence.

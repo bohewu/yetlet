@@ -177,6 +177,45 @@ async fn serve(settings: config::Settings) -> Result<(), &'static str> {
 }
 #[tokio::main]
 async fn main() -> ExitCode {
+    #[cfg(feature = "intake-configuration")]
+    {
+        let mut args = std::env::args_os().skip(1);
+        if let Some(verb) = args.next() {
+            if verb == "intake" {
+                let args: Result<Vec<_>, _> = args.map(|arg| arg.into_string()).collect();
+                let result = args
+                    .map_err(|_| "invalid intake command".to_owned())
+                    .and_then(|args| {
+                        let settings =
+                            config::load().map_err(|_| "configuration_invalid".to_owned())?;
+                        yetlet_production_starter::intake_configuration::command(
+                            &settings.database_path(),
+                            &args,
+                        )
+                        .map_err(|error| error.to_string())
+                    });
+                return match result {
+                    Ok(output) => {
+                        use std::io::Write;
+                        if writeln!(io::stdout().lock(), "{output}").is_ok() {
+                            ExitCode::SUCCESS
+                        } else {
+                            eprintln!(
+                                "starter intake: output unavailable; inspect show and audit before retry"
+                            );
+                            ExitCode::FAILURE
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("starter intake: {error}");
+                        ExitCode::FAILURE
+                    }
+                };
+            }
+            eprintln!("starter failed: invalid command");
+            return ExitCode::FAILURE;
+        }
+    }
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(category) => {

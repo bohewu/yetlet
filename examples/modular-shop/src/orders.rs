@@ -35,6 +35,8 @@ fn map_database(error: DatabaseError) -> Failure {
         | DatabaseError::InvalidQuantity
         | DatabaseError::UnknownProduct => Failure::InvalidCart,
         DatabaseError::OutOfStock => Failure::OutOfStock,
+        #[cfg(feature = "checkout-configuration")]
+        DatabaseError::CheckoutLimit => Failure::CheckoutLimit,
         DatabaseError::Sqlite(_)
         | DatabaseError::Io(_)
         | DatabaseError::UnsupportedSchema(_)

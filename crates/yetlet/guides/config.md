@@ -1,9 +1,10 @@
 # yetlet::config
 
 Experimental module included in `yetlet` SDK `1.0.0-rc.9`. Requires Rust 1.99+.
-This native-only module requires the `config` feature; it is not a global
-Settings service. Native APIs are absent from browser Wasm. Publication does
-not establish production qualification.
+The published startup loader requires the native `config` feature. Native
+APIs are absent from browser Wasm. The source checkout also offers the
+portable revision value API described below. Publication does not establish
+production qualification.
 
 The commands below use the current checkout: the HTTP/SSR composition example
 explicitly selects `web,html`. Published alpha.8 retains `server-axum` for that
@@ -61,6 +62,27 @@ crates/yetlet/Cargo.toml --example config-secrets-state --features secret-provid
 without raw parser/IO diagnostics or secret values. Read the OS-specific file
 ownership/permission limits before choosing a deployment configuration. Do not
 serialize settings secrets or native handles into browser state.
+
+### Revisioned intent and preview (checkout-only)
+
+The current checkout provides
+`yetlet::config::revision::{ScopedRevision, TypedIntent, Preview, RevisionError}`.
+The existing native `config` feature continues exposing these values alongside
+the Loader. The independent default-off, dependency-free `config-revision`
+feature provides the same value API on native and Wasm targets without selecting
+Loader or Secrets. This additive source API is separate from the published rc.9
+loader contract.
+The application issues an opaque canonical lowercase hexadecimal 128-bit
+scope and positive `i64` generation. A typed intent owns the validated
+proposed value and its expected revision. Preview checks the revision before
+calling the application-selected pure comparison, and exposes the bound
+intent and projection by reference. No automatic serialization, persistence,
+approval, scope issuance or apply is provided. Recheck the expected revision
+inside the app-owned authorization and conditional transaction boundary;
+only the storage owner can confirm a write or handle uncertain outcomes.
+Use rustdoc from the matching checkout for signatures and examples. The
+[configuration and audit Wasm sample](../../../examples/configuration-audit-wasm/README.md)
+uses the portable revision API with the independent Audit feature.
 
 ## API reference and license
 

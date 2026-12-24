@@ -10,6 +10,7 @@ publish = false
 resolver = "3"
 
 [features]
+intake-configuration = ["yetlet/audit"]
 sdk-health = ["yetlet/health"]
 sdk-logging = ["yetlet/logging"]
 sdk-metrics = ["yetlet/metrics"]
