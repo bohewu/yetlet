@@ -67,6 +67,50 @@ without propagating or inventing correlation IDs. The request does not forward
 arbitrary incoming headers, `tracestate`, `baggage` or payloads. Trace IDs stay
 out of responses and metric labels.
 
+## Export traces to a local Collector
+
+The optional `otlp` feature sends traces to `http://127.0.0.1:14318/v1/traces`
+using OTLP/HTTP with binary protobuf. The sample still writes logs to stdout
+and serves metrics locally. Only this mode adds a `send` JSON event with the
+client span's IDs. The default build has no OTLP exporter.
+
+On a trusted Linux host with Docker and port 14318 free, start the pinned
+Collector 0.167.0 from the repository root. The [configuration](collector.yaml)
+binds only to loopback, disables internal metrics and prints detailed traces.
+
+```sh
+image=otel/opentelemetry-collector@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+docker run -d --rm --name yetlet-otel --network host \
+  -v "$PWD/examples/observability-sample/collector.yaml:/etc/otelcol/config.yaml:ro" "$image"
+docker logs yetlet-otel
+```
+
+Wait for the ready message. Use a clean OpenTelemetry environment. The sample
+rejects `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS`
+at startup to keep ambient credentials out of this local demo.
+
+```sh
+cargo run --locked -p yetlet-observability-sample --features otlp > sample.jsonl
+```
+
+Call `/work` once as above, then press Ctrl+C after the response and before
+the 30-second batch timer fires. The sample flushes the pending batch and
+prints flush and shutdown results and durations in microseconds on stderr.
+Compare the Collector's `front`, `send` and `worker` IDs with the corresponding
+`work`, `send` and `worker` log records, then stop the Collector.
+
+```sh
+docker logs yetlet-otel
+jq -c 'select(.trace_id) | {event, trace_id, span_id}' sample.jsonl
+docker stop yetlet-otel
+```
+
+Repeat with the Collector stopped. Work and health should still return 200.
+A failed final flush reports `trace flush failed` and exits nonzero after
+cleanup. An empty flush cannot reveal an earlier background delivery failure.
+See the [live verification record](OTLP-VERIFICATION.md) for measured limits,
+the stalled receiver case and the SDK adapter assessment.
+
 ## Dependency failure and recovery
 
 Stop the first run with Ctrl+C, then start the sample with the synthetic
@@ -117,8 +161,9 @@ exercise this timing deterministically.
 The [entry point](src/main.rs) owns the scoped tracing subscriber, event
 allowlist and stdout sink. The sink retains up to 64 records and 64 KiB of
 encoded payload, with a one-second operation budget. Capture is restricted to
-target `sample`, events `started`, `work`, `worker`, `draining` and
-`metrics_update_failed`, and the `outcome`, `trace_id` and `span_id` fields. The
+target `sample`, events `started`, `work`, `worker`, `draining`,
+`metrics_update_failed` and (with `otlp`) `send`, and the `outcome`, `trace_id`
+and `span_id` fields. The
 [metrics owner](src/metrics.rs) defines the finite schema, pairs active gauge
 updates even on cancellation, and caps output at 4 KiB per scrape. Collection
 failure returns HTTP 500 with `metrics unavailable`.
@@ -139,8 +184,9 @@ single atomic operation, captures the observation with a 1,000 ms TTL, and
 evaluates it with current Web Host admission. Liveness remains independent of
 the dependency. `HostGroup` owns Web Host startup and drain. The application
 keeps the probe and worker available through drain, awaits all three listeners
-and closes spans, then flushes and shuts down its provider within a cooperative
-one-second budget before shutting down the separately managed logging owner.
+and closes spans, then flushes its provider and gives shutdown any time
+remaining in a one-second budget. The OTLP batch processor has a separate
+five-second flush wait limit. The logging owner shuts down last.
 It reports log loss or incomplete shutdown through fixed diagnostics.
 
 All three listeners bind to `127.0.0.1` and use plain HTTP. Other local processes
@@ -191,10 +237,10 @@ inputs identified by source checksum manifest SHA256
   the `unavailable` outcome. Both exited 0 after SIGINT, both processes were
   absent, all six ports rebound and the private-input marker was absent.
 
-The qualification covers local native HTTP, trace correlation and process
+The original YT-323 qualification covers local native HTTP, trace correlation and process
 lifecycle with synthetic work and a stdout sink. External exporters/collectors,
 real dependencies, Windows, Browser/Wasm, CSP, production capacity and SDK
-publication remain outside this sample's verification.
+publication were outside that checkpoint.
 
 Previous YT-322 checkpoint at `f5fcf3afb72e9ee094844d387712b8d5fd65e13c`
 (2026-12-23, Ubuntu 26.04.1 x86_64,

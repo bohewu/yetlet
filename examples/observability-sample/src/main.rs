@@ -45,6 +45,8 @@ const LOG_POLICY: FieldPolicy = FieldPolicy {
     events: &[
         "started",
         "work",
+        #[cfg(feature = "otlp")]
+        "send",
         "worker",
         "draining",
         "metrics_update_failed",
@@ -109,6 +111,11 @@ async fn call_worker(client: &reqwest::Client, worker: SocketAddr, root: &Span) 
     };
     if let Ok(Some(value)) = outgoing_traceparent(&child, Destination::Approved) {
         request = request.header("traceparent", value);
+        #[cfg(feature = "otlp")]
+        if let Ok(ids) = yetlet::distributed_tracing::span_ids(&child) {
+            tracing::info!(target: "sample", parent: child.id(), event = "send",
+                trace_id = ids.trace_id.to_string(), span_id = ids.span_id.to_string());
+        }
     }
     request
         .send()
@@ -272,7 +279,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let stdout = SinkSpec::stdout("stdout", LOG_LIMITS);
     let (mut owner, layer, status) =
         Logging::prepare(identity, RecordLimits::default(), LOG_POLICY, vec![stdout])?;
+    #[cfg(not(feature = "otlp"))]
     let provider = traces::provider().build();
+    #[cfg(feature = "otlp")]
+    let provider = tokio::task::spawn_blocking(traces::local_otlp).await??;
     // All listeners run on this thread. Scope both layers through the last handler.
     let guard = tracing::subscriber::set_default(traces::subscriber(&provider, layer));
     let result = match owner.start_within(BUDGET) {
@@ -280,7 +290,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Poll::Ready(Err(_)) | Poll::Pending => Err("logging unavailable".into()),
     };
     drop(guard);
+    #[cfg(not(feature = "otlp"))]
     let trace_result = traces::finish(provider);
+    #[cfg(feature = "otlp")]
+    let trace_result = tokio::task::spawn_blocking(move || traces::finish(provider))
+        .await
+        .unwrap_or_else(|_| Err(io::Error::other("trace cleanup task failed")));
     match owner.shutdown_within(BUDGET) {
         ReleaseCompletion::Released(Ok(())) => {
             let sink = status.sinks()[0];

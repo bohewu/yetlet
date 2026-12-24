@@ -8,10 +8,15 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+otlp = ["dep:opentelemetry-otlp", "dep:otlp-http"]
+
 [dependencies]
 axum.workspace = true
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
+opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client"], optional = true }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace"] }
+otlp-http = { package = "reqwest", version = "0.13.1", default-features = false, features = ["blocking"], optional = true }
 reqwest = { version = "=0.12.28", default-features = false }
 tokio = { workspace = true, features = ["signal", "sync", "time"] }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }

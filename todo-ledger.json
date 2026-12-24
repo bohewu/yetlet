@@ -1203,6 +1203,104 @@
       "source": "docs/BACKLOG.md",
       "notes": "Priority P2; size S; milestone —. The [request ID guide](crates/yetlet/guides/request-id.md#forwarding-opaque-gateway-ids) recommends application-owned Tower middleware. A disposable Ubuntu x86_64 experiment at `120437f` (patch `458652a5569d`) passed 14 simulated loopback cases. The HTTPS origin saw no public IDs and received both accepted values byte-for-byte through a separately configured trusted listener; missing, duplicate and invalid IDs were omitted. The test simulated ingress without authenticating a gateway. All seven numeric provider tests passed. Documentation only; no SDK or sample default change.",
       "completed_at": "2026-12-12"
+    },
+    {
+      "id": "YT-317",
+      "summary": "Revisit audit event and replaceable sink design",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [
+        "YT-315",
+        "YT-118"
+      ],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "docs/YT-317-AUDIT-DESIGN.md",
+        "docs/YT-317-318-APPLICATION-CASES.md",
+        "docs/YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md",
+        "examples/configuration-audit-wasm/README.md"
+      ],
+      "notes": "Priority P2; size M; checkout-only native and Wasm structured audit events are accepted. Six public tests passed and the Wasm editor uses the same dependency-free values. Replaceable delivery awaits shared acknowledgment and recovery needs."
+    },
+    {
+      "id": "YT-318",
+      "summary": "Evaluate revision-aware typed configuration",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [
+        "YT-315"
+      ],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "docs/YT-318-CONFIGURATION-DESIGN.md",
+        "docs/YT-317-318-APPLICATION-CASES.md",
+        "docs/YT-318-SCOPED-REVISION-API-DESIGN.md",
+        "examples/configuration-audit-wasm/README.md"
+      ],
+      "notes": "Priority P2; size M; checkout-only native and Wasm scoped revision, typed intent, preview and conflict checks are accepted. Five public tests passed. Startup validation, approval, authority and persistence remain application-owned."
+    },
+    {
+      "id": "YT-319",
+      "summary": "Revisit optional OIDC integration",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [
+        "YT-315",
+        "YT-116"
+      ],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "crates/yetlet/guides/auth-oidc.md",
+        "crates/yetlet/guides/auth-oauth2.md"
+      ],
+      "notes": "Priority P2; size M; native OIDC/OAuth 2.0 source integrations were independently reviewed. At cff82cf, Ubuntu 26.04.1 x86_64 with Chrome 159.0.8154.112 exercised Keycloak 26.8.4 pushed authorization and Hydra v26.2.0 direct code login, refresh and logout; normal CSP diagnostics were clear. No deliberate blocking probe. WAF migration, authorization policy and production deployment remain separate."
+    },
+    {
+      "id": "YT-320",
+      "summary": "Evaluate reusable application-owned Admin UI patterns",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [
+        "YT-315"
+      ],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "docs/YT-320-ADMIN-UI-DESIGN.md"
+      ],
+      "notes": "Priority P2; size M; reviewed evaluation selected a private Board table helper for listing and history. At e95d61f, 22 native tests and JavaScript-disabled Chrome checks passed for both callers; independent implementation review passed. Dialogs and public SDK widgets remain deferred."
+    },
+    {
+      "id": "YT-321",
+      "summary": "Evaluate an optional management v1 consumer contract",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [
+        "YT-315",
+        "YT-312"
+      ],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "docs/YT-321-MANAGEMENT-CLIENT-DESIGN.md",
+        "docs/YT-321-HTTPS-ADAPTER-DESIGN.md"
+      ],
+      "notes": "Priority P2; size M; source-only scope. The reviewed portable decoder and native HTTPS reader passed 12 client, 9 provider and 7 transport tests. Console f185001 used SDK source 96e7dd3 on Ubuntu 26.04.1 x86_64 with Rust 1.99.0; all 54 native tests passed. Of 26 identical inputs, 14 outcomes matched and 12 had documented stricter rejections. Registry cutover, production use and deployment writes remain separate."
+    },
+    {
+      "id": "YT-323",
+      "summary": "Extend the observability sample with distributed tracing",
+      "status": "done",
+      "priority": "high",
+      "related_task_ids": [
+        "YT-316",
+        "YT-322"
+      ],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "examples/observability-sample/README.md",
+        "examples/observability-sample/OTLP-VERIFICATION.md",
+        "examples/observability-sample/collector.yaml"
+      ],
+      "notes": "Priority P1; size M; milestone unassigned. Existing checkout sample evidence covers loopback propagation, correlated structured logs, three native tests and healthy/dependency-down CLI runs; prior independent review passed. The local app-owned Collector verification is recorded in [OTLP-VERIFICATION.md](examples/observability-sample/OTLP-VERIFICATION.md); the sample tests passed. Remote Collector deployment, browser/CSP, Windows, production and publication remain separate."
     }
   ]
 }

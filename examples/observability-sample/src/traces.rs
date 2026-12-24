@@ -31,6 +31,47 @@ pub fn provider() -> TracerProviderBuilder {
         })
 }
 
+#[cfg(feature = "otlp")]
+pub fn local_otlp() -> io::Result<SdkTracerProvider> {
+    use opentelemetry_otlp::{
+        Protocol, RetryPolicy, SpanExporter, WithExportConfig, WithHttpConfig,
+    };
+    use opentelemetry_sdk::trace::{BatchConfigBuilder, BatchSpanProcessor};
+    use std::time::Duration;
+
+    // The upstream exporter merges environment headers even with an explicit endpoint.
+    if std::env::var_os("OTEL_EXPORTER_OTLP_HEADERS").is_some()
+        || std::env::var_os("OTEL_EXPORTER_OTLP_TRACES_HEADERS").is_some()
+    {
+        return Err(io::Error::other("unset OTLP headers for this local demo"));
+    }
+    let timeout = Duration::from_millis(400);
+    let client = otlp_http::blocking::Client::builder()
+        .no_proxy()
+        .redirect(otlp_http::redirect::Policy::none())
+        .retry(otlp_http::retry::never())
+        .timeout(timeout)
+        .build()
+        .map_err(|_| io::Error::other("OTLP HTTP client unavailable"))?;
+    let exporter = SpanExporter::builder()
+        .with_http()
+        .with_http_client(client)
+        .with_protocol(Protocol::HttpBinary)
+        .with_endpoint("http://127.0.0.1:14318/v1/traces")
+        .with_timeout(timeout)
+        .with_retry_policy(RetryPolicy::disabled())
+        .build()
+        .map_err(|_| io::Error::other("OTLP exporter unavailable"))?;
+    let batch = BatchConfigBuilder::default()
+        .with_max_queue_size(64)
+        .with_max_export_batch_size(64)
+        .with_scheduled_delay(Duration::from_secs(30))
+        .build();
+    Ok(provider()
+        .with_span_processor(BatchSpanProcessor::new(exporter, batch))
+        .build())
+}
+
 pub fn subscriber(
     provider: &SdkTracerProvider,
     logs: LoggingLayer,
@@ -71,7 +112,16 @@ pub fn server<'a>(
 pub fn finish(provider: SdkTracerProvider) -> io::Result<()> {
     let start = Instant::now();
     let flush = provider.force_flush();
-    let shutdown = provider.shutdown_with_timeout(BUDGET.saturating_sub(start.elapsed()));
+    let elapsed = start.elapsed();
+    let shutdown = provider.shutdown_with_timeout(BUDGET.saturating_sub(elapsed));
+    #[cfg(feature = "otlp")]
+    eprintln!(
+        "Trace flush_ok={} flush_us={} shutdown_ok={} shutdown_us={}",
+        flush.is_ok(),
+        elapsed.as_micros(),
+        shutdown.is_ok(),
+        (start.elapsed() - elapsed).as_micros()
+    );
     flush.map_err(|_| io::Error::other("trace flush failed"))?;
     shutdown.map_err(|_| io::Error::other("trace shutdown failed"))
 }

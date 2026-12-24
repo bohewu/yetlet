@@ -197,7 +197,7 @@ async fn public_restart_and_trusted_worker_correlate_logs_over_http() {
     let provider = traces::provider()
         .with_simple_exporter(Spans(spans))
         .build();
-    let (logs, records) = sync_channel(4);
+    let (logs, records) = sync_channel(5);
     let (mut owner, layer, _) = Logging::prepare(
         LogIdentity::new("sample", "local", "test").unwrap(),
         RecordLimits::default(),
@@ -293,7 +293,12 @@ async fn public_restart_and_trusted_worker_correlate_logs_over_http() {
             .iter()
             .all(|line| !line.contains("private_input") && !line.contains(&REMOTE[3..35]))
     );
-    for (event, span) in [("worker", worker), ("work", front)] {
+    for (event, span) in [
+        ("worker", worker),
+        ("work", front),
+        #[cfg(feature = "otlp")]
+        ("send", client),
+    ] {
         let record = lines
             .iter()
             .find(|line| line.contains(&format!(r#""event":"{event}""#)))
