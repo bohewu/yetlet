@@ -2,6 +2,20 @@
 
 **Source checkout only (YT-319).** Enable `auth-oauth2` for native `yetlet::auth::oauth2`. Choose Authorization Code with PKCE when a native application can launch a browser, device authorization when it cannot, or Client Credentials for a confidential service. A resource server validates Bearer tokens on selected Axum routes. These roles work independently of OIDC, HTML and Session. For interactive sign-in, see the [OIDC guide](auth-oidc.md). This checkout leaves the published reader edition unchanged.
 
+## Choose provider TLS trust
+
+Existing constructors use `yetlet::auth::ProviderTrust::Default`, with built-in roots plus an optional single certificate in `provider_ca_pem` (16 KiB maximum). To use only a private CA bundle, set that field to its PEM text and pass `ProviderTrust::ExclusivePem` as the final argument to the constructor for each role.
+
+| Role | Constructor |
+|---|---|
+| Authorization code | `AuthorizationCodeClient::new_with_trust(config, redirect_uri, secrets, trust)` |
+| Public loopback | `NativeCodeLoopbackClient::new_with_trust(config, callback_path, ipv6, trust)` |
+| Device grant | `DeviceAuthorizationClient::new_with_trust(config, secrets, revocation_endpoint, trust)` |
+| Service grant | `ClientCredentials::new_with_trust(config, secrets, revocation_endpoint, trust)` |
+| API validation | `ResourceServer::new_with_trust(config, secrets, mapping, trust)` |
+
+Await all except the public loopback constructor. Use `None` for an unused revocation endpoint and `ClaimMappingConfig::default()` for default API mapping. Exclusive trust requires a nonempty bundle of PEM CA certificates of at most 256 KiB total. Each must assert CA basic constraints and permit certificate signing if key usage is present. Invalid input fails setup. Provider calls use direct HTTPS with hostname verification, without proxy discovery or additional roots. This includes refresh, revocation, JWKS and introspection. Browser trust and the application's own API connection are configured separately.
+
 ## Authorize a native application in a browser
 
 Register a public native client with S256 PKCE and the loopback redirect `http://127.0.0.1/callback`. The provider must allow the port to vary. For IPv6 register `http://[::1]/callback` and add `--ipv6`. The [Code CLI](../examples/auth_oauth2_code.rs) binds an ephemeral port before opening the browser. It sends the same exact redirect URI at authorization and exchange. Keep client secrets out of native installations.

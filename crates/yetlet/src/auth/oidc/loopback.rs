@@ -15,7 +15,7 @@ pub struct NativeLoopbackConfig {
     pub callback_path: String,
     /// Bind [::1] instead of 127.0.0.1.
     pub ipv6: bool,
-    /// Optional additional trusted provider root certificate.
+    /// Provider root certificate or exclusive CA bundle, selected by [`ProviderTrust`].
     pub provider_ca_pem: Option<String>,
     pub endpoint_policy: OidcEndpointPolicy,
     /// Request offline_access with consent and retain an issued refresh grant.
@@ -73,6 +73,16 @@ impl NativeLoopbackClient {
         options: OidcOptions,
         mapping: OidcClaimOptions,
     ) -> Result<Self, OidcSetupError> {
+        Self::new_with_trust(config, options, mapping, ProviderTrust::Default)
+    }
+
+    /// Select TLS trust for the provider independently of the local HTTP callback.
+    pub fn new_with_trust(
+        config: NativeLoopbackConfig,
+        options: OidcOptions,
+        mapping: OidcClaimOptions,
+        trust: ProviderTrust,
+    ) -> Result<Self, OidcSetupError> {
         mapping.validate(&options, config.refresh_enabled)?;
         let options = options.normalize(config.refresh_enabled)?;
         let ip = if config.ipv6 {
@@ -92,8 +102,8 @@ impl NativeLoopbackClient {
         {
             return Err(InvalidConfiguration);
         }
-        let http =
-            NativeHttp::new(config.provider_ca_pem.as_deref()).map_err(|_| InvalidConfiguration)?;
+        let http = NativeHttp::new(config.provider_ca_pem.as_deref(), trust)
+            .map_err(|_| InvalidConfiguration)?;
         Ok(Self {
             config,
             options,
@@ -132,17 +142,19 @@ impl NativeLoopbackClient {
                     _ => Misconfigured,
                 })?;
             let start = provider.begin().await?;
-            let deadline = deadline.min(start.expires_at());
+            let deadline = deadline.min(start.callback_deadline());
             listener
                 .narrow_deadline(deadline)
                 .map_err(|_| Unavailable)?;
-            Ok(NativeLoopbackPending {
+            let pending = NativeLoopbackPending {
                 provider,
                 start,
                 deadline,
                 listener,
                 refresh_enabled: self.config.refresh_enabled,
-            })
+            };
+            pending.try_authorization_url()?;
+            Ok(pending)
         })
         .await
         .map_err(|_| Unavailable)?
@@ -159,9 +171,27 @@ pub struct NativeLoopbackPending {
 }
 
 impl NativeLoopbackPending {
-    /// Open this URL in the system browser without logging it or invoking a shell.
+    /// Unchecked URL for compatibility. Use [`Self::try_authorization_url`] at handoff.
     pub fn authorization_url(&self) -> &str {
         self.start.redirect_url()
+    }
+
+    /// Check immediately before opening the system browser. Never log this URL or invoke a shell.
+    pub fn try_authorization_url(&self) -> Result<&str, OidcRequestError> {
+        if Instant::now() >= self.deadline {
+            return Err(Unavailable);
+        }
+        self.start.try_redirect_url()
+    }
+
+    /// Deliver before the PAR reference or the overall operation expires.
+    pub fn delivery_deadline(&self) -> Instant {
+        self.deadline.min(self.start.delivery_deadline())
+    }
+
+    /// The entire operation, including callback and verification, must finish by this deadline.
+    pub fn callback_deadline(&self) -> Instant {
+        self.deadline
     }
 
     /// Wait for a single matching redirect and close the listener before exchange.

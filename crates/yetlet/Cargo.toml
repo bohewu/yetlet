@@ -35,8 +35,8 @@ request-id = ["web"]
 session = ["web", "dep:cookie", "dep:getrandom", "dep:subtle"]
 auth = ["dep:axum"]
 auth-session = ["auth", "session"]
-auth-oidc = ["auth-session", "html", "secrets", "dep:openidconnect", "dep:oauth2", "dep:base64", "dep:serde_json", "dep:hyper", "dep:hyper-util"]
-auth-oauth2 = ["auth", "secrets", "dep:oauth2", "dep:jsonwebtoken", "dep:serde", "dep:serde_json", "dep:tokio", "tokio/time", "dep:hyper", "dep:hyper-util", "dep:subtle"]
+auth-oidc = ["auth-session", "html", "secrets", "dep:openidconnect", "dep:oauth2", "dep:base64", "dep:serde_json", "dep:hyper", "dep:hyper-util", "dep:rustls", "dep:x509-parser"]
+auth-oauth2 = ["auth", "secrets", "dep:oauth2", "dep:jsonwebtoken", "dep:serde", "dep:serde_json", "dep:tokio", "tokio/time", "dep:hyper", "dep:hyper-util", "dep:subtle", "dep:rustls", "dep:x509-parser"]
 session-redis = ["web", "tokio/macros", "tokio/rt-multi-thread", "tokio/sync", "tokio/time", "dep:redis", "dep:serde", "dep:serde_json", "dep:getrandom", "dep:sha2", "dep:subtle"]
 session-redis-tls = ["session-redis", "redis/tokio-rustls-comp", "dep:rustls"]
 config = ["dep:serde", "dep:toml", "dep:dotenvy", "dep:libc"]
@@ -123,6 +123,10 @@ required-features = ["acme"]
 
 [[example]]
 name = "auth_oidc"
+required-features = ["auth-oidc", "config"]
+
+[[example]]
+name = "auth_oidc_provider"
 required-features = ["auth-oidc", "config"]
 
 [[example]]

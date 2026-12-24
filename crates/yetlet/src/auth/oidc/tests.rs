@@ -61,7 +61,7 @@ fn fixture_config(config: OidcConfig, mapper: Option<Arc<dyn AccountMapper>>) ->
             OidcClaimOptions::default(),
         )
         .unwrap(),
-        NativeHttp::new(None).unwrap(),
+        NativeHttp::new(None, ProviderTrust::Default).unwrap(),
         &serde_json::to_vec(&metadata).unwrap(),
     )
     .unwrap();
@@ -226,17 +226,44 @@ fn provider_ca_accepts_exactly_one_certificate() {
         .unwrap()
         .cert
         .pem();
-    assert!(NativeHttp::new(Some(&certificate)).is_ok());
+    assert!(NativeHttp::new(Some(&certificate), ProviderTrust::Default).is_ok());
     for invalid in [
         String::new(),
         "not a certificate".into(),
         format!("{certificate}{certificate}"),
     ] {
         assert!(matches!(
-            NativeHttp::new(Some(&invalid)),
+            NativeHttp::new(Some(&invalid), ProviderTrust::Default),
             Err(ClientError::InvalidConfiguration)
         ));
     }
+}
+
+#[tokio::test]
+async fn exclusive_trust_is_required_by_web_and_native_registrations() {
+    let secrets = crate::secrets::SettingsSecrets::new(
+        [("example-reference".into(), "fixture".into())].into(),
+    );
+    assert!(matches!(
+        Oidc::discover_with_trust(
+            config(),
+            &secrets,
+            OidcWebOptions::default(),
+            OidcClaimOptions::default(),
+            ProviderTrust::ExclusivePem
+        )
+        .await,
+        Err(OidcSetupError::InvalidConfiguration)
+    ));
+    assert!(matches!(
+        NativeLoopbackClient::new_with_trust(
+            NativeLoopbackConfig::new("https://idp.example/", "public"),
+            OidcOptions::default(),
+            OidcClaimOptions::default(),
+            ProviderTrust::ExclusivePem
+        ),
+        Err(OidcSetupError::InvalidConfiguration)
+    ));
 }
 
 #[tokio::test]

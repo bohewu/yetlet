@@ -345,7 +345,8 @@ async fn direct_login_optional_grant_and_cancelled_renewal() {
         config.refresh_enabled = enabled;
         let client = NativeLoopbackClient::new(config).unwrap();
         let pending = client.begin(WINDOW).await.unwrap();
-        let fields: BTreeMap<_, _> = Url::parse(pending.authorization_url())
+        assert_eq!(pending.delivery_deadline(), pending.callback_deadline());
+        let fields: BTreeMap<_, _> = Url::parse(pending.try_authorization_url().unwrap())
             .unwrap()
             .query_pairs()
             .into_owned()
@@ -408,6 +409,7 @@ async fn registration_policy_expiry_and_cancellation_close_the_port() {
             ),
             _ => {
                 tokio::time::sleep(window).await;
+                assert!(pending.try_authorization_url().is_err());
                 closed(&url).await;
                 assert!(pending.finish().await.is_err());
             }
@@ -417,9 +419,16 @@ async fn registration_policy_expiry_and_cancellation_close_the_port() {
     server.data.lock().unwrap().par["expires_in"] = json!(1);
     let pending = client.begin(WINDOW).await.unwrap();
     let fields = server.data.lock().unwrap().forms.last().unwrap().1.clone();
-    tokio::time::sleep(Duration::from_millis(1100)).await;
-    closed(&callback(&server, &fields)).await;
-    assert!(pending.finish().await.is_err());
+    assert!(pending.try_authorization_url().is_ok());
+    assert!(pending.delivery_deadline() < pending.callback_deadline());
+    server.data.lock().unwrap().token = token(&signing, claims(&server, &fields));
+    let url = callback(&server, &fields);
+    tokio::time::sleep_until(pending.delivery_deadline().into()).await;
+    assert!(pending.try_authorization_url().is_err());
+    let (login, reply) = tokio::join!(pending.finish(), browser().get(url.clone()).send());
+    assert_eq!(reply.unwrap().status(), StatusCode::OK);
+    assert_eq!(login.unwrap().identity().subject(), "local-user");
+    closed(&url).await;
     server.data.lock().unwrap().par["expires_in"] = json!(0);
     assert!(client.begin(WINDOW).await.is_err());
     server.data.lock().unwrap().metadata["token_endpoint_auth_methods_supported"] =

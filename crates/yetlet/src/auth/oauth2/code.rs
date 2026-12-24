@@ -71,6 +71,7 @@ impl Registration {
     fn new(
         config: AuthorizationCodeConfig,
         confidential: Option<(ClientId, ClientSecret, AuthType)>,
+        trust: ProviderTrust,
     ) -> Result<Arc<Self>, OAuth2Error> {
         let authorization = endpoint(&config.authorization_endpoint)?;
         let token = endpoint(&config.token_endpoint)?;
@@ -89,8 +90,8 @@ impl Registration {
             }
             (ClientId::new(config.client_id), None, AuthType::RequestBody)
         };
-        let http =
-            NativeHttp::new(config.provider_ca_pem.as_deref()).map_err(|_| InvalidConfiguration)?;
+        let http = NativeHttp::new(config.provider_ca_pem.as_deref(), trust)
+            .map_err(|_| InvalidConfiguration)?;
         let (client, revocation) = registered_client(
             &http,
             config.revocation_endpoint.as_deref(),
@@ -176,6 +177,16 @@ impl AuthorizationCodeClient {
         redirect_uri: String,
         secrets: &dyn SecretProvider,
     ) -> Result<Self, OAuth2Error> {
+        Self::new_with_trust(config, redirect_uri, secrets, ProviderTrust::Default).await
+    }
+
+    /// Select provider TLS trust for the fixed redirect registration.
+    pub async fn new_with_trust(
+        config: AuthorizationCodeConfig,
+        redirect_uri: String,
+        secrets: &dyn SecretProvider,
+        trust: ProviderTrust,
+    ) -> Result<Self, OAuth2Error> {
         let redirect = fixed_redirect(redirect_uri)?;
         let confidential = match &config.client_secret_ref {
             Some(reference) => Some(
@@ -190,7 +201,7 @@ impl AuthorizationCodeClient {
             None => None,
         };
         Ok(Self {
-            registration: Registration::new(config, confidential)?,
+            registration: Registration::new(config, confidential, trust)?,
             redirect,
         })
     }
@@ -310,11 +321,21 @@ impl NativeCodeLoopbackClient {
         callback_path: String,
         ipv6: bool,
     ) -> Result<Self, OAuth2Error> {
+        Self::new_with_trust(config, callback_path, ipv6, ProviderTrust::Default)
+    }
+
+    /// Select provider TLS trust independently of the local HTTP callback.
+    pub fn new_with_trust(
+        config: AuthorizationCodeConfig,
+        callback_path: String,
+        ipv6: bool,
+        trust: ProviderTrust,
+    ) -> Result<Self, OAuth2Error> {
         if !valid_callback_path(&callback_path) {
             return Err(InvalidConfiguration);
         }
         Ok(Self {
-            registration: Registration::new(config, None)?,
+            registration: Registration::new(config, None, trust)?,
             ip: if ipv6 {
                 Ipv6Addr::LOCALHOST.into()
             } else {

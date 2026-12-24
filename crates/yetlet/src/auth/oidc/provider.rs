@@ -10,7 +10,7 @@ use openidconnect::{
 };
 use openidconnect::{SubjectIdentifier, UserInfoError, core::CoreUserInfoClaims};
 use reqwest::Url;
-use std::sync::OnceLock;
+use std::{fmt::Write, sync::OnceLock};
 
 /// Additional scopes and provider operations. Defaults preserve ordinary OIDC sign-in.
 #[derive(Clone, Default, Deserialize)]
@@ -333,6 +333,7 @@ pub(super) struct RenewedExchange {
     pub(super) grant: RefreshGrant,
     pub(super) response: CoreTokenResponse,
     pub(super) started: Instant,
+    id_token_expires_at: Option<SystemTime>,
     pub(super) claims: Option<OidcClaims>,
 }
 
@@ -370,6 +371,7 @@ pub struct OidcProvider(Arc<Provider>);
 
 pub struct OidcStart {
     url: String,
+    delivery_deadline: Instant,
     transaction: OidcTransaction,
 }
 
@@ -390,10 +392,12 @@ pub struct OidcCallback {
     pub error: Option<String>,
 }
 
+/// An application-owned, server-side login. Keep it private to one local session.
 pub struct OidcLogin {
     pub(super) identity: VerifiedIdentity,
     pub(super) claims: OidcClaims,
     pub(super) credentials: Credentials,
+    refresh_provider: Option<OidcProvider>,
     revocation: Option<RevocationClient>,
     expires_at: SystemTime,
     pub(super) logout: Option<OidcLogout>,
@@ -416,22 +420,51 @@ pub struct OidcLogoutTransaction {
 }
 
 impl OidcStart {
+    /// Unchecked URL for compatibility. Use [`Self::try_redirect_url`] at handoff.
     pub fn redirect_url(&self) -> &str {
         &self.url
     }
+
+    /// Check immediately before redirecting. Only the provider can determine
+    /// whether a PAR reference actually reached it in time.
+    pub fn try_redirect_url(&self) -> Result<&str, OidcRequestError> {
+        if Instant::now() >= self.delivery_deadline {
+            return Err(InvalidRequest);
+        }
+        Ok(self.redirect_url())
+    }
+
+    /// Login state and nonce each use 32 independent random bytes encoded as
+    /// 43 unpadded base64url characters. Bind the browser separately.
     pub fn state(&self) -> &str {
         &self.transaction.state
     }
-    pub fn expires_at(&self) -> Instant {
+
+    /// Deliver before the PAR reference expires or the callback window ends,
+    /// whichever comes first. Direct authorization uses the callback deadline.
+    pub fn delivery_deadline(&self) -> Instant {
+        self.delivery_deadline
+    }
+
+    /// Accept the browser-bound callback before this five-minute deadline,
+    /// measured from authorization start. Keep any shorter local limits.
+    pub fn callback_deadline(&self) -> Instant {
         self.transaction.deadline
     }
+
+    /// Conservative alias for [`Self::delivery_deadline`]. Use
+    /// [`Self::callback_deadline`] for the pending transaction after handoff.
+    pub fn expires_at(&self) -> Instant {
+        self.delivery_deadline()
+    }
+
     pub fn into_transaction(self) -> OidcTransaction {
         self.transaction
     }
 }
 
 impl OidcLogin {
-    /// Verified identity and mapped login-time attributes, without a local tenant.
+    /// Verified identity and mapped attributes, without a local tenant.
     pub fn principal(&self) -> &Principal {
         &self.claims.principal
     }
@@ -439,6 +472,53 @@ impl OidcLogin {
     pub fn claims(&self) -> &OidcClaims {
         &self.claims
     }
+
+    /// Whether this login holds a grant for explicit renewal.
+    pub fn can_refresh(&self) -> bool {
+        self.credentials.refresh.is_some()
+    }
+
+    /// Suggested renewal time based on the access token lifetime, independent
+    /// of the ID token expiry and the application's local session deadline.
+    pub fn refresh_due_at(&self) -> Option<Instant> {
+        self.credentials.refresh.as_ref().map(|grant| grant.due)
+    }
+
+    /// Consume this login and renew through its original provider registration.
+    /// Atomically take the login from the live session before awaiting. Failure
+    /// or cancellation retires the grant, so require a new login. Before storing
+    /// the result, recheck the session and provider generation, local deadline,
+    /// identity binding and current account admission. Recheck authorization
+    /// separately, including when the configured claim policy retains snapshots.
+    pub async fn refresh(mut self) -> Result<Self, OidcRequestError> {
+        let provider = self
+            .refresh_provider
+            .as_ref()
+            .ok_or(OidcRequestError::Forbidden)?;
+        let grant = self
+            .credentials
+            .refresh
+            .take()
+            .ok_or(OidcRequestError::Forbidden)?;
+        let renewed = provider.renew(grant, self.claims.clone()).await?;
+        if let Some(expiry) = renewed.id_token_expires_at {
+            self.expires_at = expiry;
+            if let Some(logout) = &mut self.logout {
+                logout.hint = renewed
+                    .response
+                    .id_token()
+                    .expect("verified ID token")
+                    .to_string();
+            }
+        }
+        let outcome = provider.refresh_outcome(renewed)?;
+        self.credentials = outcome.credentials;
+        if let Some(claims) = outcome.claims {
+            self.claims = claims;
+        }
+        Ok(self)
+    }
+
     /// Consume this login even if a requested credential cannot be revoked.
     pub async fn revoke(self, target: RevocationTarget) -> RevocationReport {
         self.credentials
@@ -449,6 +529,10 @@ impl OidcLogin {
     pub fn identity(&self) -> &VerifiedIdentity {
         &self.identity
     }
+
+    /// Expiry of the most recently verified ID token. A renewal without an
+    /// ID token retains the previous expiry and logout hint. Claim snapshots
+    /// follow the configured source and refresh policy independently.
     pub fn expires_at(&self) -> SystemTime {
         self.expires_at
     }
@@ -461,6 +545,7 @@ impl OidcLogoutStart {
     pub fn redirect_url(&self) -> &str {
         &self.url
     }
+    /// Separate opaque state from 32 fresh random bytes, encoded as 64 lowercase hex characters.
     pub fn state(&self) -> &str {
         &self.transaction.state
     }
@@ -609,6 +694,24 @@ impl OidcProvider {
         options: OidcOptions,
         claim_options: OidcClaimOptions,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_trust(
+            config,
+            secrets,
+            options,
+            claim_options,
+            ProviderTrust::Default,
+        )
+        .await
+    }
+
+    /// Select provider TLS trust for discovery and all subsequent operations.
+    pub async fn discover_with_trust(
+        config: OidcProviderConfig,
+        secrets: &dyn SecretProvider,
+        options: OidcOptions,
+        claim_options: OidcClaimOptions,
+        trust: ProviderTrust,
+    ) -> Result<Self, OidcSetupError> {
         config.validate()?;
         claim_options.validate(&options, config.refresh_enabled)?;
         let options = options.normalize(config.refresh_enabled)?;
@@ -618,8 +721,8 @@ impl OidcProvider {
             .map_err(|_| OidcSetupError::SecretUnavailable)?
             .filter(|s| !s.expose_secret().is_empty())
             .ok_or(OidcSetupError::SecretUnavailable)?;
-        let http =
-            NativeHttp::new(config.provider_ca_pem.as_deref()).map_err(|_| InvalidConfiguration)?;
+        let http = NativeHttp::new(config.provider_ca_pem.as_deref(), trust)
+            .map_err(|_| InvalidConfiguration)?;
         let registration = Registration::confidential(
             config,
             ClientSecret::new(secret.expose_secret().to_owned()),
@@ -835,8 +938,8 @@ impl OidcProvider {
             .client
             .authorize_url(
                 CoreAuthenticationFlow::AuthorizationCode,
-                CsrfToken::new_random,
-                Nonce::new_random,
+                || CsrfToken::new_random_len(32),
+                || Nonce::new_random_len(32),
             )
             .set_pkce_challenge(challenge)
             .add_extra_param("response_mode", self.response_mode().as_str());
@@ -848,7 +951,8 @@ impl OidcProvider {
         };
         let (mut url, state, nonce) = request.url();
         let started = Instant::now();
-        let mut deadline = started + PENDING_TTL;
+        let deadline = started + PENDING_TTL;
+        let mut delivery_deadline = deadline;
         if let Some((endpoint, secret)) = &self.0.par {
             let authorization = self.0.client.auth_uri().url();
             // Static authorization endpoint parameters stay on that endpoint.
@@ -887,21 +991,19 @@ impl OidcProvider {
             {
                 return Err(InvalidRequest);
             }
-            deadline = deadline.min(
+            delivery_deadline = deadline.min(
                 started
                     .checked_add(Duration::from_secs(pushed.expires_in))
                     .ok_or(InvalidRequest)?,
             );
-            if Instant::now() >= deadline {
-                return Err(InvalidRequest);
-            }
             url = authorization.clone();
             url.query_pairs_mut()
                 .append_pair("client_id", client_id)
                 .append_pair("request_uri", &pushed.request_uri);
         }
-        Ok(OidcStart {
+        let start = OidcStart {
             url: url.into(),
+            delivery_deadline,
             transaction: OidcTransaction {
                 owner: self.0.clone(),
                 state: state.secret().clone(),
@@ -909,7 +1011,9 @@ impl OidcProvider {
                 verifier,
                 deadline,
             },
-        })
+        };
+        start.try_redirect_url()?;
+        Ok(start)
     }
 
     /// Consume the transaction, validate the response issuer and verify the exchanged ID token.
@@ -943,6 +1047,7 @@ impl OidcProvider {
                 refresh,
                 access: self.revocable_access(&response)?,
             },
+            refresh_provider: self.0.refresh_enabled.then(|| self.clone()),
             revocation: self.0.revocation.clone(),
             expires_at,
             logout,
@@ -1114,7 +1219,12 @@ impl OidcProvider {
             return Err(InvalidRequest);
         }
         let config = self.0.logout.as_ref().ok_or(InvalidRequest)?;
-        let state = CsrfToken::new_random().secret().clone();
+        let mut bytes = [0_u8; 32];
+        getrandom::getrandom(&mut bytes).map_err(|_| Unavailable)?;
+        let mut state = String::with_capacity(64);
+        for byte in bytes {
+            write!(state, "{byte:02x}").expect("writing to a String cannot fail");
+        }
         let mut url = config.endpoint.clone();
         url.query_pairs_mut()
             .append_pair("client_id", self.0.client.client_id().as_str())
@@ -1154,6 +1264,13 @@ impl OidcProvider {
         previous: OidcClaims,
     ) -> Result<RefreshOutcome, OidcRequestError> {
         let renewed = self.renew(grant, previous).await?;
+        self.refresh_outcome(renewed)
+    }
+
+    fn refresh_outcome(
+        &self,
+        renewed: RenewedExchange,
+    ) -> Result<RefreshOutcome, OidcRequestError> {
         Ok(RefreshOutcome {
             credentials: Credentials {
                 refresh: Some(renewed.grant),
@@ -1191,13 +1308,14 @@ impl OidcProvider {
         let (grant, id_token) = self
             .validate_refresh_response(grant, &response, started, started_seconds)
             .await?;
+        let id_token_expires_at = id_token.as_ref().map(|(_, expiry)| *expiry);
         let claims = if self.updates_claims_on_refresh() {
             let identity = &grant.original.identity;
             // Only the selected source changes, even if a new ID token also
             // accompanied the access token used for UserInfo.
             let (id_token, user_info) = match self.0.claim_mapping.source {
                 OidcClaimSource::IdToken => (
-                    id_token.ok_or(OidcRequestError::Forbidden)?,
+                    id_token.ok_or(OidcRequestError::Forbidden)?.0,
                     previous.user_info,
                 ),
                 OidcClaimSource::UserInfo => {
@@ -1219,6 +1337,7 @@ impl OidcProvider {
             grant,
             response,
             started,
+            id_token_expires_at,
             claims,
         })
     }
@@ -1229,9 +1348,9 @@ impl OidcProvider {
         response: &CoreTokenResponse,
         started: Instant,
         started_seconds: i64,
-    ) -> Result<(RefreshGrant, Option<VerifiedClaims>), OidcRequestError> {
+    ) -> Result<(RefreshGrant, Option<(VerifiedClaims, SystemTime)>), OidcRequestError> {
         let id_token = if response.id_token().is_some() {
-            let (refreshed, _, claims) = self
+            let (refreshed, expires_at, claims) = self
                 .verify_response(
                     response,
                     |nonce: Option<&Nonce>| grant.verify_nonce(nonce),
@@ -1242,7 +1361,7 @@ impl OidcProvider {
             grant
                 .original
                 .verify_refresh(&refreshed, started_seconds, unix_seconds()?)?;
-            Some(claims)
+            Some((claims, expires_at))
         } else {
             None
         };

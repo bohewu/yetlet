@@ -35,6 +35,16 @@ The Config Loader defaults to Production unless the profile is explicitly select
 
 The default settings are `mode = "verified_identity"`, `after_login = "/"`, `after_logout = "/auth/login"`, `session_cookie = "yetlet-oidc"`, `session_ttl_seconds = 1800` and `session_capacity = 1000`. The redirect destinations are fixed local paths; request input cannot select an external redirect. The trusted provider is selected and discovered at startup, and receives no app Session cookie.
 
+## Choose provider TLS trust
+
+Existing constructors use `yetlet::auth::ProviderTrust::Default`. They use built-in roots and allow one additional certificate in `provider_ca_pem` (up to 16 KiB). To trust only a private set of roots, put the complete PEM text in the same field and pass `ProviderTrust::ExclusivePem` as the last constructor argument. This selection belongs to the application. Adding several certificates alone does not enable it.
+
+- Use `OidcProvider::discover_with_trust(config, secrets, options, claim_options, trust)` for application-owned routes, or `Oidc::discover_with_trust` with Web options for the wrapper. With an account mapper use `Oidc::discover_with_mapper_and_trust(config, secrets, mapper, web_options, claim_options, trust)`.
+- For a public native client use `NativeLoopbackClient::new_with_trust(config, options, claim_options, trust)`.
+- Exclusive mode requires one or more PEM CA certificates within 256 KiB total. Include only certificate blocks separated by whitespace. Each certificate must assert CA basic constraints and permit certificate signing if it has key usage. A missing, empty or malformed bundle fails setup. Never include a private key.
+
+Exclusive mode uses direct HTTPS without proxy discovery or fallback to built-in roots. Hostname and certificate verification still apply to discovery and every provider request, including pushed requests, JWKS, exchange, UserInfo, refresh and revocation. Configure browser trust separately. To rotate roots, deploy both trusted CAs during the overlap, then remove the old one. Rebuild the registration and retire affected local Sessions whenever trust changes.
+
 ## Extra scopes and login attributes
 
 To request additional scopes and fetch UserInfo, add a separate table to the example settings. Register the requested scopes with the provider first.
@@ -139,7 +149,7 @@ Use distinct literal callback and logout-return paths on the same application or
 
 - **Client registration.** The default `auto` chooses `client_secret_basic` when advertised or when metadata is absent. It selects `client_secret_post` if only Post is supported among these methods. Choose either method explicitly to match a registration. Unsupported advertised combinations fail setup. An exchange failure never switches methods.
 - **Endpoint trust.** The default `trusted_discovery` allows the trusted issuer to designate other HTTPS origins. Choose `same_origin` to require the issuer's origin for all used endpoints and exclude endpoint queries. The issuer and endpoint configuration are startup trust decisions.
-- **Pushed authorization requests (PAR).** The client always uses an advertised PAR endpoint. The confidential server pushes the request and redirects with `client_id` and an opaque `request_uri`. The transaction expires by the shorter of the PAR lifetime and five minutes. Missing required PAR or failed PAR cannot fall back to a direct request. Direct authorization is available only when the endpoint is absent and neither metadata nor local settings require it. The local default is `require_par = false`.
+- **Pushed authorization requests (PAR).** The client always uses an advertised PAR endpoint. The confidential server pushes the request and redirects with `client_id` and an opaque `request_uri`. Deliver the redirect before the earlier of the PAR reference expiry and the five-minute callback deadline. A reference delivered in time can complete after its PAR lifetime. The independent callback window runs from authorization start and never extends on delivery. Providers and local Sessions can impose shorter limits. Missing required PAR or failed PAR cannot fall back to a direct request. Direct authorization is available only when the endpoint is absent and neither metadata nor local settings require it. The local default is `require_par = false`.
 - **Callback.** The default `query` accepts a GET bound to the pending Session. Selecting `form_post` accepts only a URL-encoded POST from the authorization endpoint origin, without query parameters. A missing or null Origin fails. The provider may use JavaScript to submit its form. Yetlet's own pages need none. Both modes bound input to 8192 bytes, consume the pending transaction once and check state and any returned issuer. The issuer parameter is mandatory when advertised.
 - **Cookies.** Keep the main HTTPS Session cookie Secure, HttpOnly and SameSite=Lax. On a cross-site POST the browser normally omits it. The wrapper instead binds a separate host-only `<session_cookie>-callback` cookie to the original pending Session. This opaque cookie is Secure, HttpOnly, SameSite=None, scoped to the callback path and valid for at most five minutes. Blocking that cookie prevents completion. Successful login rotates the main Session. A retired Session cannot be resumed.
 
@@ -223,6 +233,8 @@ The private OIDC Session is process-local and uses the existing Memory provider.
 
 An application such as a WAF that already owns pending requests, local Sessions and account admission can use `OidcProvider` directly. This is an integration option in the checkout. No WAF migration is included. Deserialize `OidcProviderConfig` with the same issuer, client ID, secret reference, callback and optional protocol settings above, excluding wrapper fields such as `mode`, `accounts`, local redirect targets and Session options. Choose `same_origin` for an issuer-only endpoint policy. Discover once with `OidcProvider::discover(config, secrets).await?` and keep that instance or its clones for the configuration generation.
 
+The SDK generates login state and nonce independently from 32 random bytes each, encoded as 43 unpadded base64url characters. Logout uses a separate 32 random bytes encoded as 64 lowercase hexadecimal characters. Treat these values as opaque and compare them exactly through the SDK. Direct sign-in sends state and nonce in the authorization request. With PAR the provider receives them over the back channel.
+
 The two operations below run in separate requests. The caller must persist the owned transaction privately before redirecting and atomically take it on a matching browser callback.
 
 ```rust
@@ -235,7 +247,8 @@ async fn start(provider: &OidcProvider)
     -> Result<(String, Instant, OidcTransaction), OidcRequestError>
 {
     let start = provider.begin().await?;
-    Ok((start.redirect_url().to_owned(), start.expires_at(), start.into_transaction()))
+    let redirect = start.try_redirect_url()?.to_owned();
+    Ok((redirect, start.callback_deadline(), start.into_transaction()))
 }
 
 async fn complete(
@@ -247,11 +260,24 @@ async fn complete(
 }
 ```
 
+Call `try_redirect_url()` immediately before handoff, without intervening asynchronous work. If a queue delays delivery, check `delivery_deadline()` again and discard expired starts. Only the provider knows when the browser arrived. For compatibility, `redirect_url()` remains unchecked and `expires_at()` aliases the earlier delivery deadline. Use `callback_deadline()` for the pending record. Direct requests have equal deadlines.
+
 1. Validate local authority and CSRF before starting. Bind the transaction to the browser, active Session, deadline and configuration generation. If indexing by `start.state()`, also require an independent browser binding. Send only the redirect to the browser. Use `response_mode()` and `authorization_origin()` to enforce the selected callback method and origin policy.
 2. Check authority, encoding, sizes, duplicate fields and browser binding before constructing `OidcCallback { state, code, iss, error }`. Consume the matching pending entry once before exchange. After completion, check that the Session and generation remain live. Use `login.identity().issuer()` and `login.identity().subject()` for admission. Apply your own Session lifetime cap using the verified ID-token expiration from `login.expires_at()`. Rotate the Session and check resource permissions independently.
 3. If using provider logout, retain the optional `login.into_logout()` result privately. Retire local authority after CSRF verification before calling `provider.begin_logout(artifact)`. Bind its `into_transaction()` to a separate one-shot browser record with the supplied deadline before redirecting to `redirect_url()`. Use `logout_origin()` for the trusted form action. Consume the bound return once and call `provider.finish_logout(transaction, state)`. Only redirect to your fixed local destination.
 
 To select scopes, UserInfo or revocation, call `OidcProvider::discover_with_options(config, secrets, options)` with `OidcOptions`. If `revocation_enabled` is true, you can retire local authority and consume the login with `login.revoke(RevocationTarget::Both).await` instead of consuming it with `into_logout()`. Import `RevocationTarget` from `yetlet::auth`. The provider creates no local Session and exposes no access or refresh credential. Use the built-in wrapper for automatic refresh or the independent [OAuth 2.0 guide](auth-oauth2.md) for service calls and Bearer-protected APIs.
+
+### Renew an application-owned login
+
+The [provider example](../examples/auth_oidc_provider.rs) uses an application-owned Memory Session, one fixed provider generation and an exact issuer and subject allowlist. Follow the [Keycloak steps](../examples/keycloak/README.md#renew-an-application-owned-login) to exercise its manual **Refresh** action.
+
+1. Enable `refresh_enabled` on the registration and retain the complete `OidcLogin` privately after admission. Check `can_refresh()` before offering renewal. With refresh disabled it returns false, `refresh_due_at()` returns `None` and calling `refresh()` consumes the login and fails.
+2. For scheduled renewal compare `Instant::now()` with `refresh_due_at()`. This is a suggested time based on the access-token lifetime. Enforce your own absolute Session deadline and ID-token expiry policy separately. The example allows an earlier manual renewal and requires a current ID token.
+3. Verify the request and atomically take the sole login from the live Session. Release the store lock before `let renewed = login.refresh().await?;`. The original provider performs the exchange. Failure or cancellation leaves the Session without a login. Require fresh sign-in and never retry the consumed grant.
+4. Before committing, recheck the same live Session and provider generation, deadlines, exact identity and current account admission. Discard late results after logout, replacement or expiry. The example rotates on sign-in and logout, checks the original Session on commit and replaces the provider and store together at restart. Recheck business permissions separately.
+
+Read `renewed.identity()`, `principal()`, `claims()` and `expires_at()` without accessing raw credentials. A verified replacement ID token updates the expiry and any configured logout hint. If omitted, the previous expiry and hint remain unchanged. The default `login_snapshot` retains the original attributes even with a replacement token. The `on_refresh` policy requires a fresh observation from the selected source as described above. A replacement refresh token supersedes the prior one, and omission retains the existing one. Explicit revocation and provider logout each consume the login, so choose the required operation after retiring local authority.
 
 ## Optional provider grant refresh
 
@@ -288,7 +314,7 @@ cargo run --locked -p yetlet --features auth-oidc --example auth_oidc_loopback -
 
 The example passes the authorization URL as one argument to `xdg-open`. Use `--browser PROGRAM` to select a trusted browser executable or system opener, such as `/usr/bin/open` on macOS. Supply only the executable path, without shell commands or extra arguments. Keep the URL private, including browser history and local process arguments. For a private HTTPS issuer, set `YT_OIDC_PROVIDER_CA` to the path of a trusted PEM root certificate. Configure browser trust separately.
 
-Sign in and approve the request in the browser. The plain callback page acknowledges receipt only. Check the terminal for the verified issuer and subject after state, issuer, PKCE and ID-token verification including the nonce. The listener closes on the matching callback, cancellation or expiry. Press Ctrl-C to cancel. The default 180-second limit covers discovery through sign-in verification. Use `--timeout-seconds 1..300` to select another limit. This limit includes an opted-in UserInfo request. A shorter provider PAR deadline also closes an idle listener. Subsequent renewal and revocation have their own request timeouts. Denial and timeout exit with an error. Timeout shares the service-unavailable error. Close the tab and start again for a fresh transaction.
+Sign in and approve the request in the browser. The plain callback page acknowledges receipt only. Check the terminal for the verified issuer and subject after state, issuer, PKCE and ID-token verification including the nonce. The listener closes on the matching callback, cancellation or expiry. Press Ctrl-C to cancel. The default 180-second limit covers discovery through sign-in verification. Use `--timeout-seconds 1..300` to select another limit. This limit includes an opted-in UserInfo request. Use `try_authorization_url()` immediately before opening the browser. The PAR delivery deadline limits this handoff. Once delivered, the listener waits until the independent callback deadline, bounded by the overall operation timeout. Subsequent renewal and revocation have their own request timeouts. Denial and timeout exit with an error. Timeout shares the service-unavailable error. Close the tab and start again for a fresh transaction.
 
 Add `--refresh-once` to request `offline_access` with consent and try one immediate renewal. Enable the refresh grant at the provider for this option. If no refresh grant is issued, sign-in still succeeds and the example reports that another sign-in will be needed. A successful renewal preserves the verified issuer and subject. A returned ID token must verify against the original binding. An ID token is required for `on_refresh` mapping from that source. The client retains a replacement refresh token when issued. A failed or cancelled exchange retires the credentials. Sign in again to recover.
 

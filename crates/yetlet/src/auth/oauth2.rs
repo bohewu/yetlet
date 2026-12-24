@@ -4,8 +4,8 @@
 //! API destinations and authorizes each action using its own current policy.
 use super::{
     Authenticated, Authentication, ClaimMapping, ClaimMappingConfig, ClaimSource, ClientAuthMethod,
-    MAX_ISSUER_BYTES, Principal, ResolveFuture, RevocationReport, RevocationTarget, VerifiedClaims,
-    authenticate,
+    MAX_ISSUER_BYTES, Principal, ProviderTrust, ResolveFuture, RevocationReport, RevocationTarget,
+    VerifiedClaims, authenticate,
     claims::ClaimObject,
     oauth_client::{
         ClientError, NativeHttp, RevocationClient, normalize_scopes, parse_claim_object,
@@ -284,10 +284,20 @@ impl ClientCredentials {
         secrets: &dyn SecretProvider,
         revocation_endpoint: Option<String>,
     ) -> Result<Self, OAuth2Error> {
+        Self::new_with_trust(config, secrets, revocation_endpoint, ProviderTrust::Default).await
+    }
+
+    /// Select provider TLS trust for grants and optional revocation.
+    pub async fn new_with_trust(
+        config: ClientCredentialsConfig,
+        secrets: &dyn SecretProvider,
+        revocation_endpoint: Option<String>,
+        trust: ProviderTrust,
+    ) -> Result<Self, OAuth2Error> {
         let url = endpoint(&config.token_endpoint)?;
         let scopes = normalize_scopes(&config.scopes).map_err(|_| InvalidConfiguration)?;
-        let http =
-            NativeHttp::new(config.provider_ca_pem.as_deref()).map_err(|_| InvalidConfiguration)?;
+        let http = NativeHttp::new(config.provider_ca_pem.as_deref(), trust)
+            .map_err(|_| InvalidConfiguration)?;
         let (id, secret, auth) = credentials(
             config.client_id,
             config.client_secret_ref,
@@ -480,12 +490,22 @@ impl ResourceServer {
         secrets: &dyn SecretProvider,
         mapping: ClaimMappingConfig,
     ) -> Result<Self, OAuth2Error> {
+        Self::new_with_trust(config, secrets, mapping, ProviderTrust::Default).await
+    }
+
+    /// Select provider TLS trust for JWKS or introspection requests.
+    pub async fn new_with_trust(
+        config: ResourceServerConfig,
+        secrets: &dyn SecretProvider,
+        mapping: ClaimMappingConfig,
+        trust: ProviderTrust,
+    ) -> Result<Self, OAuth2Error> {
         mapping.validate().map_err(|_| InvalidConfiguration)?;
         if !valid(&config.issuer, MAX_ISSUER_BYTES) || !valid(&config.audience, MAX_AUDIENCE) {
             return Err(InvalidConfiguration);
         }
-        let http =
-            NativeHttp::new(config.provider_ca_pem.as_deref()).map_err(|_| InvalidConfiguration)?;
+        let http = NativeHttp::new(config.provider_ca_pem.as_deref(), trust)
+            .map_err(|_| InvalidConfiguration)?;
         let validator = match config.validation {
             AccessTokenValidation::Jwt { jwks_uri } => {
                 jwt::require_provider()?;

@@ -178,11 +178,65 @@ impl fmt::Display for ClientError {
 }
 impl std::error::Error for ClientError {}
 
+/// Select TLS trust for every provider request made by a registration.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderTrust {
+    /// Built-in roots plus the optional single certificate in `provider_ca_pem` (16 KiB).
+    #[default]
+    Default,
+    /// Direct HTTPS using only the CA certificates in `provider_ca_pem`.
+    /// Requires a nonempty PEM bundle of at most 256 KiB. Each certificate must
+    /// assert CA basic constraints and allow certificate signing if key usage is set.
+    ExclusivePem,
+}
+
+fn exclusive_roots(pem: &str) -> Result<rustls::RootCertStore, ClientError> {
+    use ClientError::InvalidConfiguration;
+    if pem.len() > 256 * 1024 {
+        return Err(InvalidConfiguration);
+    }
+    let mut input = pem.trim_ascii();
+    let mut roots = rustls::RootCertStore::empty();
+    while !input.is_empty() {
+        // The PEM parser tolerates unrelated text and mismatched end labels.
+        // Require a complete certificate at each position in the bundle.
+        let (rest, block) =
+            x509_parser::pem::parse_x509_pem(input.as_bytes()).map_err(|_| InvalidConfiguration)?;
+        let (consumed, remaining) = input.split_at(input.len() - rest.len());
+        let mut lines = consumed.lines();
+        if lines.next() != Some("-----BEGIN CERTIFICATE-----")
+            || lines.next_back() != Some("-----END CERTIFICATE-----")
+        {
+            return Err(InvalidConfiguration);
+        }
+        let (trailing, cert) = x509_parser::parse_x509_certificate(&block.contents)
+            .map_err(|_| InvalidConfiguration)?;
+        if !trailing.is_empty()
+            || !cert.is_ca()
+            || cert
+                .key_usage()
+                .map_err(|_| InvalidConfiguration)?
+                .is_some_and(|usage| !usage.value.key_cert_sign())
+        {
+            return Err(InvalidConfiguration);
+        }
+        roots
+            .add(block.contents.into())
+            .map_err(|_| InvalidConfiguration)?;
+        input = remaining.trim_ascii_start();
+    }
+    if roots.is_empty() {
+        return Err(InvalidConfiguration);
+    }
+    Ok(roots)
+}
+
 #[derive(Clone)]
 pub(crate) struct NativeHttp(reqwest::Client);
 
 impl NativeHttp {
-    pub(crate) fn new(ca_pem: Option<&str>) -> Result<Self, ClientError> {
+    pub(crate) fn new(ca_pem: Option<&str>, trust: ProviderTrust) -> Result<Self, ClientError> {
         let mut builder = reqwest::Client::builder()
             .use_rustls_tls()
             .https_only(true)
@@ -190,7 +244,18 @@ impl NativeHttp {
             .retry(reqwest::retry::never())
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(15));
-        if let Some(pem) = ca_pem {
+        if trust == ProviderTrust::ExclusivePem {
+            let roots = exclusive_roots(ca_pem.ok_or(ClientError::InvalidConfiguration)?)?;
+            let provider = rustls::crypto::CryptoProvider::get_default()
+                .cloned()
+                .unwrap_or_else(|| std::sync::Arc::new(rustls::crypto::ring::default_provider()));
+            let tls = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .map_err(|_| ClientError::InvalidConfiguration)?
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            builder = builder.no_proxy().use_preconfigured_tls(tls);
+        } else if let Some(pem) = ca_pem {
             if pem.len() > 16 * 1024 {
                 return Err(ClientError::InvalidConfiguration);
             }
@@ -357,8 +422,8 @@ mod tests {
 
     #[tokio::test]
     async fn transport_rejects_invalid_trust_and_plaintext() {
-        assert!(NativeHttp::new(Some("invalid")).is_err());
-        let http = NativeHttp::new(None).unwrap();
+        assert!(NativeHttp::new(Some("invalid"), ProviderTrust::Default).is_err());
+        let http = NativeHttp::new(None, ProviderTrust::Default).unwrap();
         let request = http::Request::get("http://provider.invalid")
             .body(Vec::new())
             .unwrap();
@@ -366,6 +431,109 @@ mod tests {
             http.call(request).await.unwrap_err(),
             ClientError::InvalidConfiguration
         );
+    }
+
+    fn test_ca() -> rcgen::CertifiedIssuer<'static, rcgen::KeyPair> {
+        let mut params = rcgen::CertificateParams::default();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        rcgen::CertifiedIssuer::self_signed(params, rcgen::KeyPair::generate().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn exclusive_trust_requires_a_complete_ca_bundle() {
+        let ca = test_ca().pem();
+        let leaf = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        for invalid in [
+            None,
+            Some(String::new()),
+            Some(" ".repeat(256 * 1024 + 1) + &ca),
+            Some(leaf.cert.pem()),
+            Some(format!("{ca}{}", leaf.signing_key.serialize_pem())),
+            Some(format!("{ca}not a certificate")),
+            Some(ca.replace("END CERTIFICATE", "END PUBLIC KEY")),
+            Some(format!(
+                "{ca}-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----"
+            )),
+            Some(format!("{ca}-----BEGIN CERTIFICATE-----\n!")),
+        ] {
+            assert!(matches!(
+                NativeHttp::new(invalid.as_deref(), ProviderTrust::ExclusivePem),
+                Err(ClientError::InvalidConfiguration)
+            ));
+        }
+    }
+
+    #[cfg(feature = "web-tls")]
+    #[tokio::test]
+    async fn exclusive_trust_limits_rollover_roots_and_checks_hostnames() {
+        use crate::{
+            HostGroup,
+            composition::StartStatus,
+            web::{WebDriver, WebHost, WebTls},
+        };
+        use axum::{Router, routing::get};
+        use std::future::poll_fn;
+
+        let (first, second, other) = (test_ca(), test_ca(), test_ca());
+        let pem = format!("{}{}", first.pem(), second.pem());
+        // The entire rustls root store supplied to the client contains just these two anchors.
+        assert_eq!(exclusive_roots(&pem).unwrap().len(), 2);
+        let client = NativeHttp::new(Some(&pem), ProviderTrust::ExclusivePem).unwrap();
+        let request = |url| http::Request::get(url).body(Vec::new()).unwrap();
+        assert_eq!(
+            client
+                .send(request("http://127.0.0.1/".to_owned()))
+                .await
+                .unwrap_err(),
+            ClientError::InvalidConfiguration
+        );
+        for (ca, hostname, trusted) in [
+            (&first, "127.0.0.1", true),
+            (&second, "127.0.0.1", true),
+            (&other, "127.0.0.1", false),
+            (&first, "other.example", false),
+        ] {
+            let key = rcgen::KeyPair::generate().unwrap();
+            let cert = rcgen::CertificateParams::new(vec![hostname.into()])
+                .unwrap()
+                .signed_by(&key, ca)
+                .unwrap();
+            let tls = WebTls::fixed(cert.pem().as_bytes(), key.serialize_pem().as_bytes()).unwrap();
+            let web = WebHost::new(Router::new().route("/", get(|| async { "ok" })))
+                .with_tls(tls)
+                .with_driver(WebDriver::CallerRuntime)
+                .with_address("127.0.0.1:0");
+            let handle = web.handle();
+            let mut group = HostGroup::new().with_host(web).build().unwrap();
+            let stop = group.shutdown_handle();
+            assert_eq!(
+                poll_fn(|cx| group.poll_start(cx)).await,
+                StartStatus::Running
+            );
+            let address = handle.local_addr().unwrap();
+            let exchange = async {
+                let url = format!("https://{address}/");
+                if std::ptr::eq(ca, &other) {
+                    let default =
+                        NativeHttp::new(Some(&other.pem()), ProviderTrust::Default).unwrap();
+                    assert_eq!(
+                        default.send(request(url.clone())).await.unwrap().body(),
+                        b"ok"
+                    );
+                }
+                let result = client.send(request(url)).await;
+                if trusted {
+                    assert_eq!(result.unwrap().body(), b"ok");
+                } else {
+                    assert_eq!(result.unwrap_err(), ClientError::Unavailable);
+                }
+                stop.request_shutdown();
+            };
+            let (result, ()) = tokio::join!(group.run_async(), exchange);
+            result.unwrap();
+            assert!(!handle.is_admitting() && !handle.is_ready());
+            std::net::TcpListener::bind(address).unwrap();
+        }
     }
 
     #[cfg(feature = "auth-oidc")]
@@ -483,7 +651,7 @@ mod tests {
         ] {
             assert!(
                 RevocationClient::new(
-                    NativeHttp::new(None).unwrap(),
+                    NativeHttp::new(None, ProviderTrust::Default).unwrap(),
                     Url::parse(endpoint).unwrap(),
                     ClientId::new("id".into()),
                     None,
@@ -567,12 +735,15 @@ mod tests {
                     )
                     .unwrap()
                 };
-                let http = NativeHttp::new(Some(&pem)).unwrap();
+                let http = NativeHttp::new(Some(&pem), ProviderTrust::Default).unwrap();
                 let public = register(http.clone(), None, AuthType::BasicAuth);
                 let basic = register(http.clone(), Some("fixture"), AuthType::BasicAuth);
                 let post = register(http, Some("fixture"), AuthType::RequestBody);
-                let untrusted =
-                    register(NativeHttp::new(None).unwrap(), None, AuthType::RequestBody);
+                let untrusted = register(
+                    NativeHttp::new(None, ProviderTrust::Default).unwrap(),
+                    None,
+                    AuthType::RequestBody,
+                );
                 let access = AccessToken::new(oauth2::CsrfToken::new_random().into_secret());
                 let refresh = RefreshToken::new(oauth2::CsrfToken::new_random().into_secret());
                 let submit = async |client: &RevocationClient, target| {

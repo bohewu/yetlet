@@ -3,7 +3,7 @@
 use super::{
     Authenticated, Authentication, ClaimMapping, ClaimSource, ClientAuthMethod,
     InvalidAuthenticationInput, MAX_ISSUER_BYTES, MAX_SUBJECT_BYTES, MAX_TENANT_BYTES, Principal,
-    ResolveFuture, RevocationReport, RevocationTarget, VerifiedClaims, authenticate,
+    ProviderTrust, ResolveFuture, RevocationReport, RevocationTarget, VerifiedClaims, authenticate,
     oauth_client::{
         ClientError, NativeHttp, RevocationClient, normalize_scopes, par_form, parse_claim_object,
         revoke_credentials, select_client_auth,
@@ -680,11 +680,22 @@ impl Oidc {
         options: OidcWebOptions,
         mapping: OidcClaimOptions,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_trust(config, secrets, options, mapping, ProviderTrust::Default).await
+    }
+
+    /// Select provider TLS trust for verified identity or static account mapping.
+    pub async fn discover_with_trust(
+        config: OidcConfig,
+        secrets: &dyn SecretProvider,
+        options: OidcWebOptions,
+        mapping: OidcClaimOptions,
+        trust: ProviderTrust,
+    ) -> Result<Self, OidcSetupError> {
         if config.mode == OidcMode::VerifiedIdentity {
             if !config.accounts.is_empty() {
                 return Err(OidcSetupError::InvalidConfiguration);
             }
-            return Self::configure(config, secrets, None, options, mapping).await;
+            return Self::configure(config, secrets, None, options, mapping, trust).await;
         }
         let mut accounts = BTreeMap::new();
         for mapping in &config.accounts {
@@ -702,6 +713,7 @@ impl Oidc {
             Some(Arc::new(StaticAccounts(accounts))),
             options,
             mapping,
+            trust,
         )
         .await
     }
@@ -759,10 +771,30 @@ impl Oidc {
         options: OidcWebOptions,
         mapping: OidcClaimOptions,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_mapper_and_trust(
+            config,
+            secrets,
+            mapper,
+            options,
+            mapping,
+            ProviderTrust::Default,
+        )
+        .await
+    }
+
+    /// Select provider TLS trust with an application-owned account mapper.
+    pub async fn discover_with_mapper_and_trust(
+        config: OidcConfig,
+        secrets: &dyn SecretProvider,
+        mapper: Arc<dyn AccountMapper>,
+        options: OidcWebOptions,
+        mapping: OidcClaimOptions,
+        trust: ProviderTrust,
+    ) -> Result<Self, OidcSetupError> {
         if config.mode != OidcMode::Mapped || !config.accounts.is_empty() {
             return Err(OidcSetupError::InvalidConfiguration);
         }
-        Self::configure(config, secrets, Some(mapper), options, mapping).await
+        Self::configure(config, secrets, Some(mapper), options, mapping, trust).await
     }
 
     async fn configure(
@@ -771,14 +803,16 @@ impl Oidc {
         mapper: Option<Arc<dyn AccountMapper>>,
         mut options: OidcWebOptions,
         mapping: OidcClaimOptions,
+        trust: ProviderTrust,
     ) -> Result<Self, OidcSetupError> {
         let validated = config.validate()?;
         options.provider.revocation_enabled |= options.revoke_on_logout.is_some();
-        let provider = OidcProvider::discover_with_claim_options(
+        let provider = OidcProvider::discover_with_trust(
             validated.provider,
             secrets,
             options.provider,
             mapping,
+            trust,
         )
         .await?;
         let form_csp = |origin: &str| {
@@ -1232,14 +1266,13 @@ async fn begin(
 ) -> Result<Response, OidcRequestError> {
     require_csrf(&session, form)?;
     let start = oidc.0.provider.begin().await?;
-    let url = start.redirect_url().to_owned();
-    let deadline = start.expires_at();
+    let mut response = Redirect::to(start.try_redirect_url()?).into_response();
+    let deadline = start.callback_deadline();
     let pending = Arc::new(std::sync::Mutex::new(Some(start.into_transaction())));
     session.replace_and_rotate(SessionState {
         pending: Some(pending.clone()),
         ..Default::default()
     })?;
-    let mut response = Redirect::to(&url).into_response();
     if let Some(callbacks) = &oidc.0.callbacks {
         let cookie = callbacks
             .insert(deadline, session, |handle| handle.read().is_ok())

@@ -152,6 +152,50 @@ The same pointer works for introspection when that profile includes the
 client role and the service account has the role in scope. See the
 [OIDC guide](../../guides/auth-oidc.md) for source and renewal requirements.
 
+## Renew an application-owned login
+
+Stop the Web example first. The [provider example](../auth_oidc_provider.rs)
+uses the same Keycloak client, callback and synthetic user. It owns the
+pending transaction and grant in a 15-minute Memory Session. It requires
+PAR and trusts only the CA certificates in `provider_ca_pem`. Choose the
+reader's exact user ID in **Users → reader** and prepare a separate copy
+of the [provider settings](provider.toml).
+
+```bash
+read -rp 'Reader ID: ' reader_id
+python3 - "$sample" "$demo" "$reader_id" <<'PYTHON'
+from pathlib import Path
+import json, sys
+sample, demo = map(Path, sys.argv[1:3])
+settings = (sample / "provider.toml").read_text()
+settings = settings.replace('"replace-with-reader-id"', json.dumps(sys.argv[3]))
+ca = (demo / "ca.pem").read_text()
+settings = settings.replace("[oidc]", '[oidc]\nprovider_ca_pem = """' + ca + '"""')
+target = demo / "provider"
+target.mkdir()
+(target / "base.toml").write_text(settings)
+(target / "development.toml").touch()
+PYTHON
+read -rsp 'Web client secret: ' YT_OIDC_CLIENT_SECRET
+echo
+YT_OIDC_CLIENT_SECRET="$YT_OIDC_CLIENT_SECRET" YT_OIDC_APP_ENVIRONMENT=Development \
+  cargo run --locked -p yetlet --features auth-oidc,config --example auth_oidc_provider -- "$demo/provider"
+unset YT_OIDC_CLIENT_SECRET
+```
+
+For a CA rollover, include both trusted public CA blocks in that multiline
+field before starting. Configure browser trust separately. Use a fresh
+private window and open [the application](http://127.0.0.1:3012/).
+Select **Sign in** and approve offline access. Change the reader's first
+name and select **Refresh** before the current ID token expires. With the
+short demo lifetime, make the change promptly. Expect the new name, the
+same subject and a refresh count of one. Revoke the offline grant as above
+and select **Refresh** again. Expect 403 and **Sign in** on revisiting
+the application. After signing in again, select **Sign out** for local
+logout and stop the process. The [OIDC guide](../../guides/auth-oidc.md#renew-an-application-owned-login)
+explains the ownership and deadline checks. Provider logout requires a
+separate HTTPS registration and a trusted HTTPS listener.
+
 ## Optional service request
 
 1. In the **yetlet** realm create an OpenID Connect client scope named

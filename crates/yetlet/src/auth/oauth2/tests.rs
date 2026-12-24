@@ -27,6 +27,11 @@ async fn trust_and_secret_are_fixed_at_setup() {
         ClientCredentials::new(parse(), &SettingsSecrets::new(Default::default())).await,
         Err(SecretUnavailable)
     ));
+    assert!(matches!(
+        ClientCredentials::new_with_trust(parse(), &secrets(), None, ProviderTrust::ExclusivePem)
+            .await,
+        Err(InvalidConfiguration)
+    ));
     let mut invalid = parse();
     invalid.scopes = vec!["one two".into()];
     assert!(matches!(
@@ -57,6 +62,16 @@ async fn invalid_mapping_is_rejected_before_introspection_secret_lookup() {
             "client_id":"service","client_secret_ref":"reference"}
     });
     let parse = || serde_json::from_value(config.clone()).unwrap();
+    assert!(matches!(
+        ResourceServer::new_with_trust(
+            parse(),
+            &NoLookup,
+            ClaimMappingConfig::default(),
+            ProviderTrust::ExclusivePem
+        )
+        .await,
+        Err(InvalidConfiguration)
+    ));
     let mapping = ClaimMapping {
         roles_claim: Some(" ".into()),
         ..Default::default()

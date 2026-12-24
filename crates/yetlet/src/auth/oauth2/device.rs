@@ -105,11 +105,21 @@ impl DeviceAuthorizationClient {
         secrets: &dyn SecretProvider,
         revocation_endpoint: Option<String>,
     ) -> Result<Self, OAuth2Error> {
+        Self::new_with_trust(config, secrets, revocation_endpoint, ProviderTrust::Default).await
+    }
+
+    /// Select provider TLS trust for device authorization, grants and optional revocation.
+    pub async fn new_with_trust(
+        config: DeviceAuthorizationConfig,
+        secrets: &dyn SecretProvider,
+        revocation_endpoint: Option<String>,
+        trust: ProviderTrust,
+    ) -> Result<Self, OAuth2Error> {
         let device_url = endpoint(&config.device_authorization_endpoint)?;
         let token_url = endpoint(&config.token_endpoint)?;
         let scopes = normalize_scopes(&config.scopes).map_err(|_| InvalidConfiguration)?;
-        let http =
-            NativeHttp::new(config.provider_ca_pem.as_deref()).map_err(|_| InvalidConfiguration)?;
+        let http = NativeHttp::new(config.provider_ca_pem.as_deref(), trust)
+            .map_err(|_| InvalidConfiguration)?;
         let (id, secret, auth) = if let Some(reference) = config.client_secret_ref {
             let (id, secret, auth) =
                 credentials(config.client_id, reference, config.client_auth, secrets).await?;

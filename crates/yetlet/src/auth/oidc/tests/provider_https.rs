@@ -39,6 +39,8 @@ struct Replies {
     metadata: Value,
     keys: Value,
     token: Value,
+    token_status: StatusCode,
+    token_stall: Option<Arc<tokio::sync::Notify>>,
     par: Value,
     user_info: String,
     media: Vec<&'static str>,
@@ -59,12 +61,14 @@ impl Replies {
 async fn serve(State(data): State<Arc<Mutex<Replies>>>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
     let bytes = to_bytes(body, 8192).await.unwrap();
-    if parts.uri.path() == "/revoke" {
-        let stall = data.lock().unwrap().revoke_stall.clone();
-        if let Some(entered) = stall {
-            entered.notify_one();
-            std::future::pending::<()>().await;
-        }
+    let stall = match parts.uri.path() {
+        "/revoke" => data.lock().unwrap().revoke_stall.clone(),
+        "/token" => data.lock().unwrap().token_stall.clone(),
+        _ => None,
+    };
+    if let Some(entered) = stall {
+        entered.notify_one();
+        std::future::pending::<()>().await;
     }
     let mut replies = data.lock().unwrap();
     if parts.method == Method::POST {
@@ -111,7 +115,7 @@ async fn serve(State(data): State<Arc<Mutex<Replies>>>, req: Request) -> Respons
         }
         "/revoke" => return replies.revoke_status.into_response(),
         "/par" => (StatusCode::CREATED, &replies.par),
-        "/token" => (StatusCode::OK, &replies.token),
+        "/token" => (replies.token_status, &replies.token),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     (status, axum::Json(body)).into_response()
@@ -304,29 +308,60 @@ async fn par_auth_issuer_ownership_and_fresh_code_and_refresh_keys() {
             login.expires_at(),
             UNIX_EPOCH + Duration::from_secs((now + 300) as u64)
         );
-        let mut login = login;
-        let previous = login.claims().clone();
-        let grant = login.credentials.refresh.take().unwrap();
-        let logout = provider.begin_logout(login.into_logout().unwrap()).unwrap();
+        assert!(login.can_refresh());
+        let previous = login.claims().id_token().observed_at();
+        let mut claims = claims;
+        claims["exp"] = json!(now + 600);
+        let rotated = token(&old, claims);
+        {
+            let mut data = server.data.lock().unwrap();
+            data.trust(&old);
+            assert!(rotated["refresh_token"] != data.token["refresh_token"]);
+            data.token = rotated.clone();
+        }
+        let before = Instant::now();
+        let renewed = login.refresh().await.unwrap();
+        let due = renewed.refresh_due_at().unwrap();
+        let delay = Duration::from_secs(270);
+        assert!((before + delay..=Instant::now() + delay).contains(&due));
+        let expiry = UNIX_EPOCH + Duration::from_secs((now + 600) as u64);
+        assert_eq!(renewed.expires_at(), expiry);
+        assert_eq!(renewed.claims().id_token().observed_at(), previous);
+        {
+            let mut data = server.data.lock().unwrap();
+            data.token = json!({
+                "access_token": CsrfToken::new_random_len(32).into_secret(),
+                "token_type": "Bearer",
+                "expires_in": 20
+            });
+        }
+        let before = Instant::now();
+        let renewed = renewed.refresh().await.unwrap();
+        let due = renewed.refresh_due_at().unwrap();
+        let delay = Duration::from_secs(10);
+        assert!((before + delay..=Instant::now() + delay).contains(&due));
+        assert_eq!(renewed.expires_at(), expiry);
+        assert_eq!(renewed.claims().id_token().observed_at(), previous);
+        let logout = provider
+            .begin_logout(renewed.into_logout().unwrap())
+            .unwrap();
+        assert!(
+            Url::parse(logout.redirect_url())
+                .unwrap()
+                .query_pairs()
+                .any(|(key, value)| key == "id_token_hint"
+                    && Some(value.as_ref()) == rotated["id_token"].as_str())
+        );
         let state = logout.state().to_owned();
         assert!(
             other
                 .finish_logout(logout.into_transaction(), &state)
                 .is_err()
         );
-        let rotated = {
-            let mut data = server.data.lock().unwrap();
-            data.trust(&old);
-            data.token = token(&old, claims);
-            data.token["refresh_token"].as_str().unwrap().to_owned()
-        };
-        assert!(grant.token.secret() != &rotated);
-        let renewed = provider.exchange_refresh(grant, previous).await.unwrap();
-        assert!(renewed.claims.is_none());
-        assert!(renewed.credentials.refresh.unwrap().token.secret() == &rotated);
         {
             let mut data = server.data.lock().unwrap();
-            assert_eq!(data.forms.len(), 6);
+            assert_eq!(data.forms.len(), 7);
+            assert!(data.forms[6].1["refresh_token"] == rotated["refresh_token"]);
             assert_eq!(data.forms[4].1["redirect_uri"], registered);
             for (header, fields) in data.forms.drain(..) {
                 assert_eq!(header, basic);
@@ -337,6 +372,82 @@ async fn par_auth_issuer_ownership_and_fresh_code_and_refresh_keys() {
             }
         }
     }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn par_delivery_and_browser_callback_have_independent_deadlines() {
+    let signing = key();
+    let server = Fixture::new(&signing).await;
+    server.data.lock().unwrap().par["expires_in"] = json!(1);
+    let provider = server.discover(server.config()).await.unwrap();
+
+    let expired = provider.begin().await.unwrap();
+    let callback = server.callback(&expired);
+    let mut transaction = expired.into_transaction();
+    transaction.deadline = Instant::now();
+    assert!(provider.finish(transaction, callback).await.is_err());
+
+    let start = provider.begin().await.unwrap();
+    let mut callback = server.callback(&start);
+    callback.state = CsrfToken::new_random_len(32).into_secret();
+    assert!(
+        provider
+            .finish(start.into_transaction(), callback)
+            .await
+            .is_err()
+    );
+    assert_eq!(server.data.lock().unwrap().forms.len(), 2);
+
+    let before = Instant::now();
+    let start = provider.begin().await.unwrap();
+    assert_eq!(start.expires_at(), start.delivery_deadline());
+    assert!(start.delivery_deadline() < start.callback_deadline());
+    assert!(start.callback_deadline() >= before + PENDING_TTL);
+    assert!(start.callback_deadline() <= Instant::now() + PENDING_TTL);
+    assert!(start.try_redirect_url().unwrap().contains("request_uri="));
+    {
+        let mut data = server.data.lock().unwrap();
+        let fields = &data.forms.last().unwrap().1;
+        for name in ["state", "nonce"] {
+            let value = &fields[name];
+            assert_eq!(value.len(), 43);
+            assert_eq!(BASE64_URL_SAFE_NO_PAD.decode(value).unwrap().len(), 32);
+            assert!(data.forms[..2].iter().all(|(_, prev)| prev[name] != *value));
+        }
+        assert!(fields["state"] != fields["nonce"]);
+        let now = unix_seconds().unwrap();
+        data.token = token(
+            &signing,
+            json!({"iss":server.issuer,"aud":"example-client","sub":"subject-1",
+                "iat":now,"exp":now+300,"nonce":fields["nonce"]}),
+        );
+    }
+    tokio::time::sleep_until(start.delivery_deadline().into()).await;
+    assert!(start.try_redirect_url().is_err());
+    let callback = server.callback(&start);
+    let login = provider
+        .finish(start.into_transaction(), callback)
+        .await
+        .unwrap();
+    let logout = provider.begin_logout(login.into_logout().unwrap()).unwrap();
+    let state = logout.state();
+    assert_eq!(state.len(), 64);
+    assert!(
+        state
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    );
+    let wrong = format!(
+        "{}{}",
+        if state.starts_with('0') { '1' } else { '0' },
+        &state[1..]
+    );
+    assert!(
+        provider
+            .finish_logout(logout.into_transaction(), &wrong)
+            .is_err()
+    );
     server.stop().await;
 }
 
@@ -652,6 +763,142 @@ fn assert_attributes(
     );
 }
 
+#[tokio::test]
+async fn owned_refresh_updates_one_source_and_revokes_the_current_credentials() {
+    let signing = key();
+    let server = Fixture::new(&signing).await;
+    let secrets = SettingsSecrets::new(BTreeMap::from([(
+        "example-reference".into(),
+        "fixture-secret".into(),
+    )]));
+    for source in [OidcClaimSource::IdToken, OidcClaimSource::UserInfo] {
+        let provider = OidcProvider::discover_with_claim_options(
+            server.config(),
+            &secrets,
+            OidcOptions {
+                user_info: true,
+                revocation_enabled: true,
+                ..Default::default()
+            },
+            nested_options(source, OidcClaimRefreshPolicy::OnRefresh),
+        )
+        .await
+        .unwrap();
+        let start = provider.begin().await.unwrap();
+        let callback = server.callback(&start);
+        server.attributes(
+            &signing,
+            source,
+            json!({"handle":"first","roles":["writer"]}),
+        );
+        let login = provider
+            .finish(start.into_transaction(), callback)
+            .await
+            .unwrap();
+        assert_attributes(
+            login.principal(),
+            login.claims(),
+            source,
+            "first",
+            &["writer"],
+        );
+        let retained = observations(login.claims(), source).1.observed_at();
+        let expiry = login.expires_at();
+        let original = server.data.lock().unwrap().token["refresh_token"].clone();
+        server.attributes(&signing, source, json!({"handle":"second"}));
+        {
+            let mut data = server.data.lock().unwrap();
+            data.token.as_object_mut().unwrap().remove("refresh_token");
+            if source == OidcClaimSource::UserInfo {
+                data.token.as_object_mut().unwrap().remove("id_token");
+            }
+        }
+        let renewed = login.refresh().await.unwrap();
+        assert_eq!(renewed.identity().issuer(), server.issuer);
+        assert_eq!(renewed.identity().subject(), "subject-1");
+        assert_attributes(renewed.principal(), renewed.claims(), source, "second", &[]);
+        assert_eq!(
+            observations(renewed.claims(), source).1.observed_at(),
+            retained
+        );
+        if source == OidcClaimSource::UserInfo {
+            assert_eq!(renewed.expires_at(), expiry);
+        }
+        let report = renewed.revoke(RevocationTarget::Both).await;
+        assert_eq!(report.refresh, Some(Ok(())));
+        assert_eq!(report.access, Some(Ok(())));
+        let data = server.data.lock().unwrap();
+        let forms = &data.forms[data.forms.len() - 3..];
+        assert!(forms[0].1["refresh_token"] == original);
+        assert!(forms[1].1["token"] == original);
+        assert!(forms[2].1["token"] == data.token["access_token"]);
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn owned_refresh_consumes_login_on_denial_cancellation_or_disabled_grant() {
+    let signing = key();
+    let server = Fixture::new(&signing).await;
+    let login = async |enabled| {
+        let mut config = server.config();
+        config.refresh_enabled = enabled;
+        let provider = server.discover(config).await.unwrap();
+        let start = provider.begin().await.unwrap();
+        let callback = server.callback(&start);
+        server.attributes(&signing, OidcClaimSource::IdToken, json!({}));
+        provider
+            .finish(start.into_transaction(), callback)
+            .await
+            .unwrap()
+    };
+    let disabled = login(false).await;
+    assert!(!disabled.can_refresh());
+    assert_eq!(disabled.refresh_due_at(), None);
+    assert!(matches!(
+        disabled.refresh().await,
+        Err(OidcRequestError::Forbidden)
+    ));
+    assert_eq!(server.data.lock().unwrap().forms.len(), 2);
+
+    let mut slot = Some(login(true).await);
+    let now = unix_seconds().unwrap();
+    server.data.lock().unwrap().token = token(
+        &signing,
+        json!({
+            "iss":server.issuer, "aud":"example-client", "sub":"changed", "iat":now, "exp":now+300
+        }),
+    );
+    assert!(matches!(
+        slot.take().unwrap().refresh().await,
+        Err(OidcRequestError::Forbidden)
+    ));
+    assert!(slot.is_none());
+
+    slot = Some(login(true).await);
+    {
+        let mut data = server.data.lock().unwrap();
+        data.token_status = StatusCode::BAD_REQUEST;
+        data.token = json!({"error":"invalid_grant"});
+    }
+    assert!(matches!(
+        slot.take().unwrap().refresh().await,
+        Err(OidcRequestError::Forbidden)
+    ));
+    assert!(slot.is_none());
+
+    server.data.lock().unwrap().token_status = StatusCode::OK;
+    slot = Some(login(true).await);
+    let entered = Arc::new(tokio::sync::Notify::new());
+    server.data.lock().unwrap().token_stall = Some(entered.clone());
+    tokio::select! {
+        _ = slot.take().unwrap().refresh() => panic!("unexpected renewal completion"),
+        result = tokio::time::timeout(Duration::from_secs(3), entered.notified()) => result.unwrap(),
+    }
+    assert!(slot.is_none());
+    server.stop().await;
+}
+
 async fn web_observation(app: &Router, cookie: &str) -> (Authenticated, Arc<OidcSession>) {
     let mut response = rp(app, Method::GET, "/private", cookie, "", "").await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -961,6 +1208,9 @@ async fn both_browser_modes_rotate_before_protected_access_and_logout_is_local_f
                 assert!(set.contains(attribute));
             }
             assert!(!set.contains("Domain="));
+            // The browser binding outlives the fixture's 60-second PAR reference.
+            let cookie = cookie::Cookie::parse(set).unwrap();
+            assert!(cookie.max_age().unwrap().whole_seconds() > 60);
             let binding = pair(set);
             for (cookies, origin) in [
                 ("", fixture.issuer.as_str()),

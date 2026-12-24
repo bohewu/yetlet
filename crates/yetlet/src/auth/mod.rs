@@ -22,7 +22,9 @@ mod oauth_client;
 #[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
 pub use claims::{ClaimMapping, ClaimMappingConfig, ClaimSource, ClaimValueError, VerifiedClaims};
 #[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
-pub use oauth_client::{ClientAuthMethod, RevocationError, RevocationReport, RevocationTarget};
+pub use oauth_client::{
+    ClientAuthMethod, ProviderTrust, RevocationError, RevocationReport, RevocationTarget,
+};
 
 #[cfg(feature = "auth-oauth2")]
 pub mod oauth2;

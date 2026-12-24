@@ -94,7 +94,7 @@ async fn sign_in(
     let client = NativeLoopbackClient::new_with_claim_options(config, options, mapping)?;
     let pending = client.begin(timeout).await?;
     let mut opener = Command::new(browser)
-        .arg(pending.authorization_url())
+        .arg(pending.try_authorization_url()?)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
