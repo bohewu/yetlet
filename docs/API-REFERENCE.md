@@ -1,7 +1,7 @@
 # Current API reference
 
 Updated on 2026-12-24. This map distinguishes the published Experimental two-package
-SDK (`1.0.0-rc.9`) from independent CLI tooling and checkout samples. The
+SDK (`1.0.0-rc.10`) from independent CLI tooling and checkout samples. The
 checkout API section identifies features outside the published edition.
 `yetlet` contains the shared View and opt-in native capabilities.
 `yetlet-browser` contains browser integrations and depends on the same View.
@@ -19,6 +19,7 @@ source break, feature names and preserved boundaries.
 | Typed child slots in build-time single-file components | SDK `1.0.0-rc.7` | [Experimental `sfc` guide](VIEW-COMPONENTS.md#single-file-components) · [SDK publication and registry consumer](SDK-RC7-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-05) |
 | Opt-in TLS policy selection per SNI name | SDK `1.0.0-rc.8` | [Managed HTTPS guide](../crates/yetlet/guides/server-axum.md#choose-a-key-exchange-policy-per-dns-name) · [SDK publication and registry consumer](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13) |
 | Opt-in application management v1 provider responses | SDK `1.0.0-rc.9` | [Management guide](../crates/yetlet/guides/management.md) · [SDK publication and registry consumer](SDK-RC9-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-23) |
+| Opt-in application management client, HTTPS reads, audit and configuration revisions, native Auth and observability | SDK `1.0.0-rc.10` | [Application APIs](#application-apis-added-for-sdk-rc10) · [SDK publication and registry consumer](SDK-RC10-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-24) |
 
 The DOM APIs include `DomOptions`, `NavigationPolicy`, `ImagePolicy`,
 `validate_with_options` and Wasm `mount_with_options`. Native validation is
@@ -199,7 +200,7 @@ companion. Both packages are built from the repository.
 
 ## CLI Style authoring and checkout Showcase
 
-Published SDKrc.9/CLI0.4.4 artifacts serve separate roles. The Reader
+Published SDKrc.10/CLI0.4.4 artifacts serve separate roles. The Reader
 Edition uses the pair selected in the site manifest.
 Application-owned Rust CSS first shipped in CLI `0.3.0`. The CLI ships Native
 and Browser Style templates with a private build-time generator, build/watch
@@ -259,9 +260,8 @@ builds are not the default dependency graph of a small SSR application.
 
 ### Application APIs added for SDK rc.10
 
-These opt-in features are available in the checkout and are included in the
-`1.0.0-rc.10` release candidate. The published `1.0.0-rc.9` package includes
-the `management` provider and native startup `config` loader.
+The published `1.0.0-rc.10` SDK adds these opt-in features alongside
+the existing `management` provider and native startup `config` loader.
 
 | Feature and target | Entry points in `yetlet` | What the caller controls |
 |---|---|---|
@@ -271,6 +271,11 @@ the `management` provider and native startup `config` loader.
 | [`config-revision`](../crates/yetlet/guides/config.md#revisioned-intent-and-preview), native and Wasm | `config::revision::{ScopedRevision, TypedIntent, Preview}` | Issue revisions, compare validated values and recheck the revision at commit. Native `config` also includes this API. |
 | [`auth-oidc`](../crates/yetlet/guides/auth-oidc.md), native | `auth::oidc::{Oidc, OidcProvider, NativeLoopbackClient}` | Select the configured Memory Session flow, application-owned callbacks or a native loopback client. Verified identity leaves account admission and authorization to the application. |
 | [`auth-oauth2`](../crates/yetlet/guides/auth-oauth2.md), native | `auth::oauth2::{AuthorizationCodeClient, DeviceAuthorizationClient, ClientCredentials, ResourceServer}` | Choose the grant or Bearer validation profile and enforce resource policy. OIDC and Session are independent. |
+
+Native [logging](LOGGING.md), [metrics](METRICS.md), [health](HEALTH.md) and
+[trace propagation](TRACING.md) are independently selectable. The
+[Observability Sample](../examples/observability-sample/README.md) owns its
+OTLP exporter and shutdown.
 
 For a [local Wasm preferences editor](../examples/configuration-audit-wasm/README.md),
 select only `config-revision,audit`. This combination needs no SDK dependencies

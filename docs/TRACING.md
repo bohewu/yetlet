@@ -1,15 +1,14 @@
-# Experimental native distributed tracing (checkout)
+# Experimental native distributed tracing
 
-YT-316 adds the optional `yetlet::distributed_tracing` boundary in the
-checkout. The published SDK `1.0.0-rc.9` does not include this capability.
-Select `distributed-tracing` explicitly from a local path dependency on a
-native target. Core has empty defaults, and the module and its dependencies
+SDK `1.0.0-rc.10` includes the optional `yetlet::distributed_tracing` boundary
+from YT-316. Select `distributed-tracing` explicitly on a native target.
+Core has empty defaults, and the module and its dependencies
 are native-only. Logging, metrics, health, Web and Browser are independently
 selected features.
 
 ```toml
 [dependencies]
-yetlet = { path = "../yetlet/crates/yetlet", default-features = false, features = ["distributed-tracing"] }
+yetlet = { version = "=1.0.0-rc.10", default-features = false, features = ["distributed-tracing"] }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry"] }
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }

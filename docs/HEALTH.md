@@ -1,14 +1,13 @@
-# Experimental native application health (checkout)
+# Experimental native application health
 
-YT-315 adds the optional native `yetlet::health` evaluator in the checkout.
-The published SDK `1.0.0-rc.9` does not include this feature. Select `health`
-explicitly with a local checkout path dependency on a native target. Core
+SDK `1.0.0-rc.10` includes the optional native `yetlet::health` evaluator
+from YT-315. Select `health` explicitly on a native target. Core
 keeps empty default features, and the native health module has no external
 normal dependencies. Existing Browser and Wasm selections do not expose it.
 
 ```toml
 [dependencies]
-yetlet = { path = "../yetlet/crates/yetlet", default-features = false, features = ["health"] }
+yetlet = { version = "=1.0.0-rc.10", default-features = false, features = ["health"] }
 ```
 
 The application owns the checks, their deadlines and resource lifetime, and

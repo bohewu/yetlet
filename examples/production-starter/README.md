@@ -298,10 +298,11 @@ cargo test --locked --features intake-configuration --all-targets
 
 See the [application case assessment](../../docs/YT-317-318-APPLICATION-CASES.md)
 for the shared-demand evaluation with Modular Shop.
-The later checkout-only [scoped revision and typed intent API](../../docs/YT-318-SCOPED-REVISION-API-DESIGN.md)
+The [scoped revision and typed intent API](../../docs/YT-318-SCOPED-REVISION-API-DESIGN.md),
+published in SDK rc.10,
 now supplies the shared pure value and preview operations while retaining the
 original operator token, projection and transaction-owned audit history.
-The intake feature also selects the checkout-only `yetlet/audit`
+The intake feature also selects the published `yetlet/audit`
 structured event value for its metadata and typed policy transition. The
 [structured event design](../../docs/YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
 describes the shared write and readback checks. The existing schema-3 history,
@@ -328,8 +329,8 @@ admission and drain. The default uses the direct application-local evaluator.
 Both selections preserve the existing liveness and readiness HTTP contracts.
 Run `cargo test --locked --manifest-path examples/production-starter/Cargo.toml
 --features sdk-health` from the repository root to exercise the optional path.
-See the [checkout health guide](../../docs/HEALTH.md). The published SDK
-`1.0.0-rc.9` does not include this feature.
+The Starter selection uses the `health` feature available in published SDK
+`1.0.0-rc.10`. See the [health guide](../../docs/HEALTH.md).
 
 The SQLite busy timeout bounds lock waits, not the whole operation or filesystem
 IO. Dropping a request before SQL dispatch starts no work; once dispatched,

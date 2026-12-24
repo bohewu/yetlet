@@ -3,7 +3,7 @@
 Continue [your first native application](FIRST-APP.md) by expanding its initial
 heading into a small page. Use ordinary Rust functions and the existing
 `View`/`Element` API to pass data, compose components and render a list.
-**Experimental SDK `1.0.0-rc.9`, published on crates.io.** This guide
+**Experimental SDK `1.0.0-rc.10`, published on crates.io.** This guide
 continues the registry-first application from the linked walkthrough.
 
 ## Prerequisites
@@ -87,8 +87,7 @@ remain reader instructions, not a claim that this documentation example was run.
 
 ## Expected result
 
-Open the first app's existing printed loopback address, normally
-`http://127.0.0.1:3000/`. The page displays:
+Open the first app at `http://127.0.0.1:7878/`. The page displays:
 
 - `Tasks for <Yetlet>` as literal heading text;
 - `Read the guide — done`;
@@ -111,7 +110,7 @@ walkthrough. A no-JS page needs none of those optional browser capabilities.
 `0.9.0-alpha.7`** and retained by later SDK versions. It offers typed
 constructors as a simpler alternative to the existing `Element::new` API,
 without a new rendering runtime, an extra crate or an automatic browser
-feature. They are also available from published SDK `1.0.0-rc.9`.
+feature. They are also available from published SDK `1.0.0-rc.10`.
 The first-app example above intentionally retains the reviewed
 [Reader Edition](../site/pages.toml), which is independently pinned to its
 published SDK and CLI. See the [alpha.7 publication and registry consumer](ALPHA7-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-11-09)
@@ -289,10 +288,10 @@ renderer and `sfc` in `[build-dependencies]` for the compiler.
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.9", default-features = false, features = ["html"] }
+yetlet = { version = "=1.0.0-rc.10", default-features = false, features = ["html"] }
 
 [build-dependencies]
-yetlet = { version = "=1.0.0-rc.9", default-features = false, features = ["sfc"] }
+yetlet = { version = "=1.0.0-rc.10", default-features = false, features = ["sfc"] }
 ```
 
 For example, save this trusted source as `src/Notice.yetlet`.
