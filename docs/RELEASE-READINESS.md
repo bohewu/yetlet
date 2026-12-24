@@ -410,6 +410,48 @@ dependency. The candidate Core yank status was checked after registry publicatio
 verification, publication, non-yanked registry packages and consumers. The
 accepted support scope remains Experimental.
 
+### SDK 1.0.0-rc.10 hosted qualification
+
+Tag `v1.0.0-rc.10` resolves to
+`d2b6103a2c5284e96f6da633981e8052227040fc`, tree
+`35ea4d569f993e06eab491bc56bd59f9ee823c13`. The tree matches the
+independently reviewed head of [PR #177](https://github.com/bohewu/yetlet/pull/177).
+The package pair includes opt-in native OIDC and OAuth 2.0 integrations,
+Management v1 decoding and bounded HTTPS reads, structured audit and portable
+configuration revision values, and native logging, metrics, health and trace
+propagation. The Core and Browser default selections and the approved 1.0
+compatibility scope retain their existing behavior. The OTLP exporter belongs
+to the Observability Sample.
+
+[Candidate master Rust CI](https://github.com/bohewu/yetlet/actions/runs/51513996171)
+passed Rust 1.99 MSRV, native and Chrome suites. [Master documentation CI](https://github.com/bohewu/yetlet/actions/runs/51513996136)
+passed. [Rust CodeQL on the matching PR tree](https://github.com/bohewu/yetlet/actions/runs/51510502961/job/159190582537)
+passed. Both auth feature profiles, six packaged examples, 205 combined
+feature tests, nine provider tests, public Web API checks, and clean local
+native and Wasm consumers passed in the pre-commit archive rehearsal. The
+hosted archives match the rehearsal source files. Cargo VCS metadata and
+the Browser lock's corresponding Core archive checksum account for the
+archive differences.
+
+The [unsigned build](https://github.com/bohewu/yetlet/actions/runs/51515181683/attempts/1)
+verified Core before Browser. The independent [original evidence verifier](https://github.com/bohewu/yetlet/actions/runs/51515699714/attempts/1)
+passed decryption, inventory and complete private-manifest verification.
+
+| Unsigned package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `yetlet-1.0.0-rc.10.crate` | 604388 | `7160a86f22b67d68df9302d6e8f672188f87d84d7328e127e32fa6460e24a358` |
+| `yetlet-browser-1.0.0-rc.10.crate` | 54301 | `30918095c273090a5e3e922d611935f8dda1058d8f6f051d20c32bb9deb0cad7` |
+
+Unfiltered audits of the hosted locks used cargo-audit 0.23.0 and advisory
+database revision `e333f6553aec20a43f15246f83b2054bc0b64ca2`. The Core lock
+reported `RUSTSEC-2023-0071` for `rsa` 0.9.10 and a maintenance warning
+`RUSTSEC-2026-0543` for `chrono` 0.4.45. The Browser lock reported neither
+vulnerabilities nor warnings. The archive audit could not check the candidate
+Core version's yank status. Registry readback checks it after upload.
+The committed [workspace audit policy](CI-SECURITY-REVIEW.md#dependency-audits-in-current-ci)
+covers the scoped RSA public-key verification path. Downstream audits and
+production deployment decisions remain application-owned.
+
 ## CLI 0.4.4 hosted qualification
 
 Tag `yetlet-cli-v0.4.4` resolves to `9a6e181330189e4f8a74ec8df646bd1871603cb4`.
