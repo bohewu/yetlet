@@ -1,11 +1,11 @@
 # Yetlet Prototype Release Readiness
 
-**Current distribution (2026-12-23):** **Published SDK:** `1.0.0-rc.9` (`yetlet` / `yetlet-browser`).
+**Current distribution (2026-12-24):** **Published SDK:** `1.0.0-rc.10` (`yetlet` / `yetlet-browser`).
 **Published CLI:** `0.4.4` (`yetlet-cli`). The accepted
-[SDK publication record](SDK-RC9-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-23)
+[SDK publication record](SDK-RC10-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-24)
 and [CLI publication record](CLI-044-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-22)
 record actual GitHub/crates.io delivery, exact archives, signatures and consumer limits.
-SDK rc.9 includes empty-default Core composition, optional View/HTML, the
+SDK rc.10 includes empty-default Core composition, optional View/HTML, the
 Web namespace, and opt-in hybrid TLS 1.3 key agreement. Managed HTTPS
 enforces configurable connection and HTTP/1 request-header limits.
 The `acme` feature offers an opt-in HTTP-01 issuer that hands off verified,
@@ -14,16 +14,17 @@ The experimental build-time `sfc` feature adds typed View slots. The
 [paged table source example](../examples/sfc-paged-table/README.md) uses
 them with native paging and optional app-owned Wasm and Vue trackers.
 SDK rc.9 adds opt-in [checked management provider responses](../crates/yetlet/guides/management.md).
+SDK rc.10 adds [optional native identity and application capabilities](API-REFERENCE.md#application-apis-added-for-sdk-rc10).
 CLI 0.4.4 builds against SDK `1.0.0-rc.8` and resolves each app's SDK separately
 with exact pins and locks. Both published distributions passed
-their registry consumers. The Reader Edition selects SDK `1.0.0-rc.9`
+their registry consumers. The Reader Edition selects SDK `1.0.0-rc.10`
 and CLI `0.4.4`. The [live guide](https://bohewu.github.io/yetlet/) labels its
 deployed SDK/CLI edition and source commit.
 The support scope remains Experimental.
 
 ## SDK 1.0 release candidate acceptance
 
-**Status:** The published SDK `1.0.0-rc.9` passed its registry consumers.
+**Status:** The published SDK `1.0.0-rc.10` passed its registry consumer.
 The RC.1 source-freeze rehearsal started from
 verified Git commit `f3920d45b0c071976163aa8fa09c5719643262dd`. The two SDK
 packages inherit `0.9.0-alpha.9` at that commit. The release source adds the SDK
@@ -33,7 +34,7 @@ rehearsal record identifies the tested delta and rehearsal archive digests. The
 owner approved the 1.0 compatibility scope below and the local release commit.
 The [accepted publication record](SDK-RC1-HOSTED-RECORD.md) records the completed
 owner gate, registry delivery and public consumer results for RC.1. The
-[RC.9 publication record](SDK-RC9-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-23) retains the current archive and consumer results.
+[RC.10 publication record](SDK-RC10-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-24) retains the current archive and consumer results.
 
 The published alpha.9 pair is the migration baseline. The independent CLI
 0.4.4 release covers the current SDK consumer path.
@@ -446,8 +447,9 @@ Unfiltered audits of the hosted locks used cargo-audit 0.23.0 and advisory
 database revision `e333f6553aec20a43f15246f83b2054bc0b64ca2`. The Core lock
 reported `RUSTSEC-2023-0071` for `rsa` 0.9.10 and a maintenance warning
 `RUSTSEC-2026-0543` for `chrono` 0.4.45. The Browser lock reported neither
-vulnerabilities nor warnings. The archive audit could not check the candidate
-Core version's yank status. Registry readback checks it after upload.
+vulnerabilities nor warnings. The archive audit ran before the candidate Core
+version was indexed. The [publication readback](SDK-RC10-HOSTED-RECORD.md)
+verified both versions as non-yanked and both downloads as byte-identical to the signed archives.
 The committed [workspace audit policy](CI-SECURITY-REVIEW.md#dependency-audits-in-current-ci)
 covers the scoped RSA public-key verification path. Downstream audits and
 production deployment decisions remain application-owned.
@@ -559,7 +561,7 @@ were unpublished then, YT-020 was Blocked and YT-096 trust gates incomplete.
 Exact local Git `42d8856b9acf5ddddab9a4b998b5bdd4c5e59210` retains that dated
 comparison, with remote reachability unverified. It selected no archives,
 registry consumer or new candidate. Current publication is the two-package
-SDK rc.9 / independent CLI 0.4.4 above. Optional app-owned Auth/Session/cache/
+SDK rc.10 / independent CLI 0.4.4 above. Optional app-owned Auth/Session/cache/
 renderer source proof and earlier signing cannot qualify another checkout,
 browser/platform or production deployment.
 [Compatibility](COMPATIBILITY.md) and [release SOP](RELEASING.md).

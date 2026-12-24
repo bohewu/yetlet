@@ -35,8 +35,10 @@ focused verification and review on its independent CLI release track.
 Verified SDK rc.9 publication, registry-provider adoption and unchanged-consumer
 qualification completed the entry gate. The [backlog](BACKLOG.md#queued-optional-application-capabilities)
 records the independently reviewed scope of each subsequent evaluation.
-The new [application APIs](API-REFERENCE.md#application-apis-added-for-sdk-rc10)
-remain Experimental and outside published rc.9.
+[SDK rc.10 publication](SDK-RC10-HOSTED-RECORD.md) delivered the opt-in
+[application APIs](API-REFERENCE.md#application-apis-added-for-sdk-rc10).
+WAF and Console registry adoption each require verification in their own
+repositories.
 
 Independent review accepted the Logging (YT-313) [concrete design and
 acceptance contract](YT-313-LOGGING-DESIGN.md) at evaluation scope. The first
@@ -44,26 +46,27 @@ candidate selects opt-in tracing, bounded structured context, JSON stdout and
 a narrow one-shot sink seam with one bounded delivery owner per sink. OTLP and
 direct Loki adapters require actual demand. The separately authorized native
 first slice has passed local L01–L08 qualification, with the
-[checkout-only logging guide](LOGGING.md) and
+[logging guide](LOGGING.md) and
 [implementation checkpoint](YT-313-LOGGING-DESIGN.md#native-implementation-checkpoint-2026-12-23)
 recording feature isolation, bounded delivery, lifecycle and Starter results.
 Independent implementation review passed with zero issues or required followups.
-YT-313 is Done at design and locally qualified native first-slice scope. Network
-adapters and release approval remain separate.
+YT-313 is Done at design and locally qualified native first-slice scope. The
+first slice ships in SDK rc.10. SDK network adapters require demonstrated reuse.
 
 Metrics (YT-314) is Done at design and locally qualified native first-slice
 scope after independent implementation review passed with zero issues or
 required followups. The [metrics checkpoint](YT-314-METRICS-DESIGN.md#native-implementation-checkpoint--2026-12-23)
 records bounded native recording, controlled resource projection, isolated
 feature graphs and local Starter loopback parity. The
-[checkout metrics guide](METRICS.md) describes the opt-in API. Remote export
-and publication remain separate gates.
+[metrics guide](METRICS.md) describes the opt-in API shipped in SDK rc.10.
+Applications own remote export.
 Health (YT-315) is Done at design and locally qualified native first-slice
 scope after independent implementation review passed with zero issues or
 required followups. The [health checkpoint](YT-315-HEALTH-DESIGN.md#native-implementation-checkpoint--2026-12-23)
 records bounded application-owned observations, Starter and Private Readiness
-qualification, lifecycle and projection tests, and feature isolation. Publication
-and production availability remain separate gates.
+qualification, lifecycle and projection tests, and feature isolation. The
+[health feature](HEALTH.md) ships in SDK rc.10. Production availability
+requires deployment evidence.
 
 The [integrated observability sample](../examples/observability-sample/README.md)
 (YT-322) is Done at local checkout scope. Two native loopback tests and healthy
@@ -78,8 +81,8 @@ first-slice scope after independent design and implementation review passed
 with zero issues or required followups. The [tracing checkpoint](YT-316-DISTRIBUTED-TRACING-DESIGN.md#native-implementation-checkpoint--2026-12-23)
 records bounded W3C context selection, approved propagation and selected log
 correlation. Qualification passed 36 focused tests, 13 matching feature graphs,
-12 native and 6 Wasm checks, strict Clippy, formatting and docs. External OTLP,
-browser/CSP, Windows, production and publication remain separate gates.
+12 native and 6 Wasm checks, strict Clippy, formatting and docs. The
+[trace helper](TRACING.md) ships in SDK rc.10.
 
 The integrated sample extension (YT-323) is Done at local checkout scope.
 The [sample](../examples/observability-sample/README.md) demonstrates front-to-worker
@@ -89,8 +92,8 @@ runs passed, with ten JSON lines, two correlated pairs with distinct span IDs,
 two SIGINT exits of 0 and six rebound ports. Locked build, strict Clippy,
 formatting and docs passed. Independent review passed with zero issues or
 required followups. Sampling, limits and lifecycle remain application-owned.
-External export, browser/CSP, Windows, production and publication remain
-separate gates.
+The sample's [OTLP verification](../examples/observability-sample/OTLP-VERIFICATION.md)
+records its tested Collector and transport. The application owns the exporter.
 
 The initial [Audit](YT-317-AUDIT-DESIGN.md) and
 [Configuration](YT-318-CONFIGURATION-DESIGN.md) studies found insufficient
@@ -108,7 +111,7 @@ The [original evaluation](YT-319-OIDC-INTEGRATION-DESIGN.md) describes
 Board and Admin's shared implementation. The [later SDK decision](YT-319-AUTH-OIDC-DESIGN.md)
 supports new applications and leaves local account and permission policy
 with each consumer. Keycloak and Hydra qualification covers the SDK provider
-flows. WAF adoption still requires a published SDK and downstream verification.
+flows. WAF adoption of the published SDK still requires downstream verification.
 
 YT-320 is Done at [private Board component scope](YT-320-ADMIN-UI-DESIGN.md).
 Listing and history reuse one accessible table structure. A general Admin UI
@@ -118,7 +121,7 @@ YT-321 is Done for the [checked management client](YT-321-MANAGEMENT-CLIENT-DESI
 and independent [native HTTPS reader](YT-321-HTTPS-ADAPTER-DESIGN.md).
 The Console source trial and migration branch exercised both GET paths.
 [Registry-only Console adoption](https://github.com/bohewu/yetlet-console/issues/1)
-still requires publication and consumer requalification. Deployment writes
+requires consumer requalification on the published SDK. Deployment writes
 remain application-owned.
 
 Maintain empty-default Core, optional dependencies and application-owned

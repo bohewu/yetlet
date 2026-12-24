@@ -1,16 +1,13 @@
-# Experimental native application logging (checkout)
+# Experimental native application logging
 
-YT-313 introduces an opt-in `yetlet::logging` module in the checkout. The
-published SDK `1.0.0-rc.9` does not include this feature. Use a local checkout
-path dependency and select `logging` explicitly on a native target. Core
+SDK `1.0.0-rc.10` includes the opt-in native `yetlet::logging` module
+from YT-313. Select `logging` explicitly on a native target. Core
 continues to have empty default features, and existing Browser selections do
 not acquire logging dependencies.
 
-For example, if your application is adjacent to the Yetlet checkout:
-
 ```toml
 [dependencies]
-yetlet = { path = "../yetlet/crates/yetlet", default-features = false, features = ["logging"] }
+yetlet = { version = "=1.0.0-rc.10", default-features = false, features = ["logging"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry"] }
 ```

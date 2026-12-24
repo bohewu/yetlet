@@ -1,7 +1,7 @@
 # Current capability and API carrier map
 
 Updated on 2026-12-24. The published Experimental SDK has two implementation packages:
-`yetlet` and `yetlet-browser`, version `1.0.0-rc.9`, available from crates.io.
+`yetlet` and `yetlet-browser`, version `1.0.0-rc.10`, available from crates.io.
 Core defaults are empty. Browser defaults select DOM and thereby Core View.
 Native Web, HTML rendering and GPU/action integrations have explicit feature
 selection and startup wiring. The map below covers both packages in the checkout.
@@ -32,7 +32,7 @@ The original YT-245 preparation selects local SDK `0.9.0-alpha.7` contents;
 these typed constructors are now distributed rather than checkout-only.
 
 
-Published SDKrc.9/CLI0.4.4 artifacts serve separate roles. The independent CLI
+Published SDKrc.10/CLI0.4.4 artifacts serve separate roles. The independent CLI
 ships native/browser Style templates and a private app generator. The Style
 walkthroughs verify SDK alpha.7 with exact app pins and locks. The
 [Style Showcase](../examples/style-showcase/README.md) remains a checkout sample.
@@ -43,7 +43,7 @@ external build-time CSS; ordinary CSS remains the default and supplies unsupport
 syntax. There is no public style crate, renderer change or runtime style injection.
 
 The published SDK includes built-in Core composition with `HostGroup`, custom Hosts
-and `ResourceGroup`. The [RC.9 publication record](SDK-RC9-HOSTED-RECORD.md)
+and `ResourceGroup`. The [RC.10 publication record](SDK-RC10-HOSTED-RECORD.md)
 identifies the public package pair. The [workspace manifest](../Cargo.toml)
 selects the version prepared for the checkout. YT-288 removes the
 composition feature opt-in. [YT-289](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#17-yt-289--optional-view-and-browser-feature-isolation)
@@ -100,15 +100,15 @@ the [compatibility guide](COMPATIBILITY.md).
 | `yetlet::reactive` | Optional synchronous local reducer/commit graph with explicit lifetime | Yes | [Reactive guide](../crates/yetlet/guides/reactive.md) |
 | `yetlet::actions` | `actions`: transport-neutral Command/ActionExecutor/LocalExecutor; the executor selects its associated Error | Yes | [Actions guide](../crates/yetlet/guides/actions.md) |
 | `yetlet::actions_http` | `actions-http`: HTTP ActionError and serialized API error envelopes; Browser `actions` forwards this contract | No; separated from the former Actions carrier | [Actions guide](../crates/yetlet/guides/actions.md), [YT-290](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#18-yt-290--optional-web-and-http-protocol-ownership) |
-| `yetlet::logging` | Checkout-only Experimental native structured logging behind `logging`; explicit subscriber, destinations, bounded one-shot worker delivery and cooperative lifetime. Locally qualified first slice; independent implementation review passed. Absent from published SDK rc.9. | No | [Checkout logging guide](LOGGING.md) |
-| `yetlet::metrics` | Checkout-only Experimental native finite-domain metrics behind `metrics`; application-owned passive registry, checked recording and bounded Prometheus text. Independent implementation review passed with zero issues or required followups. Absent from published SDK rc.9. | No | [Checkout metrics guide](METRICS.md) |
-| `yetlet::health` | Checkout-only Experimental native health behind `health`; passive bounded per-run dependency observations, readiness and freshness, with application-owned admission, checks and liveness. Locally qualified first slice; independent implementation review passed with zero issues or required followups. Absent from published SDK rc.9. | No | [Checkout health guide](HEALTH.md) |
-| `yetlet::distributed_tracing` | Checkout-only Experimental native `distributed-tracing`; explicit trusted-peer parent selection, local trace/span IDs and approved-destination propagation with application-owned OpenTelemetry and tracing layers. Locally qualified first slice; independent implementation review passed with zero issues or required followups. Absent from published SDK rc.9. | No | [Checkout tracing guide](TRACING.md) |
+| `yetlet::logging` | Since SDK rc.10, Experimental native structured logging behind `logging`; explicit subscriber, destinations, bounded one-shot worker delivery and cooperative lifetime. Locally qualified first slice; independent implementation review passed. | No | [logging guide](LOGGING.md) |
+| `yetlet::metrics` | Since SDK rc.10, Experimental native finite-domain metrics behind `metrics`; application-owned passive registry, checked recording and bounded Prometheus text. Independent implementation review passed with zero issues or required followups. | No | [metrics guide](METRICS.md) |
+| `yetlet::health` | Since SDK rc.10, Experimental native health behind `health`; passive bounded per-run dependency observations, readiness and freshness, with application-owned admission, checks and liveness. Locally qualified first slice; independent implementation review passed with zero issues or required followups. | No | [health guide](HEALTH.md) |
+| `yetlet::distributed_tracing` | Since SDK rc.10, Experimental native `distributed-tracing`; explicit trusted-peer parent selection, local trace/span IDs and approved-destination propagation with application-owned OpenTelemetry and tracing layers. Locally qualified first slice; independent implementation review passed with zero issues or required followups. | No | [tracing guide](TRACING.md) |
 | `yetlet::management::v1` | Experimental checked provider read replies via `management` (serde only); application-owned transport, authorization, sampling and lifecycle. Introduced in published SDK 1.0.0-rc.9. | No | [Management guide](../crates/yetlet/guides/management.md) |
-| `yetlet::management::v1::client` | Checkout-only `management-client` enables `management` and JSON. Native and Wasm consumers can negotiate versions and check bounded replies, identity, run, scope, coverage and freshness. | No | [Checked consumer](../crates/yetlet/guides/management.md#checked-consumer) |
-| `yetlet::https_read` | Checkout-only `https-read` provides native bounded GETs to a fixed private or loopback address, independently of Web and management. Applications own endpoint approval, credentials, trust, caching and writes. | No | [HTTPS read adapter](../crates/yetlet/guides/management.md#optional-native-transport) |
-| `yetlet::audit` | Checkout-only `audit` provides dependency-free structured events with typed payloads on native and Wasm. Applications own provenance, transactions and storage. | No | [Audit events](../crates/yetlet/guides/audit.md) |
-| `yetlet::config::revision` | Checkout-only scoped revisions, typed intent and preview. Native `config` includes these values. Independent `config-revision` exposes them on native and Wasm without loader or secret dependencies. | No | [Revision guide](../crates/yetlet/guides/config.md#revisioned-intent-and-preview), [Wasm preferences](../examples/configuration-audit-wasm/README.md) |
+| `yetlet::management::v1::client` | Since SDK rc.10, `management-client` enables `management` and JSON. Native and Wasm consumers can negotiate versions and check bounded replies, identity, run, scope, coverage and freshness. | No | [Checked consumer](../crates/yetlet/guides/management.md#checked-consumer) |
+| `yetlet::https_read` | Since SDK rc.10, `https-read` provides native bounded GETs to a fixed private or loopback address, independently of Web and management. Applications own endpoint approval, credentials, trust, caching and writes. | No | [HTTPS read adapter](../crates/yetlet/guides/management.md#optional-native-transport) |
+| `yetlet::audit` | Since SDK rc.10, `audit` provides dependency-free structured events with typed payloads on native and Wasm. Applications own provenance, transactions and storage. | No | [Audit events](../crates/yetlet/guides/audit.md) |
+| `yetlet::config::revision` | Since SDK rc.10, scoped revisions, typed intent and preview. Native `config` includes these values. Independent `config-revision` exposes them on native and Wasm without loader or secret dependencies. | No | [Revision guide](../crates/yetlet/guides/config.md#revisioned-intent-and-preview), [Wasm preferences](../examples/configuration-audit-wasm/README.md) |
 | `yetlet::web` | `web`: native App, managed WebHost, request context, Axum/Tower routing and advanced HttpWorker; add `html` for Page/document/View rendering | Yes; formerly `server_axum` | [Web guide](../crates/yetlet/guides/server-axum.md) |
 | `yetlet/web-tls` and `yetlet/web-http2` | Experimental managed HTTPS with fixed or reloadable TLS identities. SNI, HTTPS startup probes, and optional HTTP/2 are available starting with SDK `1.0.0-rc.3`. SDK `1.0.0-rc.5` adds a configurable connection ceiling and HTTP/1 request-header deadline. | No | [Web guide](../crates/yetlet/guides/server-axum.md#per-host-https), [Connection limits](../crates/yetlet/guides/server-axum.md#bound-https-connections) |
 | TLS policy selection by SNI | Since SDK `1.0.0-rc.8`, `web-tls` provides opt-in fixed or reloadable per-name policies. The optional hybrid key exchange setting can differ by site. | No | [Per-name TLS policy guide](../crates/yetlet/guides/server-axum.md#choose-a-key-exchange-policy-per-dns-name) |
@@ -127,8 +127,8 @@ the [compatibility guide](COMPATIBILITY.md).
 | `yetlet::signing` | Opt-in native injected signer/public-key source and explicit trust/version policy; local OpenSSL-backed sample/CLI consumers | No | [Signing contract](SECRET-PROVIDERS.md#local-signing-and-replaceable-provider-contract--yt-093), [verification](QUALIFICATION-MATRIX.md#local-signing-key-cli-and-azure-evidence--2026-10-18) |
 | `yetlet::auth` | Opt-in native identity foundation/resolver/extractors in the published SDK. YT-114 Done after independent review; business authorization remains application-owned | No | [Auth guide](../crates/yetlet/guides/auth.md), [contract](PROVIDER-OPERATIONS.md#local-auth-permissions-and-multi-instance-authority) |
 | `yetlet/auth-session` | Explicit optional feature bridging the existing Memory Session to application identity mapping. YT-115 Done after independent review; not a generic Redis bridge or complete auth product | No | [Memory bridge](EXTENSIONS.md#historical-opt-in-auth-session-and-rate-limiter-selection) |
-| `yetlet::auth::oidc` | Checkout-only native `auth-oidc` provides configured sign-in over Auth and Memory Session, provider operations for application-owned flows, verified claims, optional refresh and native loopback login. | No | [OIDC guide](../crates/yetlet/guides/auth-oidc.md) |
-| `yetlet::auth::oauth2` | Checkout-only native `auth-oauth2` provides code, device and service clients and JWT or introspection Bearer validation independently of OIDC, HTML and Session. | No | [OAuth 2.0 guide](../crates/yetlet/guides/auth-oauth2.md) |
+| `yetlet::auth::oidc` | Since SDK rc.10, native `auth-oidc` provides configured sign-in over Auth and Memory Session, provider operations for application-owned flows, verified claims, optional refresh and native loopback login. | No | [OIDC guide](../crates/yetlet/guides/auth-oidc.md) |
+| `yetlet::auth::oauth2` | Since SDK rc.10, native `auth-oauth2` provides code, device and service clients and JWT or introspection Bearer validation independently of OIDC, HTML and Session. | No | [OAuth 2.0 guide](../crates/yetlet/guides/auth-oauth2.md) |
 | `yetlet::rate_limit` | Native opt-in Tower middleware in the published SDK, endpoint/group Policy and explicitly shared Budget. YT-117 Done at per-process memory scope; configured example defaults off | No | [Rate-limit guide](../crates/yetlet/guides/rate-limit.md), [contract/evidence](EXTENSIONS.md#historical-opt-in-auth-session-and-rate-limiter-selection) |
 | `yetlet_browser::wgpu` | Optional flat-scene renderer in the published browser SDK, CPU-only defaults and explicit wasm32 browser feature; selected configuration only | No | [GPU guide](../crates/yetlet-browser/guides/wgpu.md), [support](../crates/yetlet-browser/guides/wgpu-support.md) |
 

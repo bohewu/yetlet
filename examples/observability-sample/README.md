@@ -2,8 +2,9 @@
 
 This YT-322 sample with the YT-323 extension composes the experimental native
 `logging`, `metrics`, `health`, `distributed-tracing` and `web` features of
-Yetlet with default features disabled. The published SDK `1.0.0-rc.9` does
-not include these four observability features.
+Yetlet with default features disabled. All four observability features are
+available in SDK `1.0.0-rc.10`. The sample runs from the source checkout and
+owns its OTLP exporter and lifecycle.
 
 ## Run locally
 

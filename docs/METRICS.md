@@ -1,16 +1,13 @@
-# Experimental native application metrics (checkout)
+# Experimental native application metrics
 
-YT-314 adds an optional native `yetlet::metrics` module in the checkout.
-The published SDK `1.0.0-rc.9` does not include this feature. Select
-`metrics` explicitly with a local checkout path dependency on a native target.
+SDK `1.0.0-rc.10` includes the optional native `yetlet::metrics` module
+from YT-314. Select `metrics` explicitly on a native target.
 Core has empty default features and existing Browser selections do not acquire
 metrics dependencies.
 
-For example, if your application is adjacent to the Yetlet checkout:
-
 ```toml
 [dependencies]
-yetlet = { path = "../yetlet/crates/yetlet", default-features = false, features = ["metrics"] }
+yetlet = { version = "=1.0.0-rc.10", default-features = false, features = ["metrics"] }
 ```
 
 The registry uses the maintained Prometheus 0.14 scalar collectors and text

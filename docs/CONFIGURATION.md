@@ -4,7 +4,7 @@ Load application-owned typed settings explicitly at native startup. The optional
 loader preserves finite source precedence and keeps secrets out of browser state.
 
 **Experimental SDK integration.** These modules are distributed in SDK
-`1.0.0-rc.9`; use the documented features/target and source matching the
+`1.0.0-rc.10`; use the documented features/target and source matching the
 version you consume. [Release readiness](RELEASE-READINESS.md) records distribution
 and its qualification limits.
 
@@ -294,13 +294,12 @@ clients require their own adoption lifecycle. The
 cover that specific composition. The original typed-loader checkpoint's
 unverified Windows ACL claims above retain their original scope.
 
-## Checkout-only revisioned configuration proposals (YT-318)
+## Revisioned configuration proposals (YT-318)
 
-The current checkout provides the pure helper `yetlet::config::revision`
-through existing native `config` and the independent default-off,
-dependency-free `config-revision` feature for native and Wasm. It is source-only
-relative to the published rc.9 Config contract. Startup `Loader` and
-`SecretBinding` behavior and native-only gates are unchanged.
+SDK `1.0.0-rc.10` provides the pure helper `yetlet::config::revision`
+through native `config` and the independent default-off, dependency-free
+`config-revision` feature for native and Wasm. Startup `Loader` and
+`SecretBinding` are available on native targets through `config`.
 
 ```rust
 use yetlet::config::revision::{ScopedRevision, TypedIntent};
