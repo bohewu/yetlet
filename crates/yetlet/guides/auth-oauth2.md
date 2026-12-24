@@ -104,6 +104,36 @@ YT_OAUTH_APP_ENVIRONMENT=Development cargo run --locked -p yetlet --no-default-f
 
 An enabled assignment with matching client, verified `sub` and `reports.read` returns 200. To require a custom string attribute as well, add `department = "finance"` to `[policy]`. An absent, mistyped or different department then returns 403. Set `enabled = false` and repeat with a valid grant to see the application deny access with 403. The policy is a startup snapshot in this example. Recheck live assignments and resource permissions on every operation when they can change.
 
+### Require a report role
+
+To require a role in addition to the assignment and scope checks, add
+`required_role = "report-reader"` inside the existing `[policy]` table. Add a
+separate table to select claims from the verified access token or introspection
+response.
+
+```toml
+[claim_mapping]
+username_claim = "preferred_username"
+roles_claim = "report_roles"
+```
+
+The example passes `yetlet::auth::ClaimMapping` to
+`ResourceServer::new_with_claim_mapping(config, secrets, mapping)`. The default
+username is the subject and role mapping is disabled. The application can read
+`token.principal().username()` for display. It still checks the verified subject
+for the assignment. A missing or invalid custom username or malformed role
+claim rejects the credential with 401.
+
+The handler checks `principal.has_role(role)` when a role is required.
+Both `"report-reader"` and `["report-reader", "auditor"]` satisfy this check.
+If the claim is missing or role mapping is disabled, the Principal has no roles
+and the requirement fails with 403. See the
+[shared mapping rules](auth.md#username-and-roles-in-the-source-checkout).
+Each protected request uses that validation's claims. A signed JWT keeps its
+issued attributes until replaced. Active introspection can return different
+attributes on the next request. Keep checking current application permissions
+independently.
+
 ## Choose the API validation profile
 
 Select exactly one mode. A failed check never tries the other mode. The token cannot choose the issuer, audience or verification endpoint.
@@ -150,6 +180,6 @@ Build `ResourceServer::new(config, secrets).await?` once. Apply `api.protect(rou
 
 The `VerifiedAccessToken` extractor supplies a verified Principal, client ID, scopes and expiry. The [Auth](auth.md) identity uses the verified issuer and subject with authentication name `oauth2` and no tenant. Application code decides account admission, scope requirements and current resource permissions. For other native integrations, `api.validate(token).await` checks the credential directly. The caller then owns request parsing and enforcement.
 
-Read `token.claims()` only after successful validation. Its `source()` identifies `OAuth2Jwt` or `OAuth2Introspection`. The example checks `claims.get("sub")` and, when configured, `claims.get_as::<String>("department")`. Typed access distinguishes a missing claim (`Ok(None)`) from an incompatible value (`Err`). Provider attributes can be sensitive. Select only necessary fields, keep them out of logs and client state, and apply local authorization independently. Custom attributes never install roles or a tenant on the Principal.
+Read `token.claims()` only after successful validation. Its `source()` identifies `OAuth2Jwt` or `OAuth2Introspection`. The example checks `token.principal().subject()` and, when configured, `claims.get_as::<String>("department")`. Typed access distinguishes a missing claim (`Ok(None)`) from an incompatible value (`Err`). Provider attributes can be sensitive. Select only necessary fields, keep them out of logs and client state, and apply local authorization independently. Only explicit role mapping populates roles. The Principal has no tenant.
 
 Authorization server operation, additional grants, automatic token forwarding and production qualification are outside this slice. For the service and resource server profiles, see the [YT-319 design](../../../docs/YT-319-OIDC-OAUTH2-DESIGN.md).

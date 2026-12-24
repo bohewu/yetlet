@@ -12,8 +12,8 @@ use yetlet::{
     auth::{
         Authenticated,
         oidc::{
-            Account, AccountFuture, AccountMapper, Oidc, OidcConfig, OidcRequestError, OidcSession,
-            OidcWebOptions, VerifiedIdentity,
+            Account, AccountFuture, AccountMapper, Oidc, OidcClaimMapping, OidcConfig,
+            OidcRequestError, OidcSession, OidcWebOptions, VerifiedIdentity,
         },
     },
     config::Loader,
@@ -27,6 +27,8 @@ struct Settings {
     oidc: OidcConfig,
     #[serde(default)]
     options: OidcWebOptions,
+    #[serde(default)]
+    claim_mapping: OidcClaimMapping,
     directory: Option<DirectoryEntry>,
 }
 
@@ -70,7 +72,7 @@ async fn home() -> Page {
 }
 
 async fn account(
-    State(refresh_enabled): State<bool>,
+    State((refresh_enabled, check_roles)): State<(bool, bool)>,
     identity: Authenticated,
     session: OidcSession,
 ) -> Result<Page, OidcRequestError> {
@@ -90,6 +92,20 @@ async fn account(
         } else {
             "Provider grant refresh: disabled"
         })));
+    if principal.username() != principal.subject() {
+        body = body.child(
+            Element::new("p").child(View::text(format!("Username: {}", principal.username()))),
+        );
+    }
+    if check_roles {
+        // This application decides who can preview a report.
+        let status = if principal.has_any_role(&["report-reader", "report-editor"]) {
+            "Report preview: allowed"
+        } else {
+            "Report preview: denied"
+        };
+        body = body.child(Element::new("p").child(View::text(status)));
+    }
     let claims = session.claims();
     if let Some(profile) = claims.user_info() {
         // This application only uses these observations to show a preview status.
@@ -156,19 +172,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         SecretString::from(client_secret),
     )]));
     let refresh_enabled = settings.oidc.refresh_enabled;
+    let check_roles = settings.claim_mapping.mapping.roles_claim.is_some();
     let oidc = if let Some(entry) = settings.directory {
         let account = Account::new(&entry.account_id, Some(&entry.tenant))?;
         let directory = Arc::new(Directory { entry, account });
-        Oidc::discover_with_mapper_and_options(settings.oidc, &secrets, directory, settings.options)
-            .await?
+        Oidc::discover_with_mapper_and_claim_mapping(
+            settings.oidc,
+            &secrets,
+            directory,
+            settings.options,
+            settings.claim_mapping,
+        )
+        .await?
     } else {
-        Oidc::discover_with_options(settings.oidc, &secrets, settings.options).await?
+        Oidc::discover_with_claim_mapping(
+            settings.oidc,
+            &secrets,
+            settings.options,
+            settings.claim_mapping,
+        )
+        .await?
     };
     let protected = oidc.protect(
         Router::new()
             .route("/account", get(account))
             .route("/account/action", post(action))
-            .with_state(refresh_enabled),
+            .with_state((refresh_enabled, check_roles)),
     );
     let app = Router::new()
         .route("/", get(home))

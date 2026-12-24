@@ -36,9 +36,39 @@ impl OidcOptions {
     }
 }
 
+/// Select one verified login snapshot for both username and roles.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OidcClaimSource {
+    /// The signed ID token, even when UserInfo is also enabled.
+    #[default]
+    IdToken,
+    /// Subject-bound UserInfo. Requires [`OidcOptions::user_info`].
+    UserInfo,
+}
+
+/// Map login-time attributes from one source, without merging or fallback.
+/// Refresh preserves this observation. Applications decide authorization.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OidcClaimMapping {
+    pub mapping: ClaimMapping,
+    pub source: OidcClaimSource,
+}
+
+impl OidcClaimMapping {
+    pub(super) fn validate(&self, options: &OidcOptions) -> Result<(), OidcSetupError> {
+        if self.source == OidcClaimSource::UserInfo && !options.user_info {
+            return Err(InvalidConfiguration);
+        }
+        self.mapping.validate().map_err(|_| InvalidConfiguration)
+    }
+}
+
 /// Login-time attributes. UserInfo never replaces signed ID-token claims.
 #[derive(Clone)]
 pub struct OidcClaims {
+    pub(super) principal: Arc<Principal>,
     pub(super) id_token: VerifiedClaims,
     pub(super) user_info: Option<VerifiedClaims>,
 }
@@ -202,6 +232,7 @@ pub(super) struct Registration {
     refresh_enabled: bool,
     require_par: bool,
     options: OidcOptions,
+    mapping: OidcClaimMapping,
 }
 
 impl Registration {
@@ -209,6 +240,7 @@ impl Registration {
         config: OidcProviderConfig,
         secret: ClientSecret,
         options: OidcOptions,
+        mapping: OidcClaimMapping,
     ) -> Result<Self, OidcSetupError> {
         let (issuer, redirect) = config.validate()?;
         Ok(Self {
@@ -222,6 +254,7 @@ impl Registration {
             refresh_enabled: config.refresh_enabled,
             require_par: config.require_par,
             options,
+            mapping,
         })
     }
 
@@ -230,6 +263,7 @@ impl Registration {
         issuer: IssuerUrl,
         redirect: RedirectUrl,
         options: OidcOptions,
+        mapping: OidcClaimMapping,
     ) -> Self {
         Self {
             issuer,
@@ -242,6 +276,7 @@ impl Registration {
             refresh_enabled: config.refresh_enabled,
             require_par: false,
             options,
+            mapping,
         }
     }
 }
@@ -259,6 +294,7 @@ struct Provider {
     client: Client,
     scopes: Vec<String>,
     user_info: bool,
+    claim_mapping: OidcClaimMapping,
     revocation: Option<RevocationClient>,
     issuer: IssuerUrl,
     jwks: JsonWebKeySetUrl,
@@ -344,6 +380,11 @@ impl OidcStart {
 }
 
 impl OidcLogin {
+    /// Verified identity and mapped login-time attributes, without a local tenant.
+    pub fn principal(&self) -> &Principal {
+        &self.claims.principal
+    }
+
     pub fn claims(&self) -> &OidcClaims {
         &self.claims
     }
@@ -489,7 +530,19 @@ impl OidcProvider {
         secrets: &dyn SecretProvider,
         options: OidcOptions,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_claim_mapping(config, secrets, options, OidcClaimMapping::default())
+            .await
+    }
+
+    /// Configure the single verified source and claim names before discovery.
+    pub async fn discover_with_claim_mapping(
+        config: OidcProviderConfig,
+        secrets: &dyn SecretProvider,
+        options: OidcOptions,
+        mapping: OidcClaimMapping,
+    ) -> Result<Self, OidcSetupError> {
         config.validate()?;
+        mapping.validate(&options)?;
         let options = options.normalize(config.refresh_enabled)?;
         let secret = tokio::time::timeout(MAP_TIMEOUT, secrets.get(&config.client_secret_ref))
             .await
@@ -503,6 +556,7 @@ impl OidcProvider {
             config,
             ClientSecret::new(secret.expose_secret().to_owned()),
             options,
+            mapping,
         )?;
         Self::discover_registration(registration, http).await
     }
@@ -658,6 +712,7 @@ impl OidcProvider {
             client,
             scopes: config.options.scopes,
             user_info: config.options.user_info,
+            claim_mapping: config.mapping,
             revocation,
             issuer,
             jwks,
@@ -887,8 +942,19 @@ impl OidcProvider {
         } else {
             None
         };
+        let mapping = &self.0.claim_mapping;
+        let source = match mapping.source {
+            OidcClaimSource::IdToken => &id_token,
+            OidcClaimSource::UserInfo => user_info.as_ref().ok_or(InvalidRequest)?,
+        };
+        let principal = verified
+            .identity
+            .principal(None)
+            .and_then(|principal| mapping.mapping.apply(principal, source))
+            .map_err(|_| InvalidRequest)?;
         Ok(CodeExchange {
             claims: OidcClaims {
+                principal: Arc::new(principal),
                 id_token,
                 user_info,
             },

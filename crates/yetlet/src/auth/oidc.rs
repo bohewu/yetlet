@@ -1,9 +1,9 @@
 //! Explicitly selected native OIDC relying party over Auth and Memory Session.
 //! See the checkout guide for configuration, qualification and deployment limits.
 use super::{
-    Authenticated, Authentication, ClaimSource, ClientAuthMethod, InvalidAuthenticationInput,
-    MAX_ISSUER_BYTES, MAX_SUBJECT_BYTES, MAX_TENANT_BYTES, Principal, ResolveFuture,
-    RevocationReport, RevocationTarget, VerifiedClaims, authenticate,
+    Authenticated, Authentication, ClaimMapping, ClaimSource, ClientAuthMethod,
+    InvalidAuthenticationInput, MAX_ISSUER_BYTES, MAX_SUBJECT_BYTES, MAX_TENANT_BYTES, Principal,
+    ResolveFuture, RevocationReport, RevocationTarget, VerifiedClaims, authenticate,
     oauth_client::{
         ClientError, NativeHttp, RevocationClient, normalize_scopes, par_form, parse_claim_object,
         revoke_credentials, select_client_auth,
@@ -659,11 +659,22 @@ impl Oidc {
         secrets: &dyn SecretProvider,
         options: OidcWebOptions,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_claim_mapping(config, secrets, options, OidcClaimMapping::default())
+            .await
+    }
+
+    /// Map verified login attributes independently of local account selection.
+    pub async fn discover_with_claim_mapping(
+        config: OidcConfig,
+        secrets: &dyn SecretProvider,
+        options: OidcWebOptions,
+        mapping: OidcClaimMapping,
+    ) -> Result<Self, OidcSetupError> {
         if config.mode == OidcMode::VerifiedIdentity {
             if !config.accounts.is_empty() {
                 return Err(OidcSetupError::InvalidConfiguration);
             }
-            return Self::configure(config, secrets, None, options).await;
+            return Self::configure(config, secrets, None, options, mapping).await;
         }
         let mut accounts = BTreeMap::new();
         for mapping in &config.accounts {
@@ -680,6 +691,7 @@ impl Oidc {
             secrets,
             Some(Arc::new(StaticAccounts(accounts))),
             options,
+            mapping,
         )
         .await
     }
@@ -700,10 +712,29 @@ impl Oidc {
         mapper: Arc<dyn AccountMapper>,
         options: OidcWebOptions,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_mapper_and_claim_mapping(
+            config,
+            secrets,
+            mapper,
+            options,
+            OidcClaimMapping::default(),
+        )
+        .await
+    }
+
+    /// The mapper retains authority over the account and tenant. Mapped claims
+    /// represent login-time attributes and grant no permissions.
+    pub async fn discover_with_mapper_and_claim_mapping(
+        config: OidcConfig,
+        secrets: &dyn SecretProvider,
+        mapper: Arc<dyn AccountMapper>,
+        options: OidcWebOptions,
+        mapping: OidcClaimMapping,
+    ) -> Result<Self, OidcSetupError> {
         if config.mode != OidcMode::Mapped || !config.accounts.is_empty() {
             return Err(OidcSetupError::InvalidConfiguration);
         }
-        Self::configure(config, secrets, Some(mapper), options).await
+        Self::configure(config, secrets, Some(mapper), options, mapping).await
     }
 
     async fn configure(
@@ -711,12 +742,17 @@ impl Oidc {
         secrets: &dyn SecretProvider,
         mapper: Option<Arc<dyn AccountMapper>>,
         mut options: OidcWebOptions,
+        mapping: OidcClaimMapping,
     ) -> Result<Self, OidcSetupError> {
         let validated = config.validate()?;
         options.provider.revocation_enabled |= options.revoke_on_logout.is_some();
-        let provider =
-            OidcProvider::discover_with_options(validated.provider, secrets, options.provider)
-                .await?;
+        let provider = OidcProvider::discover_with_claim_mapping(
+            validated.provider,
+            secrets,
+            options.provider,
+            mapping,
+        )
+        .await?;
         let form_csp = |origin: &str| {
             HeaderValue::from_str(&DEFAULT_CSP.replace(
                 "form-action 'self'",
@@ -819,11 +855,17 @@ impl Oidc {
             .await?;
         }
         let current = self.map(&binding.identity).await?;
-        if current != binding.account || session.read()?.binding.as_ref() != Some(binding) {
+        let state = session.read()?;
+        if current != binding.account || state.binding.as_ref() != Some(binding) {
             return Err(OidcRequestError::Forbidden);
         }
+        let login = state
+            .claims
+            .ok_or(OidcRequestError::Misconfigured)?
+            .principal;
         binding
             .principal()
+            .and_then(|principal| principal.with_attributes(login.username(), login.roles()))
             .map_err(|_| OidcRequestError::Misconfigured)
     }
 

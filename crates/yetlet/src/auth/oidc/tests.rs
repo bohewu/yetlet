@@ -57,6 +57,7 @@ fn fixture_config(config: OidcConfig, mapper: Option<Arc<dyn AccountMapper>>) ->
             OidcOptions::default()
                 .normalize(config.refresh_enabled)
                 .unwrap(),
+            OidcClaimMapping::default(),
         )
         .unwrap(),
         NativeHttp::new(None).unwrap(),
@@ -93,6 +94,9 @@ fn fixture() -> Oidc {
 
 fn session_claims(subject: &str) -> OidcClaims {
     OidcClaims {
+        principal: Arc::new(
+            Principal::from_verified("https://idp.example/", subject, NAME, None).unwrap(),
+        ),
         id_token: VerifiedClaims::from_verified_object(
             ClaimSource::OidcIdToken,
             serde_json::Map::from_iter([("sub".into(), subject.into())]),
@@ -226,6 +230,39 @@ fn provider_ca_accepts_exactly_one_certificate() {
         assert!(matches!(
             NativeHttp::new(Some(&invalid)),
             Err(ClientError::InvalidConfiguration)
+        ));
+    }
+}
+
+#[tokio::test]
+async fn claim_source_and_selectors_are_checked_before_secret_resolution() {
+    let defaults: OidcClaimMapping = serde_json::from_str("{}").unwrap();
+    assert_eq!(defaults.source, OidcClaimSource::IdToken);
+    assert!(serde_json::from_str::<OidcClaimMapping>(r#"{"unknown":true}"#).is_err());
+    let secrets = crate::secrets::SettingsSecrets::new(BTreeMap::new());
+    for raw in [
+        r#"{"source":"user_info"}"#,
+        r#"{"mapping":{"username_claim":" "}}"#,
+        r#"{"mapping":{"roles_claim":""}}"#,
+    ] {
+        let mapping: OidcClaimMapping = serde_json::from_str(raw).unwrap();
+        assert!(matches!(
+            Oidc::discover_with_claim_mapping(
+                config(),
+                &secrets,
+                OidcWebOptions::default(),
+                mapping.clone()
+            )
+            .await,
+            Err(OidcSetupError::InvalidConfiguration)
+        ));
+        assert!(matches!(
+            NativeLoopbackClient::new_with_claim_mapping(
+                NativeLoopbackConfig::new("https://idp.example/", "native"),
+                OidcOptions::default(),
+                mapping
+            ),
+            Err(OidcSetupError::InvalidConfiguration)
         ));
     }
 }
@@ -595,6 +632,11 @@ async fn protected_identity_and_account_recheck_deny_after_revocation_or_remap()
     assert_eq!(principal.subject(), "subject-1");
     assert_eq!(principal.tenant(), Some("tenant-1"));
 
+    *mapper.0.lock().unwrap() = Ok(Some(Account::new("operator", Some("tenant-2")).unwrap()));
+    assert!(matches!(
+        access.recheck_identity().await,
+        Err(OidcRequestError::Forbidden)
+    ));
     *mapper.0.lock().unwrap() = Ok(Some(Account::new("other", Some("tenant-1")).unwrap()));
     let remapped = request(&app, Method::GET, "/required", Some(&cookie), None, "").await;
     assert_eq!(remapped.status(), StatusCode::FORBIDDEN);

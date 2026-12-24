@@ -20,7 +20,7 @@ mod oauth_callback;
 #[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
 mod oauth_client;
 #[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
-pub use claims::{ClaimSource, ClaimValueError, VerifiedClaims};
+pub use claims::{ClaimMapping, ClaimSource, ClaimValueError, VerifiedClaims};
 #[cfg(any(feature = "auth-oidc", feature = "auth-oauth2"))]
 pub use oauth_client::{ClientAuthMethod, RevocationError, RevocationReport, RevocationTarget};
 
@@ -63,11 +63,18 @@ fn valid(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.len() <= max && !value.chars().any(char::is_control)
 }
 
-/// Immutable verified identity. No roles, credentials, serde or View conversion.
+const MAX_ATTRIBUTE_BYTES: usize = 255;
+const MAX_ROLES: usize = 128;
+const MAX_ROLE_BYTES: usize = 16 * 1024;
+
+/// Immutable verified identity and attributes. Authorization is application-owned.
+/// No credentials, serde or View conversion.
 #[derive(Clone)]
 pub struct Principal {
     issuer: String,
     subject: String,
+    username: Option<String>,
+    roles: Vec<String>,
     authentication_name: String,
     tenant: Option<String>,
 }
@@ -93,9 +100,73 @@ impl Principal {
         Ok(Self {
             issuer: issuer.to_owned(),
             subject: subject.to_owned(),
+            username: None,
+            roles: Vec::new(),
             authentication_name: authentication_name.to_owned(),
             tenant: tenant.map(str::to_owned),
         })
+    }
+
+    /// Replace attributes from a trusted verifier, checking shape only.
+    /// Each string must be nonblank and control-free, up to 255 UTF-8 bytes.
+    /// At most 128 roles totaling 16 KiB are accepted before deduplication.
+    /// Issuer, subject, authentication name and tenant are preserved.
+    pub fn with_attributes(
+        self,
+        username: &str,
+        roles: &[String],
+    ) -> Result<Self, InvalidAuthenticationInput> {
+        self.with_attribute_values(Some(username), roles.iter().map(|role| Some(role.as_str())))
+    }
+
+    fn with_attribute_values<'a>(
+        mut self,
+        username: Option<&str>,
+        roles: impl ExactSizeIterator<Item = Option<&'a str>>,
+    ) -> Result<Self, InvalidAuthenticationInput> {
+        if username.is_some_and(|name| !valid(name, MAX_ATTRIBUTE_BYTES)) || roles.len() > MAX_ROLES
+        {
+            return Err(InvalidAuthenticationInput);
+        }
+        self.username = username.map(str::to_owned);
+        self.roles.clear();
+        let mut bytes = 0;
+        for role in roles {
+            let role = role.ok_or(InvalidAuthenticationInput)?;
+            if !valid(role, MAX_ATTRIBUTE_BYTES) || bytes + role.len() > MAX_ROLE_BYTES {
+                return Err(InvalidAuthenticationInput);
+            }
+            bytes += role.len();
+            if !self.has_role(role) {
+                self.roles.push(role.to_owned());
+            }
+        }
+        Ok(self)
+    }
+
+    /// Mapped username, defaulting to the verified subject. May change across logins.
+    pub fn username(&self) -> &str {
+        self.username.as_deref().unwrap_or(&self.subject)
+    }
+
+    /// Distinct roles in first-seen order, empty by default. Roles grant no permissions.
+    pub fn roles(&self) -> &[String] {
+        &self.roles
+    }
+
+    /// Exact, case-sensitive membership without splitting or normalization.
+    pub fn has_role(&self, role: &str) -> bool {
+        self.roles.iter().any(|value| value == role)
+    }
+
+    /// Whether any requested role is present. An empty request returns false.
+    pub fn has_any_role(&self, roles: &[&str]) -> bool {
+        roles.iter().any(|role| self.has_role(role))
+    }
+
+    /// Whether every requested role is present. An empty request returns false.
+    pub fn has_all_roles(&self, roles: &[&str]) -> bool {
+        !roles.is_empty() && roles.iter().all(|role| self.has_role(role))
     }
 
     pub fn issuer(&self) -> &str {

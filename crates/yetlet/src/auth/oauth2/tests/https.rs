@@ -105,9 +105,63 @@ async fn service_grants_require_bearer_and_finite_lifetime() {
 
 fn metadata() -> Value {
     json!({"iss":"https://issuer.test","aud":["api","other"],"sub":"subject","client_id":"service",
+        "login":"reader","groups":["admin","audit","admin"],
         "tenant":"external","roles":["admin"],"provider":{"region":4,"other":null},
         "access_token": ::oauth2::CsrfToken::new_random().into_secret(),
         "iat":now()-10,"nbf":now()-10,"exp":now()+300,"scope":"read write"})
+}
+
+async fn check_mapping(
+    config: Value,
+    secrets: &dyn SecretProvider,
+    original: &Value,
+    issue: impl Fn(&Value) -> String,
+) -> ResourceServer {
+    let default = ResourceServer::new(serde_json::from_value(config.clone()).unwrap(), secrets)
+        .await
+        .unwrap();
+    let token = default.validate(&issue(original)).await.unwrap();
+    assert_eq!(token.principal().username(), "subject");
+    assert!(token.principal().roles().is_empty());
+
+    let mapping = ClaimMapping {
+        username_claim: "login".into(),
+        roles_claim: Some("groups".into()),
+    };
+    let api = ResourceServer::new_with_claim_mapping(
+        serde_json::from_value(config).unwrap(),
+        secrets,
+        mapping,
+    )
+    .await
+    .unwrap();
+    let mut claims = original.clone();
+    claims["groups"] = json!("one role");
+    let single = api.validate(&issue(&claims)).await.unwrap();
+    assert_eq!(single.principal().roles(), ["one role"]);
+    claims.as_object_mut().unwrap().remove("groups");
+    let absent = api.validate(&issue(&claims)).await.unwrap();
+    assert!(absent.principal().roles().is_empty());
+    claims.as_object_mut().unwrap().remove("login");
+    assert_eq!(
+        api.validate(&issue(&claims)).await.unwrap_err(),
+        InvalidToken
+    );
+    for (name, value) in [("groups", json!(["admin", null])), ("login", json!(42))] {
+        let mut invalid = original.clone();
+        invalid[name] = value;
+        assert_eq!(
+            api.validate(&issue(&invalid)).await.unwrap_err(),
+            InvalidToken
+        );
+    }
+    let mapped = api.validate(&issue(original)).await.unwrap();
+    assert!(mapped.principal().same_identity(token.principal()));
+    assert_eq!(mapped.principal().authentication_name(), "oauth2");
+    assert_eq!(mapped.principal().username(), "reader");
+    assert_eq!(mapped.principal().roles(), ["admin", "audit"]);
+    assert_eq!(mapped.claims().get("groups"), Some(&original["groups"]));
+    api
 }
 
 fn check_claims(token: &VerifiedAccessToken, source: ClaimSource, original: &Value) {
@@ -148,13 +202,16 @@ async fn opaque_introspection_is_per_request_and_application_policy_remains_requ
         }),
     );
     provider(router, async |origin, ca| {
-        let config = serde_json::from_value(json!({
+        let config = json!({
             "issuer":"https://issuer.test","audience":"api","provider_ca_pem":ca,
             "validation":{"mode":"introspection","endpoint":format!("{origin}/introspect"),
             "client_id":"id","client_secret_ref":"reference","client_auth":"client_secret_post"}
-        }))
-        .unwrap();
-        let api = ResourceServer::new(config, &secrets()).await.unwrap();
+        });
+        let api = check_mapping(config, &secrets(), &initial, |claims| {
+            *reply.lock().unwrap() = (StatusCode::OK, claims.to_string());
+            opaque.clone()
+        })
+        .await;
         let token = api.validate(&opaque).await.unwrap();
         assert_eq!(token.principal().issuer(), "https://issuer.test");
         assert_eq!(token.principal().subject(), "subject");
@@ -171,6 +228,10 @@ async fn opaque_introspection_is_per_request_and_application_policy_remains_requ
                     get(
                         |identity: Authenticated, token: VerifiedAccessToken| async move {
                             assert!(identity.principal().same_identity(token.principal()));
+                            for principal in [identity.principal(), token.principal()] {
+                                assert_eq!(principal.username(), "reader");
+                                assert_eq!(principal.roles(), ["admin", "audit"]);
+                            }
                             "ok"
                         },
                     ),
@@ -178,6 +239,7 @@ async fn opaque_introspection_is_per_request_and_application_policy_remains_requ
                 .route(
                     "/admin",
                     get(|token: VerifiedAccessToken| async move {
+                        assert!(token.principal().has_role("admin"));
                         assert_eq!(token.claims().get("roles"), Some(&json!(["admin"])));
                         if token.scopes().iter().any(|s| s == "admin") {
                             StatusCode::OK
@@ -222,6 +284,7 @@ async fn opaque_introspection_is_per_request_and_application_policy_remains_requ
             assert_eq!(api.validate(&opaque).await.unwrap_err(), InvalidToken);
         }
         for (name, value) in [
+            ("groups", json!(null)),
             ("active", json!(false)),
             ("token_type", json!("refresh_token")),
             ("iss", json!("other")),
@@ -280,19 +343,22 @@ async fn jwt_checks_access_profile_signature_and_fresh_unique_provider_keys() {
         get(move || async move { response.lock().unwrap().clone() }),
     );
     provider(router, async |origin, ca| {
-        let config = serde_json::from_value(json!({
+        let config = json!({
             "issuer":"https://issuer.test","audience":"api","provider_ca_pem":ca,
             "validation":{"mode":"jwt","jwks_uri":format!("{origin}/keys")}
-        }))
-        .unwrap();
-        let api = ResourceServer::new(config, &SettingsSecrets::new(Default::default()))
-            .await
-            .unwrap();
+        });
         let mut header = Header::new(Algorithm::RS256);
         header.typ = Some("application/AT+JWT".into());
         header.kid = Some("current".into());
         let mut claims = metadata();
         claims["jti"] = json!("example");
+        let api = check_mapping(
+            config,
+            &SettingsSecrets::new(Default::default()),
+            &claims,
+            |data| encode(&header, data, &first).unwrap(),
+        )
+        .await;
         let token = encode(&header, &claims, &first).unwrap();
         let verified = api.validate(&token).await.unwrap();
         assert_eq!(verified.client_id(), "service");

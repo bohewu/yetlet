@@ -51,7 +51,47 @@ Both identity modes expose the login snapshot through `OidcSession::claims()` on
 - `claims.user_info()` defaults to `None`. When enabled, the SDK requires a trusted HTTPS UserInfo endpoint with no embedded credentials, query or fragment. After ID-token verification it uses the access token once to fetch a JSON response. A missing or mismatched `sub`, bad response or timeout fails login before mapping or Session rotation. UserInfo never replaces ID-token attributes, even for identical names.
 - Each `VerifiedClaims` reports its `source()`. Use `get("sub")` for a JSON value or `get_as::<Vec<String>>("groups")` for a typed result. A missing field gives `Ok(None)` for a typed lookup. An incompatible value gives a redacted error.
 
-With UserInfo enabled, the two examples compare the standard `sub` values and show **Profile preview: available** only for a signed `example_preview` boolean of `true` and a UserInfo `groups` string array containing `previewers`. These two attributes are provider-specific. Configure the provider to issue them for your registration or expect **Profile preview: unavailable**. The application displays only this decision alongside the existing identity details. Keep private fields out of logs, Session cookies, HTML and hydration. Refresh leaves both snapshots unchanged and does not refetch UserInfo. Sign in again for updated attributes. Consult current local policy before any sensitive action.
+With UserInfo enabled, the two examples compare the standard `sub` values and show **Profile preview: available** only for a signed `example_preview` boolean of `true` and a UserInfo `groups` string array containing `previewers`. These two attributes are provider-specific. Configure the provider to issue them for your registration or expect **Profile preview: unavailable**. The examples show the profile decision without exposing the groups list. Keep private fields out of logs, Session cookies, HTML and hydration. Refresh leaves both snapshots unchanged and does not refetch UserInfo. Sign in again for updated attributes. Consult current local policy before any sensitive action.
+
+## Map a username and roles at login
+
+By default the username is the verified subject and roles are empty. To use
+provider attributes, add these tables to the Web example's settings. Choose
+claims your provider issues for this client and a username suitable for display.
+
+```toml
+[claim_mapping]
+source = "id_token"
+
+[claim_mapping.mapping]
+username_claim = "preferred_username"
+roles_claim = "report_roles"
+```
+
+The default `id_token` source uses the signed ID token. To use subject-bound
+UserInfo instead, set `source = "user_info"` and enable `user_info = true` in
+`[options.provider]` as above. Enabling UserInfo alone leaves the source unchanged.
+Both selectors use one snapshot with no fallback. An absent or malformed custom
+username fails login. See the [shared mapping rules](auth.md#username-and-roles-in-the-source-checkout)
+for limits and invalid values.
+
+The Web page and private CLI show a username when it differs from the subject.
+When role mapping is enabled, the example allows a report preview if
+`principal.has_any_role(&["report-reader", "report-editor"])` succeeds. Either
+`"report-reader"` or `["viewer", "report-editor"]` in `report_roles` gives
+**Report preview: allowed**. A missing claim gives no roles and **Report preview: denied**.
+The example shows the decision only. It serves no report data. The issuer and
+subject remain the account key in both identity modes.
+
+The Web example passes `OidcClaimMapping` after `OidcWebOptions` to
+`Oidc::discover_with_claim_mapping` or `Oidc::discover_with_mapper_and_claim_mapping`.
+For a standalone provider, call
+`OidcProvider::discover_with_claim_mapping(config, secrets, options, mapping)`
+with `OidcOptions` and read `login.principal()`. The same login-time username
+and roles survive grant refresh and `OidcSession::recheck_identity()`. Rechecks
+still verify Session continuity and any local account mapping. Sign in again
+to update provider attributes and consult current application policy before
+sensitive actions.
 
 ## HTTPS callbacks, PAR and provider logout
 
@@ -229,7 +269,13 @@ For the same preview policy as the Web example, pass each extra scope separately
 cargo run --locked -p yetlet --features auth-oidc --example auth_oidc_loopback -- https://identity.example/ example-native --scope profile --scope email --user-info --refresh-once --revoke both
 ```
 
-The example passes `OidcOptions` to `NativeLoopbackClient::new_with_options`. Register public client authentication at the revocation endpoint for `--revoke`. Choose `access_token`, `refresh_token` or `both`. A requested refresh credential requires `--refresh-once` and an issued grant. A failed renewal stops the example with retired credentials. After a successful renewal, revocation uses the replacement credentials. Without a refresh grant, `both` reports `MissingToken` for refresh and still attempts access revocation.
+To use the report policy, add `--username-claim preferred_username --roles-claim report_roles`
+to the command. The source defaults to `id_token`. For the UserInfo version,
+include both `--user-info` and `--claim-source user_info`. The example calls
+`NativeLoopbackClient::new_with_claim_mapping(config, options, mapping)`
+with `OidcOptions` and `OidcClaimMapping`.
+
+Register public client authentication at the revocation endpoint for `--revoke`. Choose `access_token`, `refresh_token` or `both`. A requested refresh credential requires `--refresh-once` and an issued grant. A failed renewal stops the example with retired credentials. After a successful renewal, revocation uses the replacement credentials. Without a refresh grant, `both` reports `MissingToken` for refresh and still attempts access revocation.
 
 Calling `login.revoke(target).await` consumes the whole login even for a single target. The report has separate `access` and `refresh` results. An unrequested target gives `None`. A missing credential, unconfigured endpoint, rejection or transport failure produces a redacted error. The CLI exits unsuccessfully for any incomplete requested revocation. Retiring credentials cannot recall copies already made by an application.
 

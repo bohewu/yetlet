@@ -296,6 +296,8 @@ async fn par_auth_issuer_ownership_and_fresh_code_and_refresh_keys() {
             .await
             .unwrap();
         assert_eq!(login.identity().subject(), "subject-1");
+        assert_eq!(login.principal().username(), "subject-1");
+        assert!(login.principal().roles().is_empty());
         assert_eq!(
             login.expires_at(),
             UNIX_EPOCH + Duration::from_secs((now + 300) as u64)
@@ -505,7 +507,9 @@ impl Fixture {
         };
         oidc.routes().merge(oidc.protect(Router::new().route(
             "/private",
-            get(|_: Authenticated, session: OidcSession| async move {
+            get(|auth: Authenticated, session: OidcSession| async move {
+                assert_eq!(auth.principal().username(), "subject-1");
+                assert!(auth.principal().roles().is_empty());
                 assert_eq!(session.claims().id_token().get("sub").unwrap(), "subject-1");
                 if let Some(profile) = session.claims().user_info() {
                     assert_eq!(profile.get("department").unwrap(), 7);
@@ -545,7 +549,7 @@ impl Fixture {
         data.token = token(
             signing,
             json!({"iss":self.issuer,"aud":"example-client","sub":"subject-1",
-            "iat":now,"exp":now+300,"nonce":fields["nonce"]}),
+            "iat":now,"exp":now+300,"nonce":fields["nonce"],"handle":"signed","groups":"reader"}),
         );
         (begun, form)
     }
@@ -555,6 +559,135 @@ async fn sign_out(app: &Router, main: &str) -> Response {
     let page = rp(app, Method::GET, LOGOUT, main, "", "").await;
     let form = format!("csrf={}", csrf(&body(page).await));
     rp(app, Method::POST, LOGOUT, main, RP, &form).await
+}
+
+#[tokio::test]
+async fn web_mapping_uses_one_source_and_preserves_account_and_tenant_rechecks() {
+    let signing = key();
+    let server = Fixture::new(&signing).await;
+    server.data.lock().unwrap().metadata["token_endpoint_auth_methods_supported"] =
+        json!(["client_secret_post"]);
+    let secrets = SettingsSecrets::new(BTreeMap::from([(
+        "example-reference".into(),
+        CsrfToken::new_random().secret().clone().into(),
+    )]));
+    let accounts = Arc::new(StaticAccounts(BTreeMap::from([(
+        "subject-1".into(),
+        Account::new("local", Some("tenant-1")).unwrap(),
+    )])));
+    for source in [OidcClaimSource::IdToken, OidcClaimSource::UserInfo] {
+        let mut config: OidcConfig = serde_json::from_value(config_value()).unwrap();
+        config.mode = OidcMode::Mapped;
+        config.issuer = server.issuer.clone();
+        config.provider_ca_pem = Some(server.ca.clone());
+        config.redirect_uri = format!("{RP}{FINISH}");
+        let oidc = Oidc::discover_with_mapper_and_claim_mapping(
+            config,
+            &secrets,
+            accounts.clone(),
+            OidcWebOptions {
+                provider: OidcOptions {
+                    user_info: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            OidcClaimMapping {
+                mapping: ClaimMapping {
+                    username_claim: "handle".into(),
+                    roles_claim: Some("groups".into()),
+                },
+                source,
+            },
+        )
+        .await
+        .unwrap();
+        let app = oidc.routes().merge(oidc.protect(Router::new().route(
+            "/private",
+            get(
+                move |auth: Authenticated, account: Account, session: OidcSession| async move {
+                    assert_eq!(account.id(), "local");
+                    assert_eq!(session.recheck().await.unwrap(), account);
+                    let checked = session.recheck_identity().await.unwrap();
+                    assert!(checked.same_identity(auth.principal()));
+                    for principal in [auth.principal(), &checked] {
+                        assert_eq!(principal.subject(), "subject-1");
+                        assert_eq!(principal.authentication_name(), NAME);
+                        assert_eq!(principal.tenant(), Some("tenant-1"));
+                        if source == OidcClaimSource::IdToken {
+                            assert_eq!(principal.username(), "signed");
+                            assert_eq!(principal.roles(), ["reader"]);
+                        } else {
+                            assert_eq!(principal.username(), "profile");
+                            assert!(!principal.has_role("reader"));
+                        }
+                    }
+                    if checked.has_all_roles(&["admin", "editor"]) {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::FORBIDDEN
+                    }
+                },
+            ),
+        )));
+        for (profile, expected) in [
+            (
+                json!({"sub":"subject-1","handle":"profile","groups":["admin","editor"],"tenant":"other"}),
+                Some(StatusCode::OK),
+            ),
+            (
+                json!({"sub":"subject-1","handle":"profile"}),
+                Some(StatusCode::FORBIDDEN),
+            ),
+            (json!({"sub":"subject-1","groups":"reader"}), None),
+            (
+                json!({"sub":"subject-1","handle":"profile","groups":["admin",2]}),
+                None,
+            ),
+            (
+                json!({"sub":"subject-1","handle":"profile","groups":null}),
+                None,
+            ),
+        ] {
+            server.data.lock().unwrap().user_info = profile.to_string();
+            let (begun, form) = server.begin_rp(&app, &signing).await;
+            let pending = pair(set_cookie(&begun, "yetlet-oidc="));
+            let completed = rp(
+                &app,
+                Method::GET,
+                &format!("{FINISH}?{form}"),
+                pending,
+                "",
+                "",
+            )
+            .await;
+            let expected = if source == OidcClaimSource::IdToken {
+                Some(StatusCode::FORBIDDEN)
+            } else {
+                expected
+            };
+            if let Some(status) = expected {
+                assert_eq!(completed.status(), StatusCode::SEE_OTHER);
+                let main = pair(set_cookie(&completed, "yetlet-oidc="));
+                assert!(main != pending);
+                assert_eq!(
+                    rp(&app, Method::GET, "/private", main, "", "")
+                        .await
+                        .status(),
+                    status
+                );
+            } else {
+                assert_eq!(completed.status(), StatusCode::BAD_REQUEST);
+                assert_eq!(
+                    rp(&app, Method::GET, "/private", pending, "", "")
+                        .await
+                        .status(),
+                    StatusCode::SEE_OTHER
+                );
+            }
+        }
+    }
+    server.stop().await;
 }
 
 #[tokio::test]

@@ -40,6 +40,7 @@ impl NativeLoopbackConfig {
 pub struct NativeLoopbackClient {
     config: NativeLoopbackConfig,
     options: OidcOptions,
+    mapping: OidcClaimMapping,
     issuer: IssuerUrl,
     ip: IpAddr,
     http: NativeHttp,
@@ -54,6 +55,16 @@ impl NativeLoopbackClient {
         config: NativeLoopbackConfig,
         options: OidcOptions,
     ) -> Result<Self, OidcSetupError> {
+        Self::new_with_claim_mapping(config, options, OidcClaimMapping::default())
+    }
+
+    /// Select login-time attributes before opening a listener or contacting the issuer.
+    pub fn new_with_claim_mapping(
+        config: NativeLoopbackConfig,
+        options: OidcOptions,
+        mapping: OidcClaimMapping,
+    ) -> Result<Self, OidcSetupError> {
+        mapping.validate(&options)?;
         let options = options.normalize(config.refresh_enabled)?;
         let ip = if config.ipv6 {
             IpAddr::V6(Ipv6Addr::LOCALHOST)
@@ -77,6 +88,7 @@ impl NativeLoopbackClient {
         Ok(Self {
             config,
             options,
+            mapping,
             issuer,
             ip,
             http,
@@ -102,6 +114,7 @@ impl NativeLoopbackClient {
                 self.issuer.clone(),
                 redirect,
                 self.options.clone(),
+                self.mapping.clone(),
             );
             let provider = OidcProvider::discover_registration(registration, self.http.clone())
                 .await
@@ -240,6 +253,11 @@ pub struct NativeLoopbackLogin {
 }
 
 impl NativeLoopbackLogin {
+    /// Verified login-time attributes. Refresh never replaces them.
+    pub fn principal(&self) -> &Principal {
+        &self.claims.principal
+    }
+
     pub fn claims(&self) -> &OidcClaims {
         &self.claims
     }

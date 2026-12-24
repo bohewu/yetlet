@@ -43,6 +43,31 @@ async fn trust_and_secret_are_fixed_at_setup() {
 }
 
 #[tokio::test]
+async fn invalid_mapping_is_rejected_before_introspection_secret_lookup() {
+    struct NoLookup;
+    impl SecretProvider for NoLookup {
+        fn get<'a>(&'a self, _: &'a str) -> crate::secrets::SecretFuture<'a> {
+            panic!("unexpected secret lookup")
+        }
+    }
+
+    let config = serde_json::from_value(json!({
+        "issuer":"https://issuer.test", "audience":"api",
+        "validation":{"mode":"introspection","endpoint":"https://provider.test/introspect",
+            "client_id":"service","client_secret_ref":"reference"}
+    }))
+    .unwrap();
+    let mapping = ClaimMapping {
+        roles_claim: Some(" ".into()),
+        ..Default::default()
+    };
+    assert!(matches!(
+        ResourceServer::new_with_claim_mapping(config, &NoLookup, mapping).await,
+        Err(InvalidConfiguration)
+    ));
+}
+
+#[tokio::test]
 async fn jwt_requires_builtin_aws_lc_and_authentication_even_without_extractors() {
     use jsonwebtoken::crypto::{CryptoProvider, aws_lc};
     assert!(std::ptr::eq(

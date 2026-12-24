@@ -140,3 +140,71 @@ async fn configured_authentication_name_matching_remains_exact_and_fail_closed()
         assert_eq!(to_bytes(response.into_body(), 128).await.unwrap(), body);
     }
 }
+
+#[test]
+fn attributes_preserve_identity_and_support_exact_membership() {
+    let original = Principal::from_verified("issuer", "subject", "app", Some("one")).unwrap();
+    assert_eq!(original.username(), original.subject());
+    assert!(original.roles().is_empty());
+    let mapped = original
+        .clone()
+        .with_attributes(
+            " Display ",
+            &[
+                "Editor".into(),
+                "reader".into(),
+                "Editor".into(),
+                "editor".into(),
+            ],
+        )
+        .unwrap();
+    assert!(mapped.same_identity(&original));
+    assert_eq!(mapped.authentication_name(), "app");
+    assert_eq!(mapped.tenant(), Some("one"));
+    assert_eq!(mapped.username(), " Display ");
+    assert_eq!(mapped.roles(), ["Editor", "reader", "editor"]);
+    assert!(mapped.has_role("Editor"));
+    assert!(!mapped.has_role("EDITOR"));
+    assert!(!mapped.has_role(" reader"));
+    assert!(mapped.has_any_role(&["owner", "reader"]));
+    assert!(!mapped.has_any_role(&["owner"]));
+    assert!(mapped.has_all_roles(&["reader", "Editor"]));
+    assert!(!mapped.has_all_roles(&["reader", "owner"]));
+    assert!(!mapped.has_any_role(&[]));
+    assert!(!mapped.has_all_roles(&[]));
+    assert_eq!(format!("{mapped:?}"), "Principal { identity: [REDACTED] }");
+    assert!(
+        mapped
+            .with_attributes("other", &[])
+            .unwrap()
+            .roles()
+            .is_empty()
+    );
+}
+
+#[test]
+fn attributes_bound_raw_values_before_deduplication() {
+    let principal = Principal::from_verified("issuer", "sub", "app", None).unwrap();
+    for invalid in [String::new(), " ".into(), "a\n".into(), "é".repeat(128)] {
+        assert!(principal.clone().with_attributes(&invalid, &[]).is_err());
+        assert!(
+            principal
+                .clone()
+                .with_attributes("user", &[invalid])
+                .is_err()
+        );
+    }
+    let mut roles = vec!["r".repeat(128); 128];
+    let exact = principal
+        .clone()
+        .with_attributes(&"u".repeat(255), &roles)
+        .unwrap();
+    assert_eq!(exact.roles().len(), 1);
+    roles[0].push('r');
+    assert!(principal.clone().with_attributes("user", &roles).is_err());
+    assert!(
+        principal
+            .with_attributes("user", &vec!["r".into(); 129])
+            .is_err()
+    );
+}

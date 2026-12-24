@@ -3,18 +3,21 @@ use std::{env, error::Error, fs, process::Stdio, time::Duration};
 use tokio::process::Command;
 use yetlet::auth::{
     RevocationTarget,
-    oidc::{NativeLoopbackClient, NativeLoopbackConfig, OidcOptions},
+    oidc::{
+        NativeLoopbackClient, NativeLoopbackConfig, OidcClaimMapping, OidcClaimSource, OidcOptions,
+    },
 };
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
-    const USAGE: &str = "usage: auth_oidc_loopback ISSUER CLIENT_ID [--browser PROGRAM] [--ipv6] [--scope SCOPE]... [--user-info] [--refresh-once] [--revoke access_token|refresh_token|both] [--timeout-seconds 1..300]";
+    const USAGE: &str = "usage: auth_oidc_loopback ISSUER CLIENT_ID [--browser PROGRAM] [--ipv6] [--scope SCOPE]... [--user-info] [--claim-source id_token|user_info] [--username-claim NAME] [--roles-claim NAME] [--refresh-once] [--revoke access_token|refresh_token|both] [--timeout-seconds 1..300]";
     let mut args = env::args().skip(1);
     let mut config =
         NativeLoopbackConfig::new(args.next().ok_or(USAGE)?, args.next().ok_or(USAGE)?);
     let mut browser = "xdg-open".to_owned();
     let mut seconds = 180;
     let mut options = OidcOptions::default();
+    let mut mapping = OidcClaimMapping::default();
     let mut revoke = None;
     while let Some(flag) = args.next() {
         match flag.as_str() {
@@ -27,6 +30,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             "--scope" => options.scopes.push(args.next().ok_or(USAGE)?),
             "--user-info" => options.user_info = true,
+            "--claim-source" => {
+                mapping.source = match args.next().as_deref() {
+                    Some("id_token") => OidcClaimSource::IdToken,
+                    Some("user_info") => OidcClaimSource::UserInfo,
+                    _ => return Err(USAGE.into()),
+                };
+            }
+            "--username-claim" => mapping.mapping.username_claim = args.next().ok_or(USAGE)?,
+            "--roles-claim" => mapping.mapping.roles_claim = Some(args.next().ok_or(USAGE)?),
             "--revoke" => {
                 revoke = Some(match args.next().as_deref() {
                     Some("access_token") => RevocationTarget::AccessToken,
@@ -50,19 +62,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
             signal?;
             Err("sign-in cancelled".into())
         }
-        result = sign_in(config, options, revoke, browser, Duration::from_secs(seconds)) => result,
+        result = sign_in(config, options, mapping, revoke, browser, Duration::from_secs(seconds)) => result,
     }
 }
 
 async fn sign_in(
     config: NativeLoopbackConfig,
     options: OidcOptions,
+    mapping: OidcClaimMapping,
     revoke: Option<RevocationTarget>,
     browser: String,
     timeout: Duration,
 ) -> Result<(), Box<dyn Error>> {
     let refresh_once = config.refresh_enabled;
-    let client = NativeLoopbackClient::new_with_options(config, options)?;
+    let check_roles = mapping.mapping.roles_claim.is_some();
+    let client = NativeLoopbackClient::new_with_claim_mapping(config, options, mapping)?;
     let pending = client.begin(timeout).await?;
     let mut opener = Command::new(browser)
         .arg(pending.authorization_url())
@@ -88,6 +102,18 @@ async fn sign_in(
         login.identity().issuer(),
         login.identity().subject()
     );
+    let principal = login.principal();
+    if principal.username() != principal.subject() {
+        println!("Username: {:?}", principal.username());
+    }
+    if check_roles {
+        let status = if principal.has_any_role(&["report-reader", "report-editor"]) {
+            "Report preview: allowed"
+        } else {
+            "Report preview: denied"
+        };
+        println!("{status}");
+    }
     let claims = login.claims();
     if let Some(profile) = claims.user_info() {
         // This application only uses these observations to show a preview status.

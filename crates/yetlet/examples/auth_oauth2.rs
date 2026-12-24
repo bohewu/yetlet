@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, time::Instant};
 use tower::ServiceExt;
 use yetlet::{
     auth::{
-        RevocationTarget,
+        ClaimMapping, RevocationTarget,
         oauth2::{
             AccessTokenValidation, ClientCredentials, ClientCredentialsConfig, ResourceServer,
             ResourceServerConfig, VerifiedAccessToken,
@@ -27,6 +27,8 @@ struct Settings {
     client: ClientCredentialsConfig,
     revocation_endpoint: Option<String>,
     resource: ResourceServerConfig,
+    #[serde(default)]
+    claim_mapping: ClaimMapping,
     policy: ReportPolicy,
 }
 
@@ -37,11 +39,13 @@ struct ReportPolicy {
     subject: String,
     enabled: bool,
     department: Option<String>,
+    required_role: Option<String>,
 }
 
 async fn read_report(State(policy): State<ReportPolicy>, token: VerifiedAccessToken) -> StatusCode {
     // The resource server already checked the configured issuer and audience.
     // This application's report policy also requires an enabled assignment.
+    let principal = token.principal();
     let claims = token.claims();
     let department_matches = policy.department.as_ref().is_none_or(|required| {
         matches!(claims.get_as::<String>("department"), Ok(Some(value)) if value == *required)
@@ -49,7 +53,11 @@ async fn read_report(State(policy): State<ReportPolicy>, token: VerifiedAccessTo
     if policy.enabled
         && department_matches
         && token.client_id() == policy.client_id
-        && claims.get("sub").and_then(|value| value.as_str()) == Some(policy.subject.as_str())
+        && principal.subject() == policy.subject
+        && policy
+            .required_role
+            .as_deref()
+            .is_none_or(|role| principal.has_role(role))
         && token.scopes().iter().any(|scope| scope == "reports.read")
     {
         StatusCode::OK
@@ -84,7 +92,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             SecretString::from(std::env::var("YT_OAUTH_INTROSPECTION_SECRET")?),
         );
     }
-    let api = ResourceServer::new(settings.resource, &SettingsSecrets::new(api_secrets)).await?;
+    let api = ResourceServer::new_with_claim_mapping(
+        settings.resource,
+        &SettingsSecrets::new(api_secrets),
+        settings.claim_mapping,
+    )
+    .await?;
     let routes = api.protect(
         Router::new()
             .route("/report", get(read_report))

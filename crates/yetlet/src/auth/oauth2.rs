@@ -3,8 +3,8 @@
 //! Configure the provider endpoints explicitly. The application selects trusted
 //! API destinations and authorizes each action using its own current policy.
 use super::{
-    Authenticated, Authentication, ClaimSource, ClientAuthMethod, MAX_ISSUER_BYTES, Principal,
-    ResolveFuture, RevocationReport, RevocationTarget, VerifiedClaims, authenticate,
+    Authenticated, Authentication, ClaimMapping, ClaimSource, ClientAuthMethod, MAX_ISSUER_BYTES,
+    Principal, ResolveFuture, RevocationReport, RevocationTarget, VerifiedClaims, authenticate,
     claims::ClaimObject,
     oauth_client::{
         ClientError, NativeHttp, RevocationClient, normalize_scopes, parse_claim_object,
@@ -407,6 +407,7 @@ enum Validator {
 struct Server {
     issuer: String,
     audience: String,
+    mapping: ClaimMapping,
     validator: Validator,
     http: NativeHttp,
 }
@@ -451,11 +452,23 @@ impl VerifiedAccessToken {
 }
 
 impl ResourceServer {
-    /// Configure a verifier. JWT mode needs no client secret.
+    /// Configure a verifier with the subject as username and no roles.
+    /// JWT mode needs no client secret.
     pub async fn new(
         config: ResourceServerConfig,
         secrets: &dyn SecretProvider,
     ) -> Result<Self, OAuth2Error> {
+        Self::new_with_claim_mapping(config, secrets, ClaimMapping::default()).await
+    }
+
+    /// Map attributes from the verified JWT or active introspection response.
+    /// Mapping preserves the issuer, subject and scopes. Applications decide access.
+    pub async fn new_with_claim_mapping(
+        config: ResourceServerConfig,
+        secrets: &dyn SecretProvider,
+        mapping: ClaimMapping,
+    ) -> Result<Self, OAuth2Error> {
+        mapping.validate().map_err(|_| InvalidConfiguration)?;
         if !valid(&config.issuer, MAX_ISSUER_BYTES) || !valid(&config.audience, MAX_AUDIENCE) {
             return Err(InvalidConfiguration);
         }
@@ -485,6 +498,7 @@ impl ResourceServer {
         Ok(Self(Arc::new(Server {
             issuer: config.issuer,
             audience: config.audience,
+            mapping,
             validator,
             http,
         })))
@@ -604,6 +618,10 @@ impl Claims {
             Validator::Introspection(_) => ClaimSource::OAuth2Introspection,
         };
         let claims = VerifiedClaims::from_verified_object(source, self.object.0)
+            .map_err(|_| InvalidToken)?;
+        let principal = server
+            .mapping
+            .apply(principal, &claims)
             .map_err(|_| InvalidToken)?;
         Ok(VerifiedAccessToken {
             principal,

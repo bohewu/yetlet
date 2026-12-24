@@ -49,7 +49,7 @@ async fn one_shot_public_par_pkce_and_verified_rotation() {
     let signing = key();
     let (server, mut config) = public(&signing).await;
     config.refresh_enabled = true;
-    let client = NativeLoopbackClient::new_with_options(
+    let client = NativeLoopbackClient::new_with_claim_mapping(
         config,
         OidcOptions {
             scopes: vec![
@@ -58,6 +58,13 @@ async fn one_shot_public_par_pkce_and_verified_rotation() {
                 "profile".into(),
                 "offline_access".into(),
             ],
+            ..Default::default()
+        },
+        OidcClaimMapping {
+            mapping: ClaimMapping {
+                username_claim: "handle".into(),
+                roles_claim: Some("groups".into()),
+            },
             ..Default::default()
         },
     )
@@ -71,6 +78,8 @@ async fn one_shot_public_par_pkce_and_verified_rotation() {
     assert_eq!(fields["prompt"], "consent");
     let mut claims = claims(&server, &fields);
     claims["tier"] = json!(1);
+    claims["handle"] = json!("first");
+    claims["groups"] = json!(["reader", "writer", "reader"]);
     let initial = token(&signing, claims.clone());
     server.data.lock().unwrap().token = initial.clone();
     let url = callback(&server, &fields);
@@ -129,10 +138,16 @@ async fn one_shot_public_par_pkce_and_verified_rotation() {
     closed(&url).await;
     assert_eq!(login.identity().issuer(), server.issuer);
     assert_eq!(login.identity().subject(), "local-user");
+    assert_eq!(login.principal().issuer(), server.issuer);
+    assert_eq!(login.principal().subject(), "local-user");
+    assert_eq!(login.principal().username(), "first");
+    assert_eq!(login.principal().roles(), ["reader", "writer"]);
     assert!(login.can_refresh());
     assert!(login.access_token() == initial["access_token"].as_str());
     assert!(login.access_token_expires_at() > Instant::now());
     claims["tier"] = json!(2);
+    claims["handle"] = json!("second");
+    claims["groups"] = json!("other");
     let rotated = token(&signing, claims.clone());
     server.data.lock().unwrap().token = rotated.clone();
     login.refresh().await.unwrap();
@@ -144,6 +159,8 @@ async fn one_shot_public_par_pkce_and_verified_rotation() {
     login.refresh().await.unwrap();
     assert!(login.access_token() == omitted["access_token"].as_str());
     assert_eq!(login.claims().id_token().get("tier").unwrap(), 1);
+    assert_eq!(login.principal().username(), "first");
+    assert_eq!(login.principal().roles(), ["reader", "writer"]);
     assert!(login.claims().user_info().is_none());
     claims["sub"] = json!("different-user");
     server.data.lock().unwrap().token = token(&signing, claims);

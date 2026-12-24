@@ -85,9 +85,9 @@ control-free values have these UTF-8 byte limits, without normalization or
 truncation: issuer 2048, subject 255, authentication name 64, optional tenant 255.
 Invalid inputs return value-free `InvalidAuthenticationInput`; the same error
 covers invalid `Authentication::new` registration configuration. Provider-specific
-protocol/claim rules are additional obligations. Getters expose only those four
-fields; `same_identity` compares exact issuer+subject, independently of
-authentication name/tenant.
+protocol/claim rules are additional obligations. `same_identity` compares only
+the exact issuer and subject. A change in authentication name, tenant, username
+or roles leaves that comparison unchanged.
 Debug redacts identity. There is no serde, Default, View or implicit principal
 extraction from public extensions, headers or browser state.
 
@@ -134,12 +134,44 @@ application/provider owns error/log redaction, authorization and any CSRF,
 cookie, revocation or policy service; successful extraction grants no business
 access. An uncertain/failed policy lookup must not turn into an allow.
 
+### Username and roles in the source checkout
+
+`Principal::from_verified` sets `username()` to the verified subject and starts
+with empty `roles()`. A trusted resolver can use
+`principal.with_attributes(username, &roles)?` to replace both attributes from
+verified data. This checks shape only. Keep using issuer and subject for account
+lookup because display names can change or be shared.
+
+The optional [OIDC](auth-oidc.md) and [OAuth 2.0](auth-oauth2.md) providers
+accept `yetlet::auth::ClaimMapping` through their mapping constructors. Existing
+constructors keep the defaults. Select exact top-level keys in one verified
+snapshot. Dots in a name are literal.
+
+- `username_claim` defaults to `"sub"`. A missing or invalid custom username
+  rejects authentication.
+- Omit `roles_claim` to disable role mapping. A missing selected claim or an
+  empty array gives no roles. A string gives one role, even if it contains
+  commas or spaces. An array must contain only valid strings. Null or a
+  malformed element rejects authentication.
+- Selectors, usernames and roles must be nonblank and control-free, with at
+  most 255 UTF-8 bytes each. Invalid selectors fail setup. At most 128 roles
+  and 16 KiB of role text are allowed before exact duplicates are removed.
+  The first occurrence of each role keeps its position.
+
+Use `principal.has_role("report-reader")` for one exact, case-sensitive match,
+`principal.has_any_role(&["report-reader", "report-editor"])` for either or
+`principal.has_all_roles(&["reviewer", "publisher"])` for both. Both list
+checks return false for an empty requirement. Use the borrowed `roles()` slice
+when policy needs to inspect the values. The application decides what a match
+permits and when a fresh local permission check is required. Keep role lists
+and raw claims out of logs and browser state.
+
 ### Boundaries
 
 The native integration tests use a synthetic resolver, not a production login protocol. Distributed Session
 bridging, real OIDC, cookie changes, account storage, refresh/revocation services
-and provider-specific operational qualification are outside this crate's
-current scope. A separately reviewed optional Memory Session/Cookie bridge
+and provider-specific operational qualification are outside the standalone
+`auth` feature. A separately reviewed optional Memory Session/Cookie bridge
 was selected without changing the native authentication foundation. Existing Session APIs and
 no-JS form support are preserved; asynchronous Redis bridging remains unselected. The `auth` feature exposes this native module in the consolidated SDK;
 native APIs remain absent on wasm32.
