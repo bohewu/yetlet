@@ -123,8 +123,12 @@ filenames and audits the lock including development dependencies, without
 installing packages or running scripts. Either failure fails the job.
 
 Within this CI job, only the workspace uses the [RustSec exception](../.cargo/audit.toml) for
-`RUSTSEC-2023-0071`. The Lab Operations Board's opt-in `openidconnect 4.1.0`
-uses `rsa 0.9.10` solely to verify ID Token signatures with public keys.
+`RUSTSEC-2023-0071`. The Lab Operations Board and the source-checkout optional
+SDK `auth-oidc` relying party use `openidconnect 4.1.0` and `rsa 0.9.10` solely
+for RSA public-key ID Token signature verification. The [YT-319 design](YT-319-AUTH-OIDC-DESIGN.md)
+records the independently reassessed applicability of the existing workspace
+exception to this verification-only SDK path. The affected version remains;
+this does not extend an advisory ignore to downstream consumers.
 Reassess before changing that dependency or consumer, adding an RSA path or
 using private keys for signing or decryption. The ignore applies by advisory
 ID across the lock. Run independent audits from their own directories with

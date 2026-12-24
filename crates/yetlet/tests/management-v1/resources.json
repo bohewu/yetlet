@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "identity": {"application_id":"shop","group_id":"blue","instance_id":"node","run_id":"run-1"},
+  "served_at": "2024-02-29T12:00:00.000Z",
+  "scope": {"mode":"all"},
+  "coverage": "complete",
+  "observation": {"source":"registry","status":"observed","sampled_at":"2024-02-29T11:59:59.999Z","age_ms":1,"ttl_ms":5},
+  "items": [
+    {"resource_id":"self","metric":"cpu_limit_millicores","observation":{"source":"os","status":"unsupported","reason":"not_applicable"}},
+    {"resource_id":"self","metric":"cpu_usage_millicores","value":0,"window_ms":100,"observation":{"source":"os","status":"observed","sampled_at":"2024-02-29T12:00:00.000Z","age_ms":0,"ttl_ms":1000}},
+    {"resource_id":"self","metric":"memory_limit_bytes","observation":{"source":"os","status":"unsupported","reason":"not_instrumented"}},
+    {"resource_id":"self","metric":"memory_used_bytes","value":9007199254740991,"observation":{"source":"os","status":"observed","sampled_at":"2024-02-29T12:00:00.000Z","age_ms":0,"ttl_ms":1000}}
+  ]
+}

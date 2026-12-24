@@ -3,7 +3,7 @@
 Install native identity resolution only on selected routes. Authentication
 establishes a verified identity; business authorization remains application-owned.
 
-**Experimental SDK module.** Included in `yetlet` SDK `1.0.0-rc.9`;
+**Experimental SDK module.** Included in `yetlet` SDK `1.0.0-rc.10`;
 use the documented feature/target and source matching the version you consume.
 
 
@@ -14,6 +14,12 @@ explicitly in a native Axum application. Supply a resolver, its typed state,
 an anonymous-response closure and resource authorization. The wiring below
 assumes a fallible setup function; it is not a listener or a real login provider.
 Enable `auth-session` only for the separately documented Memory bridge.
+
+Select either native integration explicitly. Enable
+`auth-oidc` for the [configured OIDC relying party](auth-oidc.md), including
+its Memory Session wrapper or application-owned callback flow. Enable
+`auth-oauth2` for [OAuth 2.0 clients and Bearer validation](auth-oauth2.md)
+independently of OIDC and Session. Both features can be selected together.
 
 ## Minimal integration
 
@@ -83,9 +89,9 @@ control-free values have these UTF-8 byte limits, without normalization or
 truncation: issuer 2048, subject 255, authentication name 64, optional tenant 255.
 Invalid inputs return value-free `InvalidAuthenticationInput`; the same error
 covers invalid `Authentication::new` registration configuration. Provider-specific
-protocol/claim rules are additional obligations. Getters expose only those four
-fields; `same_identity` compares exact issuer+subject, independently of
-authentication name/tenant.
+protocol/claim rules are additional obligations. `same_identity` compares only
+the exact issuer and subject. A change in authentication name, tenant, username
+or roles leaves that comparison unchanged.
 Debug redacts identity. There is no serde, Default, View or implicit principal
 extraction from public extensions, headers or browser state.
 
@@ -132,12 +138,66 @@ application/provider owns error/log redaction, authorization and any CSRF,
 cookie, revocation or policy service; successful extraction grants no business
 access. An uncertain/failed policy lookup must not turn into an allow.
 
+### Username and roles in the source checkout
+
+`Principal::from_verified` sets `username()` to the verified subject and starts
+with empty `roles()`. A trusted resolver can use
+`principal.with_attributes(username, &roles)?` to replace both attributes from
+verified data. This checks shape only. Keep using issuer and subject for account
+lookup because display names can change or be shared.
+
+The optional [OIDC](auth-oidc.md) and [OAuth 2.0](auth-oauth2.md) providers
+accept `yetlet::auth::ClaimMapping` through their mapping constructors. Existing
+constructors keep the defaults. The examples use `ClaimMappingConfig` to
+select either a literal name or a JSON Pointer for each attribute in one
+verified snapshot. Choose just one form per attribute. Literal keys keep
+dots and slashes exactly as written.
+
+- `username_claim` defaults to `"sub"`. A missing or invalid custom username
+  rejects authentication.
+- Omit both role selectors to disable role mapping. A missing selected claim or an
+  empty array gives no roles. A string gives one role, even if it contains
+  commas or spaces. An array must contain only valid strings. Null or a
+  malformed element rejects authentication.
+- Selectors, usernames and roles must be nonblank and control-free, with at
+  most 255 UTF-8 bytes each. Invalid selectors fail setup. At most 128 roles
+  and 16 KiB of role text are allowed before exact duplicates are removed.
+  The first occurrence of each role keeps its position.
+
+For nested data, set `username_claim_pointer = "/profile/display"` or
+`roles_claim_pointer = "/realm_access/roles"`. For an individual client use
+`/resource_access/reports-api/roles`. These are nonempty [JSON Pointers](https://www.rfc-editor.org/rfc/rfc6901)
+starting with `/`. Escape a literal slash as `~1` and a tilde as `~0`.
+Use `/teams/0/name` for the first array entry. Empty member names are valid.
+A missing member or out-of-range index yields no value. Bad escapes,
+noncanonical array indices and traversal through scalars are errors.
+
+Use `claims.get_pointer("/profile/display")?` for an optional JSON value or
+`claims.get_as_pointer::<Vec<String>>("/realm_access/roles")?` for a typed
+array. A present JSON null is distinct from a missing path. The requested
+type must accept that value. Duplicate object keys invalidate a response,
+including within nested objects. Existing `get` and `get_as` read literal keys.
+
+`claims.observed_at()` is the local wall-clock time of verification.
+`principal.claims_updated_at()` returns that observation for mapped attributes
+and `None` for locally constructed or manually replaced attributes. Reusing a
+snapshot preserves its time. A new observation can contain unchanged values.
+The timestamp cannot establish token lifetime, provider update time or access.
+
+Use `principal.has_role("report-reader")` for one exact, case-sensitive match,
+`principal.has_any_role(&["report-reader", "report-editor"])` for either or
+`principal.has_all_roles(&["reviewer", "publisher"])` for both. Both list
+checks return false for an empty requirement. Use the borrowed `roles()` slice
+when policy needs to inspect the values. The application decides what a match
+permits and when a fresh local permission check is required. Keep role lists
+and raw claims out of logs and browser state.
+
 ### Boundaries
 
 The native integration tests use a synthetic resolver, not a production login protocol. Distributed Session
 bridging, real OIDC, cookie changes, account storage, refresh/revocation services
-and provider-specific operational qualification are outside this crate's
-current scope. A separately reviewed optional Memory Session/Cookie bridge
+and provider-specific operational qualification are outside the standalone
+`auth` feature. A separately reviewed optional Memory Session/Cookie bridge
 was selected without changing the native authentication foundation. Existing Session APIs and
 no-JS form support are preserved; asynchronous Redis bridging remains unselected. The `auth` feature exposes this native module in the consolidated SDK;
 native APIs remain absent on wasm32.

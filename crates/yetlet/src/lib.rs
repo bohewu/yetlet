@@ -39,13 +39,23 @@
 //! | `html` | Enables `view`; `html` serializes escaped fragments; HTTP document/header ownership stays separate |
 //! | `web` | `web`: native HTTP serving, routing and Tower interoperability; add `html` for pages/SSR |
 //! | `session`, `auth`, `auth-session` | Separate native Session/identity APIs and an explicit Memory Session bridge; business authorization stays application-owned |
+//! | `auth-oidc` | Native OIDC relying party, Memory Session integration and application-owned login flows |
+//! | `auth-oauth2` | Native OAuth 2.0 clients and Bearer validation without requiring OIDC or Session |
 //! | `session-redis`, `session-redis-tls` | Optional native asynchronous remote Session provider and checked TLS transport |
 //! | `request-id`, `rate-limit` | Explicit native request correlation and per-process admission |
 //! | `config`, `secrets`, `secret-provider` | Optional native startup loading, secret lookup and their bridge |
+//! | `config-revision` | Portable `config::revision` values for typed intent and preview, also included by native `config` |
 //! | `signing` | Optional native signing/verifying API with caller-owned trust and OpenSSL prerequisites |
 //! | `actions` | Transport-neutral commands/executors with implementation-owned errors; no serialization dependency |
 //! | `actions-http` | Enables `actions`; shared HTTP action errors and serializable wire envelopes |
+//! | `audit` | Structured event values on native and Wasm targets with application-owned history |
+//! | `distributed-tracing` | Experimental native traceparent selection and span correlation with application-owned tracing |
+//! | `health` | Experimental native readiness evaluation with application-owned admission and dependency checks |
+//! | `https-read` | Native `https_read` offers bounded HTTPS GETs to a fixed private address |
+//! | `logging` | Experimental native structured logging with application-owned tracing |
 //! | `management` | Experimental `management::v1` provider replies for authorized, read-only management data |
+//! | `management-client` | Enables `management` and checked read decoders in `management::v1::client` |
+//! | `metrics` | Experimental native application-owned metrics with bounded Prometheus text collection |
 //! | `command-bridge` | Native bounded command admission and immutable snapshots; independent of HTTP and action executors |
 //! | `udp` | Native nonblocking datagrams and managed UDP Hosts; no async runtime |
 //! | `native-winit` | Caller-thread Winit Host with multiple windows under one root event loop; no renderer |
@@ -68,8 +78,8 @@
 //! released documentation and checkout documentation can differ. The SDK 1.0
 //! compatibility scope covers the documented Core, View, HTML and Reactive APIs
 //! on Linux x86-64 and Wasm in Chrome on Linux, and Web on Linux x86-64.
-//! Other opt-ins remain Experimental. Applications own authentication and
-//! authorization separately from rendering.
+//! Other opt-ins fall outside this compatibility scope. Applications own
+//! authentication and authorization separately from rendering.
 #[cfg(feature = "view")]
 pub mod view;
 #[cfg(feature = "view")]
@@ -78,6 +88,8 @@ pub use view::{Attribute, Element, View};
 pub mod actions;
 #[cfg(feature = "actions-http")]
 pub mod actions_http;
+#[cfg(feature = "audit")]
+pub mod audit;
 #[cfg(all(feature = "auth", not(target_arch = "wasm32")))]
 pub mod auth;
 #[cfg(all(feature = "command-bridge", not(target_arch = "wasm32")))]
@@ -86,10 +98,26 @@ pub mod composition;
 pub use composition::{Host, HostGroup, ResourceGroup};
 #[cfg(all(feature = "config", not(target_arch = "wasm32")))]
 pub mod config;
+#[cfg(all(
+    feature = "config-revision",
+    any(target_arch = "wasm32", not(feature = "config"))
+))]
+#[path = "config/revision_only.rs"]
+pub mod config;
+#[cfg(all(feature = "distributed-tracing", not(target_arch = "wasm32")))]
+pub mod distributed_tracing;
+#[cfg(all(feature = "health", not(target_arch = "wasm32")))]
+pub mod health;
 #[cfg(feature = "html")]
 pub mod html;
+#[cfg(all(feature = "https-read", not(target_arch = "wasm32")))]
+pub mod https_read;
+#[cfg(all(feature = "logging", not(target_arch = "wasm32")))]
+pub mod logging;
 #[cfg(feature = "management")]
 pub mod management;
+#[cfg(all(feature = "metrics", not(target_arch = "wasm32")))]
+pub mod metrics;
 #[cfg(all(feature = "native-winit", not(target_arch = "wasm32")))]
 pub mod native_winit;
 #[cfg(all(feature = "rate-limit", not(target_arch = "wasm32")))]

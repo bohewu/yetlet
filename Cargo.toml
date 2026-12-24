@@ -14,6 +14,7 @@ members = [
     "examples/rest-api",
     "examples/https-forwarding",
     "examples/private-readiness",
+    "examples/observability-sample",
     "examples/cart-server",
     "examples/hello-world",
     "examples/middleware-lab",
@@ -44,7 +45,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "1.0.0-rc.9"
+version = "1.0.0-rc.10"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"

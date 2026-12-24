@@ -1,0 +1,25 @@
+[package]
+name = "yetlet-observability-sample"
+description = "Observe native work with tracing, structured logging, metrics and private health probes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+otlp = ["dep:opentelemetry-otlp", "dep:otlp-http"]
+
+[dependencies]
+axum.workspace = true
+opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
+opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client"], optional = true }
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace"] }
+otlp-http = { package = "reqwest", version = "0.13.1", default-features = false, features = ["blocking"], optional = true }
+reqwest = { version = "=0.12.28", default-features = false }
+tokio = { workspace = true, features = ["signal", "sync", "time"] }
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+tracing-opentelemetry = { version = "=0.34.0", default-features = false }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry"] }
+yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.10", default-features = false, features = ["web", "logging", "metrics", "health", "distributed-tracing"] }

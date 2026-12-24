@@ -1,7 +1,7 @@
 [advisories]
-# Workspace only. The Lab Operations Board's opt-in openidconnect 4.1.0 client
-# is the sole path to rsa 0.9.10. It only verifies ID Token signatures with
-# public keys and never performs RSA
+# Workspace only. The Lab Operations Board and optional SDK auth-oidc
+# clients use openidconnect 4.1.0 and rsa 0.9.10 only for public-key
+# ID Token signature verification. Neither client performs RSA
 # private-key signing or decryption affected by the Marvin timing attack.
 # This is an applicability exception, not an upstream fix. Reassess before any
 # RSA private-key use, new rsa path or OIDC dependency/consumer change.

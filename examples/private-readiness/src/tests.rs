@@ -16,6 +16,8 @@ async fn private_probe_tracks_admission_through_overload_and_drain() {
         }
     });
     let handle = app.handle();
+    let startup = State((handle.clone(), HealthRun::new(&[]).unwrap()));
+    assert_eq!(ready(startup).await, StatusCode::SERVICE_UNAVAILABLE);
     let (bound, addresses) = oneshot::channel();
     let (stop, stopping) = oneshot::channel();
     let server = serve(app, async move |app, probe| {

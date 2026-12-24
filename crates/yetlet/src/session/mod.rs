@@ -459,6 +459,26 @@ where
         }
     }
 
+    // Preserve the exact pending record without inheriting an earlier response's Set-Cookie.
+    #[cfg(feature = "auth-oidc")]
+    pub(crate) fn resume_for_callback(&self) -> Result<Self, SessionError> {
+        let request = self.request.lock().map_err(|_| SessionError::Unavailable)?;
+        let handle = Self::new(
+            self.manager.clone(),
+            request.id.clone().ok_or(SessionError::Destroyed)?,
+            request.csrf_token.clone().ok_or(SessionError::Destroyed)?,
+            CookieDirective::None,
+        );
+        drop(request);
+        handle.with_record(|_| ())?;
+        Ok(handle)
+    }
+
+    #[cfg(feature = "auth-oidc")]
+    pub(crate) fn apply_callback_cookie(&self, response: &mut Response) {
+        self.manager.apply_cookie(self, response);
+    }
+
     fn with_record<R>(&self, action: impl FnOnce(&mut Record<T>) -> R) -> Result<R, SessionError> {
         let now = self.manager.now_seconds()?;
         let mut request = self.request.lock().map_err(|_| SessionError::Unavailable)?;

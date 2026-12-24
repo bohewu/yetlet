@@ -1,7 +1,7 @@
 # Yetlet
 
 A small, composable Rust application framework. This guide covers version
-`1.0.0-rc.9`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
+`1.0.0-rc.10`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 
 Core provides application lifetimes. Select View, HTML, Web, native windows, UDP,
@@ -13,14 +13,14 @@ Use Rust 1.99+ and this exact registry dependency for HTML rendering:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.9", default-features = false, features = ["html"] }
+yetlet = { version = "=1.0.0-rc.10", default-features = false, features = ["html"] }
 ```
 
 For the current checkout, enable the same HTML capability explicitly:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.9", default-features = false, features = ["html"] }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.10", default-features = false, features = ["html"] }
 ```
 
 ```rust
@@ -43,7 +43,7 @@ For Core lifetimes alone, select the package without optional features:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.9", default-features = false }
+yetlet = { version = "=1.0.0-rc.10", default-features = false }
 ```
 
 `HostGroup` coordinates startup, observed readiness, admission, original
@@ -122,8 +122,11 @@ exchange when `web-tls-post-quantum` is enabled. See the
 
 ## Features and guides
 
-This release includes the Experimental `management` feature, providing checked
-v1 management read replies for application-owned providers.
+This release includes optional native OIDC and OAuth 2.0 integrations,
+Management v1 decoders and HTTPS reads, native logging, metrics, health and
+trace propagation, and structured audit and configuration revision values.
+Select the capabilities your application uses. Both default feature sets and
+the existing Management v1 provider contract retain their behavior.
 
 | Capability | Feature | Guide |
 |---|---|---|
@@ -134,6 +137,8 @@ v1 management read replies for application-owned providers.
 | Neutral commands and caller-selected executor errors | `actions` (no serde) | [Actions](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/actions.md) |
 | Portable HTTP action errors/envelopes | `actions-http` (enables `actions` and serde) | [Actions](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/actions.md) |
 | Experimental management read replies | `management` (serde) | [Management](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/management.md) |
+| Checked Management v1 decoding on native and Wasm | `management-client` | [Management consumer](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/management.md#checked-consumer) |
+| Bounded native HTTPS GETs to an approved private endpoint | `https-read` | [HTTPS read adapter](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/management.md#optional-native-transport) |
 | Local reactive graph | `reactive` | [Reactive](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/reactive.md) |
 | Native HTTP/Router/Tower integration | `web`; add `html` for SSR | [Server](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md) |
 | Experimental managed HTTPS, SNI and optional startup HTTPS probe | `web-tls` | [HTTPS](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#per-host-https) |
@@ -147,8 +152,16 @@ v1 management read replies for application-owned providers.
 | Request correlation | `request-id` | [Request ID](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/request-id.md) |
 | Memory Session | `session` | [Session](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/session.md) |
 | Authentication / Memory bridge | `auth` / `auth-session` | [Auth](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/auth.md) |
+| Native OIDC relying party, verified identity and application-owned callback flows | `auth-oidc` | [OIDC guide and examples](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/auth-oidc.md) |
+| Native OAuth 2.0 code, device and service clients and Bearer validation | `auth-oauth2` | [OAuth 2.0 guide and examples](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/auth-oauth2.md) |
 | Async Redis/Valkey protocol Session / TLS | `session-redis` / `session-redis-tls` | [Provider](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/session-redis.md) |
 | Typed settings / provider injection | `config` / `secret-provider` | [Config](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/config.md) |
+| Portable scoped revisions, typed intent and preview | `config-revision` | [Revision guide](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/config.md#revisioned-intent-and-preview) |
+| Portable structured audit events with application-owned history | `audit` | [Audit guide](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/audit.md) |
+| Native structured diagnostic logging | `logging` | [Logging guide](https://github.com/bohewu/yetlet/blob/master/docs/LOGGING.md) |
+| Native finite-domain metrics and Prometheus text snapshots | `metrics` | [Metrics guide](https://github.com/bohewu/yetlet/blob/master/docs/METRICS.md) |
+| Native readiness evaluation with application-owned checks | `health` | [Health guide](https://github.com/bohewu/yetlet/blob/master/docs/HEALTH.md) |
+| Native trace context selection and span correlation | `distributed-tracing` | [Tracing guide](https://github.com/bohewu/yetlet/blob/master/docs/TRACING.md) |
 | Secret lookup | `secrets` | [Secrets](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/secrets.md) |
 | Application signing | `signing` | [Signing](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/signing.md) |
 | Per-process rate limiting | `rate-limit` | [Rate limiting](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/rate-limit.md) |
@@ -160,6 +173,7 @@ all features selected; shared serialization may still compile. No provider,
 subscriber, cache, DI container or automatic retry is installed by importing it.
 
 The 1.0 compatibility scope covers the documented Core, View, HTML, Web
-and Reactive APIs and behavior on the selected targets. Other opt-ins and
-production qualification remain Experimental. See the [1.0 compatibility scope](https://github.com/bohewu/yetlet/blob/master/docs/RELEASE-READINESS.md#approved-10-compatibility-scope). Ordinary CSS is application-owned; there is no public
-Style crate or required CSS generator.
+and Reactive APIs and behavior on the selected targets. See the
+[1.0 compatibility scope](https://github.com/bohewu/yetlet/blob/master/docs/RELEASE-READINESS.md#approved-10-compatibility-scope)
+for the exact feature and platform boundaries. Ordinary CSS is application-owned;
+there is no public Style crate or required CSS generator.

@@ -2,7 +2,7 @@
 
 Derived from [`todo-ledger.json`](todo-ledger.json). The project backlog source is [`docs/BACKLOG.md`](docs/BACKLOG.md).
 
-**Items:** 95 — 87 Done, 1 Blocked, 7 Todo.
+**Items:** 101 — 93 Done, 1 Blocked, 7 Todo.
 
 Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing IME, repaired Firefox/Orca speech and final Chrome/Firefox PASS. The owner-amended full 62-minute mixed-load run passed with 45,000 measured requests and zero errors, followed by fresh independent review PASS. The original synchronized-burst failure remains a limitation. GPU is unactivated. See [qualification](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence), [desktop acceptance](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence) and [handoff](docs/PRODUCTION-READINESS-PHASE2.md#m11-board-acceptance-and-original-blocked-journeys).
 
@@ -28,6 +28,12 @@ Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing
 
 | ID | Priority | Work item | Depends on | Evidence |
 |---|---|---|---|---|
+| `YT-323` | high | Extend the observability sample with distributed tracing | YT-316, YT-322 | Local app-owned Collector evidence and passing sample tests are recorded in [verification](examples/observability-sample/OTLP-VERIFICATION.md). Remote Collector deployment remains separate. |
+| `YT-321` | medium | Evaluate an optional management v1 consumer contract | YT-315, YT-312 | Source-only scope; reviewed decoder/HTTPS reader tests passed. Registry cutover, production use and deployment writes remain separate. |
+| `YT-320` | medium | Evaluate reusable application-owned Admin UI patterns | YT-315 | 22 native tests and JavaScript-disabled Chrome checks passed for both callers; independent implementation review passed. Dialogs and public SDK widgets remain deferred. |
+| `YT-319` | medium | Revisit optional OIDC integration | YT-315, YT-116 | Reviewed native OIDC/OAuth integrations and Ubuntu/Chrome Keycloak/Hydra flows passed; WAF migration, authorization policy and production deployment remain separate. |
+| `YT-318` | medium | Evaluate revision-aware typed configuration | YT-315 | Checkout-only native/Wasm values and five public tests passed; startup validation, approval, authority and persistence remain application-owned. |
+| `YT-317` | medium | Revisit audit event and replaceable sink design | YT-315, YT-118 | Checkout-only native/Wasm structured events and six public tests passed; replaceable delivery awaits shared acknowledgment and recovery needs. |
 | `YT-311` | high | Add opt-in per-SNI TLS policies to the SDK | YT-304 | [Choose a key exchange policy per DNS name](crates/yetlet/guides/server-axum.md#choose-a-key-exchange-policy-per-dns-name); multiple TLS groups on one listener, delayed ClientHello snapshot timing and existing SSE behavior verified; feature tests and independent review passed. |
 | `YT-310` | high | Restore fresh SDK dependency resolution after the `serde 1.0.229` yank | — | Five lockfiles resolve `serde 1.0.228`; config/Wasm/consumer checks passed. Linux and Windows x64 MSVC used the same unpublished SDK archive pair with unchanged CLI 0.4.2; fresh scaffolds produced identical lockfile SHA-256 and HTTP 200. No publication. |
 | `YT-306` | high | Qualify an independent CLI candidate archive for authored `*.yetlet` watch | YT-310 | Unpublished CLI candidate installed with `--locked` on Linux and Windows x64 MSVC; `.yetlet` edits triggered rebuilds and same-session recovery passed. YT-310 fresh scaffolds with the repaired unpublished SDK had identical unseeded locks and HTTP 200. Public SDK registry recheck remains separate after authorized publication. |

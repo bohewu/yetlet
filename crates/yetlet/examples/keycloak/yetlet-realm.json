@@ -1,0 +1,112 @@
+{
+  "realm": "yetlet",
+  "enabled": true,
+  "sslRequired": "all",
+  "roles": {
+    "realm": [{ "name": "report-reader" }]
+  },
+  "clients": [
+    {
+      "clientId": "yetlet-web",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://127.0.0.1:3012/auth/callback"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "access.token.lifespan": "20"
+      },
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["basic"],
+      "optionalClientScopes": ["offline_access"],
+      "protocolMappers": [
+        {
+          "name": "report roles in ID token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "display name in ID token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "config": {
+            "user.attribute": "firstName",
+            "claim.name": "profile_data.display",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "reports-api",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false
+    },
+    {
+      "clientId": "report-worker",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["basic", "roles"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "reports audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "reports-api",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "scopeMappings": [
+    { "client": "yetlet-web", "roles": ["report-reader", "offline_access"] },
+    { "client": "report-worker", "roles": ["report-reader"] }
+  ],
+  "users": [
+    {
+      "username": "reader",
+      "firstName": "Robin",
+      "lastName": "Sample",
+      "email": "reader@example.invalid",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": ["report-reader", "offline_access"]
+    },
+    {
+      "id": "a519f223-97dd-4ef1-a6e0-4d96990dc467",
+      "username": "service-account-report-worker",
+      "enabled": true,
+      "serviceAccountClientId": "report-worker",
+      "realmRoles": ["report-reader"]
+    }
+  ]
+}

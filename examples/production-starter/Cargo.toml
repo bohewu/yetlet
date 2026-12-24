@@ -9,6 +9,12 @@ publish = false
 [workspace]
 resolver = "3"
 
+[features]
+intake-configuration = ["yetlet/audit"]
+sdk-health = ["yetlet/health"]
+sdk-logging = ["yetlet/logging"]
+sdk-metrics = ["yetlet/metrics"]
+
 [dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
@@ -20,7 +26,7 @@ subtle = "2.6"
 prometheus = { version = "0.14", default-features = false }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }
-yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.9", default-features = false, features = ["config", "request-id", "web", "html", "session"] }
+yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.10", default-features = false, features = ["config", "request-id", "web", "html", "session"] }
 
 [dev-dependencies]
 http-body = "1"

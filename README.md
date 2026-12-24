@@ -171,6 +171,7 @@ qualification require their own evidence.
 | Resolve identity and protect routes | [Authentication guide](crates/yetlet/guides/auth.md) · [Admin reference](examples/admin-dashboard/README.md) |
 | Set endpoint or group rate limits | [Rate-limit guide](crates/yetlet/guides/rate-limit.md) |
 | Load typed settings and secrets | [Configuration](docs/CONFIGURATION.md) · [Secret providers](docs/SECRET-PROVIDERS.md) |
+| Compose native logging, metrics and health | [Observability sample](examples/observability-sample/README.md) (checkout sample) |
 | Explore a modular SQL-backed application | [Modular Shop](examples/modular-shop/README.md) · [Issue Tracker starter](examples/production-starter/README.md) |
 
 The [sample catalog](docs/SAMPLES.md) lists existing applications, routes and

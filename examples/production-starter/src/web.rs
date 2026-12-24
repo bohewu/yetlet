@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::observability::{Active, Metrics};
+use crate::observability::Metrics;
 use axum::{
     Form, Json, Router,
     extract::{
@@ -23,6 +23,8 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use tracing::Instrument;
+#[cfg(feature = "sdk-health")]
+use yetlet::health::{self, DependencySpec, HealthRun, Readiness, Unavailable};
 use yetlet::request_id::{RequestId, RequestIds};
 use yetlet::session::{Session, SessionConfig, SessionManager};
 use yetlet::view::{Element, View};
@@ -59,6 +61,8 @@ struct WebState {
     store: Store,
     token: Arc<SecretString>,
     readiness: Arc<AtomicBool>,
+    #[cfg(feature = "sdk-health")]
+    health: HealthRun,
 }
 
 /// Anonymous SSR sessions supply CSRF protection, not operator authentication.
@@ -97,6 +101,9 @@ pub fn app_with_admission(
         store,
         token: Arc::new(api_token),
         readiness,
+        #[cfg(feature = "sdk-health")]
+        health: HealthRun::new(&[DependencySpec::required("storage", 1_000)])
+            .map_err(|_| "Storage health configuration is invalid")?,
     };
     let sessions = SessionManager::<()>::new(
         SessionConfig::new("yetlet-starter", Duration::from_secs(1800), 1024)
@@ -178,7 +185,7 @@ async fn admit(
     };
     let reject = |reason| {
         if let Some(metrics) = admission.store.metrics() {
-            metrics.http_rejections.with_label_values(&[reason]).inc();
+            metrics.reject(reason);
         }
         tracing::info!(event = "http_admission_rejected", reason);
     };
@@ -216,7 +223,7 @@ async fn observe(
     let collect = metrics
         .as_ref()
         .filter(|_| request.uri().path() != "/metrics");
-    let _active = collect.map(|m| Active::new(&m.http_active));
+    let _active = collect.and_then(|m| m.start_http());
     let request_id = request.extensions().get::<RequestId>().map_or(0, |id| id.0);
     let method = match request.method().as_str() {
         "GET" => "GET",
@@ -244,14 +251,11 @@ async fn observe(
     .instrument(span)
     .await;
     if let Some(metrics) = collect {
-        metrics
-            .http_requests
-            .with_label_values(&[method, response.status().as_str()])
-            .inc();
-        metrics
-            .http_duration
-            .with_label_values(&[method])
-            .observe(started.elapsed().as_secs_f64());
+        metrics.response(
+            method,
+            response.status().as_str(),
+            started.elapsed().as_secs_f64(),
+        );
     }
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -286,19 +290,45 @@ async fn authorize_api(State(state): State<WebState>, request: Request, next: Ne
     next.run(request).await
 }
 
-async fn ready(State(state): State<WebState>) -> Response {
-    let ready = state.readiness.load(Ordering::Acquire)
-        && tokio::time::timeout(Duration::from_secs(1), state.store.ready())
+impl WebState {
+    fn admitting(&self) -> bool {
+        !self.store.is_closed() && self.readiness.load(Ordering::Acquire)
+    }
+
+    #[cfg(not(feature = "sdk-health"))]
+    async fn check_readiness(&self) -> bool {
+        tokio::time::timeout(Duration::from_secs(1), self.store.ready())
             .await
             .is_ok_and(|result| result.is_ok())
-        && !state.store.is_closed()
-        && state.readiness.load(Ordering::Acquire);
+            && self.admitting()
+    }
+
+    #[cfg(feature = "sdk-health")]
+    async fn check_readiness(&self) -> bool {
+        // Each caller owns just this attempt. A timed-out closure has no cache to update.
+        let run = &self.health;
+        let check = tokio::time::timeout(Duration::from_secs(1), self.store.readiness_sample());
+        let sample = match check.await {
+            Ok(Some((verdict, at))) => run.observed("storage", verdict, at),
+            Err(_) => run.unavailable("storage", Unavailable::Timeout),
+            // The store deliberately combines saturation and other acquisition failures.
+            Ok(None) => run.unavailable("storage", Unavailable::SourceUnavailable),
+        };
+        let admission = if self.admitting() {
+            health::Admission::Open
+        } else {
+            health::Admission::Closed
+        };
+        sample
+            .and_then(|sample| run.evaluate(admission, &[sample], Instant::now()))
+            .is_ok_and(|report| report.readiness == Readiness::Ready)
+    }
+}
+
+async fn ready(State(state): State<WebState>) -> Response {
+    let ready = state.readiness.load(Ordering::Acquire) && state.check_readiness().await;
     if let Some(metrics) = state.store.metrics() {
-        metrics.readiness.set(i64::from(ready));
-        metrics
-            .readiness_checks
-            .with_label_values(&[if ready { "ready" } else { "not_ready" }])
-            .inc();
+        metrics.probe(ready);
     }
     tracing::info!(event = "readiness_checked", ready);
     if ready {
@@ -315,6 +345,10 @@ fn store_failure(error: StoreError) -> (StatusCode, &'static str) {
             StatusCode::CONFLICT,
             "Issue changed; reload before trying again",
         ),
+        #[cfg(feature = "intake-configuration")]
+        StoreError::IntakePaused => (StatusCode::CONFLICT, "New issue intake is paused"),
+        #[cfg(feature = "intake-configuration")]
+        StoreError::IntakeLimit => (StatusCode::CONFLICT, "Active issue intake limit reached"),
         StoreError::Unavailable => (
             StatusCode::SERVICE_UNAVAILABLE,
             "Issue storage is unavailable",

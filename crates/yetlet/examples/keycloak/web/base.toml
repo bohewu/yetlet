@@ -1,0 +1,19 @@
+listen = "127.0.0.1:3012"
+
+[oidc]
+issuer = "https://localhost:8443/realms/yetlet"
+client_id = "yetlet-web"
+client_secret_ref = "web-registration"
+redirect_uri = "http://127.0.0.1:3012/auth/callback"
+allow_insecure_local_http = true
+endpoint_policy = "same_origin"
+after_login = "/account"
+refresh_enabled = true
+
+[claim_mapping]
+source = "id_token"
+refresh = "on_refresh"
+
+[claim_mapping.mapping]
+username_claim_pointer = "/profile_data/display"
+roles_claim_pointer = "/realm_access/roles"

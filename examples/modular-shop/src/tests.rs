@@ -311,6 +311,90 @@ async fn checkout_key_is_idempotent_and_does_not_double_decrement() {
     assert_eq!(database.stock("rust-book").await, 7);
 }
 
+#[cfg(feature = "checkout-configuration")]
+#[tokio::test]
+async fn new_checkout_limits_do_not_reopen_or_deny_a_previously_committed_order() {
+    let (_directory, database, _router) = fixture(ShopModules::default());
+    let mut lines = BTreeMap::new();
+    lines.insert("rust-book".to_owned(), 2);
+    let first = database
+        .place_order(UserId::Alice, lines.clone(), "existing-order".into())
+        .await
+        .unwrap();
+    let shown: serde_json::Value = serde_json::from_str(
+        &checkout_configuration::command(database.path(), &["show".into()]).unwrap(),
+    )
+    .unwrap();
+    checkout_configuration::command(
+        database.path(),
+        &[
+            "apply".into(),
+            shown["revision"].as_str().unwrap().into(),
+            "1".into(),
+            "unlimited".into(),
+        ],
+    )
+    .unwrap();
+    let replay = database
+        .place_order(UserId::Alice, lines.clone(), "existing-order".into())
+        .await
+        .unwrap();
+    assert_eq!(replay.id, first.id);
+    assert!(matches!(
+        database
+            .place_order(UserId::Alice, lines, "new-order".into())
+            .await,
+        Err(database::DatabaseError::CheckoutLimit)
+    ));
+    assert_eq!(database.order_count().await, 1);
+    assert_eq!(database.stock("rust-book").await, 6);
+}
+
+#[cfg(feature = "checkout-configuration")]
+#[test]
+fn checkout_configuration_upgrades_a_v1_shop_without_changing_original_catalog() {
+    let directory = TempDir::new().unwrap();
+    let path = directory.path().join("shop-v1.sqlite3");
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
+        .execute_batch(include_str!("../migrations/0001_init.sql"))
+        .unwrap();
+    connection.pragma_update(None, "user_version", 1).unwrap();
+    connection
+        .execute("UPDATE products SET stock=3 WHERE id='rust-book'", [])
+        .unwrap();
+    drop(connection);
+    Database::open(&path).unwrap();
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(
+        connection
+            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT stock FROM products WHERE id='rust-book'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+        3
+    );
+    let stored: serde_json::Value =
+        serde_json::from_str(&checkout_configuration::command(&path, &["show".into()]).unwrap())
+            .unwrap();
+    assert_eq!(
+        stored["limits"],
+        serde_json::json!({"units": null, "total_cents": null})
+    );
+    assert_eq!(
+        checkout_configuration::command(&path, &["audit".into()]).unwrap(),
+        "[]"
+    );
+}
+
 #[tokio::test]
 async fn concurrent_last_stock_has_one_transactional_winner() {
     let (_directory, database, _router) = fixture(ShopModules::default());
@@ -386,6 +470,28 @@ fn schema_mismatch_and_public_listener_fail_closed() {
     ));
     assert!(listen_address("0.0.0.0:3008").is_err());
     assert!(listen_address("127.0.0.1:3008").is_ok());
+}
+
+#[test]
+fn newer_schema_rejection_preserves_existing_journal_mode() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("newer-shop.sqlite3");
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection.pragma_update(None, "user_version", 99).unwrap();
+    let mode: String = connection
+        .query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(mode, "delete");
+    drop(connection);
+    assert!(matches!(
+        Database::open(&path),
+        Err(database::DatabaseError::UnsupportedSchema(99))
+    ));
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    let mode: String = connection
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(mode, "delete");
 }
 
 #[cfg(feature = "catalog-cache")]

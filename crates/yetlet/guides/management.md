@@ -8,7 +8,7 @@ A consumer can implement the same wire contract in any language.
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.9", default-features = false, features = ["management"] }
+yetlet = { version = "=1.0.0-rc.10", default-features = false, features = ["management"] }
 serde_json = "1"
 ```
 
@@ -16,6 +16,42 @@ Applications own their listener, authorization, sampling, clocks, deadlines,
 serialization budgets and lifecycle. Importing these types starts no services.
 The feature supplies provider output only, without a client, authentication
 adapter, action interface or deployment integration.
+
+## Checked consumer
+
+The separate, default-off `management-client` feature selects
+`management` and `serde_json` and exposes
+`yetlet::management::v1::client` on native and Wasm. It starts no transport
+and handles no credentials.
+
+1. Construct `client::StableTuple::new(application, group, instance)` from the
+   approved enrollment. Pass the HTTP status, decoded body bytes and a reference
+   to this tuple to `client::versions`. The result selects major 1 when available
+   and identifies the current run. Compare it with the last run and invalidate
+   prior-run samples on change.
+2. Pass the status, bytes and a reference to that result's `identity` to
+   `client::discovery`, then use `capability(id)` to find advertised grants.
+   Check local authority separately. Extension metadata carries independent
+   version lists. The application interprets extension payloads.
+3. For the requested route use `client::inventory`, `client::health` or
+   `client::resources` with the same identity. Each typed collection supplies
+   its current scope, which supersedes discovery for that read. Recheck local
+   permissions, including aggregate access. Discard mixed-run polls on
+   `DecodeError::RunChanged`. A valid remote 406 yields `DecodeError::Remote`,
+   distinct from `Incompatible` when negotiation finds no supported major.
+4. Call `observation.freshness(elapsed, client_ttl_ms)` separately on membership
+   and each row. Supply `Some(duration)` since request start through cache
+   residence, or `None` when continuity is unknown. The latter yields
+   `Freshness::Unavailable` and no `effective_age_ms`. Apply the retention and
+   invalidation rules below, including on 401 or 403 even for a malformed body.
+
+Bound decompression and reads before buffering. The decoders enforce
+`client::BODY_LIMIT`, nesting, duplicate decoded keys and the limits below.
+They accept unknown additive success fields and reject conflicting known
+fields, explicit nulls for omitted protocol fields and excess rows. Only
+decoder outputs have undergone these checks. Treat the public fields as
+snapshots and keep endpoint selection, headers, TLS, credentials, scheduling,
+backoff, storage and display policy in the application.
 
 ## Private HTTPS read profile
 
@@ -53,6 +89,32 @@ authorized, but extension-specific payloads are application-owned. Reads use
 already recorded samples and do not initiate active probes, sampling, workload
 changes or other actions. Normal application work continues independently of
 management enrollment or consumer availability.
+
+### Optional native transport
+
+Enable `https-read` to use `yetlet::https_read::Client`
+on a native Tokio runtime with I/O and timers enabled. This default-off
+feature is independent of `management` and `management-client`. It has no
+Wasm implementation.
+
+1. Call `Client::new(address, roots)` with an approved private or loopback
+   `SocketAddr` and a nonempty Rustls 0.23 `RootCertStore`. The client checks
+   the certificate against these roots and the literal IP. The port must be
+   nonzero. Choose the endpoint and load and rotate credentials locally.
+2. Start the elapsed clock, then call
+   `client.get(path, &authorization, timeout, limit).await` with a route
+   above and a complete, sensitive `http` 1.x Bearer `HeaderValue`. For
+   example, use five seconds and 262,144 bytes. This sends one HTTP/1.1 GET
+   without a proxy, redirects or automatic retries.
+3. Inspect `response.status()` first. On 401 or 403 immediately invalidate
+   cached authority, even if the body never arrives. Check
+   `response.headers().get_all(...)` for exactly one of each required header
+   with the expected value. Drop unwanted responses or call
+   `response.body().await` once. The original timeout covers these checks
+   and the entire body. The transport counts all body bytes after framing
+   and performs no decompression. Pass the status and validated bytes to
+   the matching decoder. Retain application control of cache, backoff,
+   scheduling and authorization decisions.
 
 ## Construct provider output
 
