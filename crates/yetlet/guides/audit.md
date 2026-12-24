@@ -1,8 +1,7 @@
-# Structured audit events (checkout-only)
+# Structured audit events
 
-The matching source checkout provides `yetlet::audit` on native and Wasm
-targets behind the default-off `audit` feature. This additive API is outside
-the published rc.9 contract. It has no additional dependencies. It composes
+`yetlet::audit` is available on native and Wasm targets behind the
+default-off `audit` feature. It has no additional dependencies. It composes
 independently with native Config and diagnostic Logging, and with explicitly
 selected Browser capabilities.
 
@@ -48,8 +47,8 @@ both bind the event's fields and typed transition to their existing history
 insert within the business transaction. Each reconstructs its expected
 event from application-owned data and compares the stored metadata before
 projecting its existing JSON history. See the
-[structured event design](../../../docs/YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
-for the complete contract and adoption. Use matching-checkout rustdoc for
-API signatures. The [Wasm preferences sample](../../../examples/configuration-audit-wasm/README.md)
+[structured event design](https://github.com/bohewu/yetlet/blob/master/docs/YT-317-STRUCTURED-AUDIT-EVENT-API-DESIGN.md)
+for the complete contract and adoption. Use rustdoc for the selected SDK version for
+API signatures. The [Wasm preferences sample](https://github.com/bohewu/yetlet/blob/master/examples/configuration-audit-wasm/README.md)
 combines Audit with the portable revision feature and records local committed
 effects in its in-memory store. A replaceable delivery sink remains deferred.

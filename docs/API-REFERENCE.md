@@ -1,9 +1,11 @@
 # Current API reference
 
 Updated on 2026-12-24. This map distinguishes the published Experimental two-package
-SDK (`1.0.0-rc.9`) from independent CLI tooling, checkout APIs and samples. `yetlet` contains the shared View and opt-in
-native capabilities; `yetlet-browser` contains browser integrations and depends
-one-way on the same View. Both packages are available from crates.io at this version.
+SDK (`1.0.0-rc.9`) from independent CLI tooling and checkout samples. The
+checkout API section identifies features outside the published edition.
+`yetlet` contains the shared View and opt-in native capabilities.
+`yetlet-browser` contains browser integrations and depends on the same View.
+Both packages are available from crates.io at this version.
 Earlier release tags retain their original layouts and evidence.
 
 Use guides for behavior and rustdoc from the same revision for signatures.
@@ -255,19 +257,18 @@ and Cargo features determine compiled availability; application startup decides
 whether an available capability is installed for an instance. Workspace-wide
 builds are not the default dependency graph of a small SSR application.
 
-### Checkout-only application APIs
+### Application APIs added for SDK rc.10
 
-Use a path dependency on this checkout for these Experimental features. The
-manifest still reports `1.0.0-rc.9`. The published package at that version
-includes the `management` provider and native startup `config` loader but
-does not include the additions below.
+These opt-in features are available in the checkout and are included in the
+`1.0.0-rc.10` release candidate. The published `1.0.0-rc.9` package includes
+the `management` provider and native startup `config` loader.
 
 | Feature and target | Entry points in `yetlet` | What the caller controls |
 |---|---|---|
-| [`management-client`](../crates/yetlet/guides/management.md#checked-consumer-in-this-checkout), native and Wasm | `management::v1::client::{versions, discovery, inventory, health, resources}` | Supply status, bytes and expected identity or enrollment. Check grants, run changes and freshness before using a response. |
-| [`https-read`](../crates/yetlet/guides/management.md#optional-native-transport-in-this-checkout), native | `https_read::Client::new`, `Client::get`, `Response::body` | Approve a fixed private or loopback address, roots and credentials. Inspect status and headers before consuming the bounded body under the same deadline. |
+| [`management-client`](../crates/yetlet/guides/management.md#checked-consumer), native and Wasm | `management::v1::client::{versions, discovery, inventory, health, resources}` | Supply status, bytes and expected identity or enrollment. Check grants, run changes and freshness before using a response. |
+| [`https-read`](../crates/yetlet/guides/management.md#optional-native-transport), native | `https_read::Client::new`, `Client::get`, `Response::body` | Approve a fixed private or loopback address, roots and credentials. Inspect status and headers before consuming the bounded body under the same deadline. |
 | [`audit`](../crates/yetlet/guides/audit.md), native and Wasm | `audit::{AuditEvent, AuditFields, AuditOutcome}` | Choose trusted metadata, time and typed payload. Commit history with the business transaction. |
-| [`config-revision`](../crates/yetlet/guides/config.md#revisioned-intent-and-preview-checkout-only), native and Wasm | `config::revision::{ScopedRevision, TypedIntent, Preview}` | Issue revisions, compare validated values and recheck the revision at commit. Native `config` also includes this API. |
+| [`config-revision`](../crates/yetlet/guides/config.md#revisioned-intent-and-preview), native and Wasm | `config::revision::{ScopedRevision, TypedIntent, Preview}` | Issue revisions, compare validated values and recheck the revision at commit. Native `config` also includes this API. |
 | [`auth-oidc`](../crates/yetlet/guides/auth-oidc.md), native | `auth::oidc::{Oidc, OidcProvider, NativeLoopbackClient}` | Select the configured Memory Session flow, application-owned callbacks or a native loopback client. Verified identity leaves account admission and authorization to the application. |
 | [`auth-oauth2`](../crates/yetlet/guides/auth-oauth2.md), native | `auth::oauth2::{AuthorizationCodeClient, DeviceAuthorizationClient, ClientCredentials, ResourceServer}` | Choose the grant or Bearer validation profile and enforce resource policy. OIDC and Session are independent. |
 

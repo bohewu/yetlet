@@ -1,6 +1,6 @@
 # OAuth 2.0 authorization code, device clients, services and protected APIs
 
-**Source checkout only (YT-319).** Enable `auth-oauth2` for native `yetlet::auth::oauth2`. Choose Authorization Code with PKCE when a native application can launch a browser, device authorization when it cannot, or Client Credentials for a confidential service. A resource server validates Bearer tokens on selected Axum routes. These roles work independently of OIDC, HTML and Session. For interactive sign-in, see the [OIDC guide](auth-oidc.md). This checkout leaves the published reader edition unchanged.
+Enable the optional `auth-oauth2` feature for native `yetlet::auth::oauth2`. Choose Authorization Code with PKCE when a native application can launch a browser, device authorization when it cannot, or Client Credentials for a confidential service. A resource server validates Bearer tokens on selected Axum routes. These roles work independently of OIDC, HTML and Session. For interactive sign-in, see the [OIDC guide](auth-oidc.md).
 
 ## Choose provider TLS trust
 
@@ -206,4 +206,4 @@ The `VerifiedAccessToken` extractor supplies a verified Principal, client ID, sc
 
 Read `token.claims()` only after successful validation. Its `source()` identifies `OAuth2Jwt` or `OAuth2Introspection`. The example checks `token.principal().subject()` and, when configured, `claims.get_as::<String>("department")`. Typed access distinguishes a missing claim (`Ok(None)`) from an incompatible value (`Err`). Provider attributes can be sensitive. Select only necessary fields, keep them out of logs and client state, and apply local authorization independently. Only explicit role mapping populates roles. The Principal has no tenant.
 
-Authorization server operation, additional grants, automatic token forwarding and production qualification are outside this slice. For the service and resource server profiles, see the [YT-319 design](../../../docs/YT-319-OIDC-OAUTH2-DESIGN.md).
+Authorization server operation, additional grants, automatic token forwarding and production qualification are outside this slice. For the service and resource server profiles, see the [YT-319 design](https://github.com/bohewu/yetlet/blob/master/docs/YT-319-OIDC-OAUTH2-DESIGN.md).

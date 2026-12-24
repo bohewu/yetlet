@@ -13,4 +13,4 @@ resolver = "3"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.9", default-features = false, features = ["config-revision", "audit"] }
+yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.10", default-features = false, features = ["config-revision", "audit"] }

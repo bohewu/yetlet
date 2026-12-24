@@ -8,7 +8,7 @@ A consumer can implement the same wire contract in any language.
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.9", default-features = false, features = ["management"] }
+yetlet = { version = "=1.0.0-rc.10", default-features = false, features = ["management"] }
 serde_json = "1"
 ```
 
@@ -17,12 +17,10 @@ serialization budgets and lifecycle. Importing these types starts no services.
 The feature supplies provider output only, without a client, authentication
 adapter, action interface or deployment integration.
 
-## Checked consumer in this checkout
+## Checked consumer
 
-The separate, default-off `management-client` feature is available in this
-source checkout only. The published rc.9 example above selects provider
-output. With a path dependency on this checkout, enabling `management-client`
-selects `management` and `serde_json` and exposes
+The separate, default-off `management-client` feature selects
+`management` and `serde_json` and exposes
 `yetlet::management::v1::client` on native and Wasm. It starts no transport
 and handles no credentials.
 
@@ -92,12 +90,12 @@ already recorded samples and do not initiate active probes, sampling, workload
 changes or other actions. Normal application work continues independently of
 management enrollment or consumer availability.
 
-### Optional native transport in this checkout
+### Optional native transport
 
-With a path dependency, enable `https-read` to use `yetlet::https_read::Client`
+Enable `https-read` to use `yetlet::https_read::Client`
 on a native Tokio runtime with I/O and timers enabled. This default-off
 feature is independent of `management` and `management-client`. It has no
-Wasm implementation. It is absent from the published rc.9 package.
+Wasm implementation.
 
 1. Call `Client::new(address, roots)` with an approved private or loopback
    `SocketAddr` and a nonempty Rustls 0.23 `RootCertStore`. The client checks

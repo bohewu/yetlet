@@ -3,7 +3,7 @@
 Install native identity resolution only on selected routes. Authentication
 establishes a verified identity; business authorization remains application-owned.
 
-**Experimental SDK module.** Included in `yetlet` SDK `1.0.0-rc.9`;
+**Experimental SDK module.** Included in `yetlet` SDK `1.0.0-rc.10`;
 use the documented feature/target and source matching the version you consume.
 
 
@@ -15,12 +15,11 @@ an anonymous-response closure and resource authorization. The wiring below
 assumes a fallible setup function; it is not a listener or a real login provider.
 Enable `auth-session` only for the separately documented Memory bridge.
 
-Two native integrations are available only in this checkout. Enable
+Select either native integration explicitly. Enable
 `auth-oidc` for the [configured OIDC relying party](auth-oidc.md), including
 its Memory Session wrapper or application-owned callback flow. Enable
 `auth-oauth2` for [OAuth 2.0 clients and Bearer validation](auth-oauth2.md)
 independently of OIDC and Session. Both features can be selected together.
-Neither is included in the published rc.9 package.
 
 ## Minimal integration
 

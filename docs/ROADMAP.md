@@ -35,7 +35,7 @@ focused verification and review on its independent CLI release track.
 Verified SDK rc.9 publication, registry-provider adoption and unchanged-consumer
 qualification completed the entry gate. The [backlog](BACKLOG.md#queued-optional-application-capabilities)
 records the independently reviewed scope of each subsequent evaluation.
-The new [checkout APIs](API-REFERENCE.md#checkout-only-application-apis)
+The new [application APIs](API-REFERENCE.md#application-apis-added-for-sdk-rc10)
 remain Experimental and outside published rc.9.
 
 Independent review accepted the Logging (YT-313) [concrete design and

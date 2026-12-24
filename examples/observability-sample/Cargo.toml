@@ -22,4 +22,4 @@ tokio = { workspace = true, features = ["signal", "sync", "time"] }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-opentelemetry = { version = "=0.34.0", default-features = false }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry"] }
-yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.9", default-features = false, features = ["web", "logging", "metrics", "health", "distributed-tracing"] }
+yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.10", default-features = false, features = ["web", "logging", "metrics", "health", "distributed-tracing"] }
