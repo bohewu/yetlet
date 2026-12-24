@@ -1,14 +1,21 @@
 //! Explicitly selected native OIDC relying party over Auth and Memory Session.
 //! See the checkout guide for configuration, qualification and deployment limits.
 use super::{
-    Authenticated, Authentication, ClientAuthMethod, InvalidAuthenticationInput, MAX_ISSUER_BYTES,
-    MAX_SUBJECT_BYTES, MAX_TENANT_BYTES, Principal, ResolveFuture, authenticate,
-    oauth_client::{ClientError, NativeHttp, par_form, select_client_auth},
+    Authenticated, Authentication, ClaimSource, ClientAuthMethod, InvalidAuthenticationInput,
+    MAX_ISSUER_BYTES, MAX_SUBJECT_BYTES, MAX_TENANT_BYTES, Principal, ResolveFuture,
+    RevocationReport, RevocationTarget, VerifiedClaims, authenticate,
+    oauth_client::{
+        ClientError, NativeHttp, RevocationClient, normalize_scopes, par_form, parse_claim_object,
+        revoke_credentials, select_client_auth,
+    },
     valid,
 };
 use crate::{
     secrets::{ExposeSecret, SecretProvider},
-    session::{Session, SessionConfig, SessionError, SessionManager, session_middleware},
+    session::{
+        Session, SessionConfig, SessionError, SessionManager, SessionUpdateError,
+        session_middleware,
+    },
     view::{Element, View},
     web::{DEFAULT_CSP, DocumentMetadata, LanguageTag, render_page_with_metadata},
 };
@@ -21,9 +28,10 @@ use axum::{
     routing::{get, post},
 };
 use openidconnect::{
-    AccessTokenHash, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet,
-    EndpointNotSet, EndpointSet, IssuerUrl, Nonce, NonceVerifier, OAuth2TokenResponse,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken, Scope, TokenResponse,
+    AccessToken, AccessTokenHash, AuthorizationCode, ClientId, ClientSecret, CsrfToken,
+    EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce, NonceVerifier,
+    OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken, Scope,
+    TokenResponse,
     core::{
         CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreJwsSigningAlgorithm,
         CoreProviderMetadata, CoreTokenResponse,
@@ -432,13 +440,30 @@ fn unix_seconds() -> Result<i64, OidcRequestError> {
     i64::try_from(seconds).map_err(|_| OidcRequestError::Unavailable)
 }
 
-// Session snapshots share the same slot; None means consumed or invalid.
-type RefreshSession = Arc<AsyncMutex<Option<RefreshGrant>>>;
+// One slot for both credentials, shared by all snapshots of a Session generation.
+#[derive(Default)]
+struct Credentials {
+    refresh: Option<RefreshGrant>,
+    access: Option<AccessToken>,
+}
+
+impl Credentials {
+    async fn revoke(
+        self,
+        client: Option<&RevocationClient>,
+        target: RevocationTarget,
+    ) -> RevocationReport {
+        revoke_credentials(client, target, self.access, self.refresh.map(|g| g.token)).await
+    }
+}
+
+type RefreshSession = Arc<AsyncMutex<Credentials>>;
 
 #[derive(Clone, Default)]
 struct SessionState {
     pending: Option<Arc<std::sync::Mutex<Option<OidcTransaction>>>>,
     binding: Option<Binding>,
+    claims: Option<OidcClaims>,
     refresh: Option<RefreshSession>,
     logout: Option<Arc<std::sync::Mutex<Option<OidcLogout>>>>,
 }
@@ -605,6 +630,15 @@ struct Inner {
     sessions: SessionManager<SessionState>,
     mapper: Option<Arc<dyn AccountMapper>>,
     refresh_enabled: bool,
+    revoke_on_logout: Option<RevocationTarget>,
+}
+
+/// Enable provider options separately from the decision to revoke on local logout.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OidcWebOptions {
+    pub provider: OidcOptions,
+    pub revoke_on_logout: Option<RevocationTarget>,
 }
 
 /// Configured relying party; clones share one provider snapshot and Memory Session store.
@@ -617,11 +651,19 @@ impl Oidc {
         config: OidcConfig,
         secrets: &dyn SecretProvider,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_options(config, secrets, OidcWebOptions::default()).await
+    }
+
+    pub async fn discover_with_options(
+        config: OidcConfig,
+        secrets: &dyn SecretProvider,
+        options: OidcWebOptions,
+    ) -> Result<Self, OidcSetupError> {
         if config.mode == OidcMode::VerifiedIdentity {
             if !config.accounts.is_empty() {
                 return Err(OidcSetupError::InvalidConfiguration);
             }
-            return Self::configure(config, secrets, None).await;
+            return Self::configure(config, secrets, None, options).await;
         }
         let mut accounts = BTreeMap::new();
         for mapping in &config.accounts {
@@ -633,7 +675,13 @@ impl Oidc {
                 return Err(OidcSetupError::InvalidConfiguration);
             }
         }
-        Self::configure(config, secrets, Some(Arc::new(StaticAccounts(accounts)))).await
+        Self::configure(
+            config,
+            secrets,
+            Some(Arc::new(StaticAccounts(accounts))),
+            options,
+        )
+        .await
     }
 
     /// Use an application's asynchronous authoritative account mapper in mapped mode.
@@ -642,19 +690,33 @@ impl Oidc {
         secrets: &dyn SecretProvider,
         mapper: Arc<dyn AccountMapper>,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_mapper_and_options(config, secrets, mapper, OidcWebOptions::default())
+            .await
+    }
+
+    pub async fn discover_with_mapper_and_options(
+        config: OidcConfig,
+        secrets: &dyn SecretProvider,
+        mapper: Arc<dyn AccountMapper>,
+        options: OidcWebOptions,
+    ) -> Result<Self, OidcSetupError> {
         if config.mode != OidcMode::Mapped || !config.accounts.is_empty() {
             return Err(OidcSetupError::InvalidConfiguration);
         }
-        Self::configure(config, secrets, Some(mapper)).await
+        Self::configure(config, secrets, Some(mapper), options).await
     }
 
     async fn configure(
         config: OidcConfig,
         secrets: &dyn SecretProvider,
         mapper: Option<Arc<dyn AccountMapper>>,
+        mut options: OidcWebOptions,
     ) -> Result<Self, OidcSetupError> {
         let validated = config.validate()?;
-        let provider = OidcProvider::discover(validated.provider, secrets).await?;
+        options.provider.revocation_enabled |= options.revoke_on_logout.is_some();
+        let provider =
+            OidcProvider::discover_with_options(validated.provider, secrets, options.provider)
+                .await?;
         let form_csp = |origin: &str| {
             HeaderValue::from_str(&DEFAULT_CSP.replace(
                 "form-action 'self'",
@@ -682,6 +744,7 @@ impl Oidc {
             sessions: SessionManager::new(validated.sessions),
             mapper,
             refresh_enabled: config.refresh_enabled,
+            revoke_on_logout: options.revoke_on_logout,
         })))
     }
 
@@ -772,7 +835,7 @@ impl Oidc {
     ) -> Result<(), OidcRequestError>
     where
         F: FnOnce(RefreshGrant) -> Fut,
-        Fut: Future<Output = Result<RefreshGrant, OidcRequestError>>,
+        Fut: Future<Output = Result<Credentials, OidcRequestError>>,
     {
         let current = session.read()?;
         if current.binding.as_ref() != Some(binding) {
@@ -783,8 +846,8 @@ impl Oidc {
             return Err(OidcRequestError::Forbidden);
         };
         let mut slot = refresh.lock().await;
-        check_refresh_binding(session, binding, &refresh)?;
-        let Some(grant) = slot.as_ref() else {
+        check_refresh_binding(&session.read()?, binding, &refresh)?;
+        let Some(grant) = slot.refresh.as_ref() else {
             session.destroy()?;
             return Err(OidcRequestError::Forbidden);
         };
@@ -793,14 +856,21 @@ impl Oidc {
         }
         // A cancelled or ambiguous exchange must never reuse a potentially
         // consumed token. Taking it leaves the shared slot invalid on cancellation.
-        let grant = slot.take().ok_or(OidcRequestError::Forbidden)?;
-        let result = exchange(grant).await;
-        check_refresh_binding(session, binding, &refresh)?;
-        match result {
-            Ok(grant) => {
-                *slot = Some(grant);
-                Ok(())
-            }
+        let grant = slot.refresh.take().ok_or(OidcRequestError::Forbidden)?;
+        slot.access = None;
+        match exchange(grant).await {
+            // The generation check and installation share the Session store lock.
+            // All network I/O runs outside that lock.
+            Ok(credentials) => session
+                .try_update(|current| {
+                    check_refresh_binding(current, binding, &refresh)?;
+                    *slot = credentials;
+                    Ok(())
+                })
+                .map_err(|error| match error {
+                    SessionUpdateError::Session(error) => error.into(),
+                    SessionUpdateError::Application(error) => error,
+                }),
             Err(error) => {
                 session.destroy()?;
                 Err(error)
@@ -810,11 +880,10 @@ impl Oidc {
 }
 
 fn check_refresh_binding(
-    session: &Session<SessionState>,
+    current: &SessionState,
     binding: &Binding,
     refresh: &RefreshSession,
 ) -> Result<(), OidcRequestError> {
-    let current = session.read()?;
     if current.binding.as_ref() != Some(binding)
         || !current
             .refresh
@@ -831,6 +900,7 @@ struct ResolvedSession {
     oidc: Oidc,
     session: Session<SessionState>,
     binding: Binding,
+    claims: OidcClaims,
 }
 
 fn resolve<'a>(parts: &'a mut Parts, oidc: &'a Oidc) -> ResolveFuture<'a> {
@@ -841,11 +911,10 @@ fn resolve<'a>(parts: &'a mut Parts, oidc: &'a Oidc) -> ResolveFuture<'a> {
             .get::<Session<SessionState>>()
             .ok_or_else(|| OidcRequestError::Misconfigured.into_response())?
             .clone();
-        let Some(binding) = session
+        let current = session
             .read()
-            .map_err(|e| OidcRequestError::from(e).into_response())?
-            .binding
-        else {
+            .map_err(|e| OidcRequestError::from(e).into_response())?;
+        let Some(binding) = current.binding else {
             return Ok(None);
         };
         let principal = oidc
@@ -856,6 +925,9 @@ fn resolve<'a>(parts: &'a mut Parts, oidc: &'a Oidc) -> ResolveFuture<'a> {
             oidc: oidc.clone(),
             session,
             binding,
+            claims: current
+                .claims
+                .ok_or_else(|| OidcRequestError::Misconfigured.into_response())?,
         });
         Ok(Some(principal))
     })
@@ -904,6 +976,11 @@ impl<S: Send + Sync> FromRequestParts<S> for Account {
 /// writes. Recheck is a fresh identity observation, not a business transaction.
 pub struct OidcSession(ResolvedSession);
 impl OidcSession {
+    /// Login-time attributes observed for this request. Refresh does not replace them.
+    pub fn claims(&self) -> &OidcClaims {
+        &self.0.claims
+    }
+
     pub fn csrf_token(&self) -> Result<String, OidcRequestError> {
         self.0.session.csrf_token().map_err(Into::into)
     }
@@ -1166,7 +1243,8 @@ async fn complete(
         .ok_or(OidcRequestError::Forbidden)?;
     let OidcLogin {
         identity,
-        refresh,
+        claims,
+        credentials,
         logout,
         ..
     } = oidc.0.provider.finish(pending, fields).await?;
@@ -1174,7 +1252,9 @@ async fn complete(
     session.replace_and_rotate(SessionState {
         pending: None,
         binding: Some(Binding { identity, account }),
-        refresh,
+        claims: Some(claims),
+        refresh: (oidc.0.refresh_enabled || oidc.0.revoke_on_logout.is_some())
+            .then(|| Arc::new(AsyncMutex::new(credentials))),
         logout: logout.map(|artifact| Arc::new(std::sync::Mutex::new(Some(artifact)))),
     })?;
     Ok(Redirect::to(&oidc.0.after_login).into_response())
@@ -1186,11 +1266,27 @@ async fn logout(
     form: Result<Form<CsrfForm>, FormRejection>,
 ) -> Result<Response, OidcRequestError> {
     require_csrf(&session, form)?;
-    let artifact = session
-        .read()?
-        .logout
-        .and_then(|slot| slot.lock().ok()?.take());
+    let current = session.read()?;
     session.destroy()?;
+    let artifact = current.logout.and_then(|slot| slot.lock().ok()?.take());
+    if let Some(target) = oidc.0.revoke_on_logout
+        && current.binding.is_some()
+    {
+        let credentials = match current.refresh {
+            Some(slot) => std::mem::take(&mut *slot.lock().await),
+            None => Credentials::default(),
+        };
+        let report = credentials
+            .revoke(oidc.0.provider.revocation(), target)
+            .await;
+        if report.access.is_some_and(|r| r.is_err()) || report.refresh.is_some_and(|r| r.is_err()) {
+            return Ok((
+                StatusCode::BAD_GATEWAY,
+                "Signed out locally. Token revocation incomplete.",
+            )
+                .into_response());
+        }
+    }
     if let (Some(returns), Some(artifact)) = (&oidc.0.returns, artifact)
         && let Ok(start) = oidc.0.provider.begin_logout(artifact)
         && let Ok(mut location) = HeaderValue::from_str(start.redirect_url())

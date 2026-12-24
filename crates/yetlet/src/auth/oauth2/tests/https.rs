@@ -1,4 +1,5 @@
 use super::*;
+use crate::auth::RevocationError;
 use crate::{
     HostGroup,
     composition::StartStatus,
@@ -54,26 +55,39 @@ async fn service_grants_require_bearer_and_finite_lifetime() {
         "refresh_token":random_token(), "id_token":random_token()
     })));
     let response = reply.clone();
-    let router = Router::new().route(
-        "/token",
-        post(move |headers: HeaderMap, body: String| async move {
-            assert_eq!(headers[header::AUTHORIZATION], "Basic aWQ6Zml4dHVyZQ==");
-            assert_eq!(body, "grant_type=client_credentials&scope=read+write");
-            Json(response.lock().unwrap().clone())
-        }),
-    );
+    let expected = format!("token={access}&token_type_hint=access_token");
+    let router = Router::new()
+        .route(
+            "/revoke",
+            post(move |headers: HeaderMap, body: String| async move {
+                assert!(headers[header::AUTHORIZATION] == "Basic aWQ6Zml4dHVyZQ==");
+                assert!(body == expected);
+                StatusCode::OK
+            }),
+        )
+        .route(
+            "/token",
+            post(move |headers: HeaderMap, body: String| async move {
+                assert_eq!(headers[header::AUTHORIZATION], "Basic aWQ6Zml4dHVyZQ==");
+                assert_eq!(body, "grant_type=client_credentials&scope=read+write");
+                Json(response.lock().unwrap().clone())
+            }),
+        );
     provider(router, async |origin, ca| {
         let config = serde_json::from_value(json!({
             "client_id":"id","client_secret_ref":"reference","token_endpoint":format!("{origin}/token"),
             "provider_ca_pem":ca,"scopes":["read","write"]
         })).unwrap();
-        let client = ClientCredentials::new(config, &secrets()).await.unwrap();
+        let client = ClientCredentials::new_with_revocation(config, &secrets(), Some(format!("{origin}/revoke"))).await.unwrap();
         let started = Instant::now();
         let token = client.acquire().await.unwrap();
         assert!(token.secret() == access);
         assert!(token.expires_at() >= started + Duration::from_secs(60));
         assert!(token.expires_at() <= Instant::now() + Duration::from_secs(60));
         assert_eq!(format!("{token:?}"), "ServiceAccessToken([REDACTED])");
+        let report = token.revoke(RevocationTarget::Both).await;
+        assert_eq!(report.access, Some(Ok(())));
+        assert_eq!(report.refresh, Some(Err(RevocationError::MissingToken)));
         let initial = reply.lock().unwrap().clone();
         for (name, value) in [
             ("expires_in",json!(0)),("expires_in",json!(null)),("expires_in",json!(u64::MAX)),
@@ -91,7 +105,25 @@ async fn service_grants_require_bearer_and_finite_lifetime() {
 
 fn metadata() -> Value {
     json!({"iss":"https://issuer.test","aud":["api","other"],"sub":"subject","client_id":"service",
+        "tenant":"external","roles":["admin"],"provider":{"region":4,"other":null},
+        "access_token": ::oauth2::CsrfToken::new_random().into_secret(),
         "iat":now()-10,"nbf":now()-10,"exp":now()+300,"scope":"read write"})
+}
+
+fn check_claims(token: &VerifiedAccessToken, source: ClaimSource, original: &Value) {
+    assert_eq!(token.principal().tenant(), None);
+    assert_eq!(format!("{token:?}"), "VerifiedAccessToken([REDACTED])");
+    let claims = token.claims();
+    assert_eq!(claims.source(), source);
+    for key in ["iss", "sub", "aud", "exp", "scope", "tenant", "provider"] {
+        assert_eq!(claims.get(key), Some(&original[key]));
+    }
+    assert_eq!(
+        claims.get_as::<Vec<String>>("roles").unwrap().unwrap(),
+        ["admin"]
+    );
+    assert!(claims.get_as::<String>("roles").is_err());
+    assert!(claims.get("access_token").is_none());
 }
 
 #[tokio::test]
@@ -99,13 +131,22 @@ async fn opaque_introspection_is_per_request_and_application_policy_remains_requ
     let mut initial = metadata();
     initial["active"] = json!(true);
     initial["token_type"] = json!("bearer");
-    let reply = Arc::new(Mutex::new((StatusCode::OK, Json(initial.clone()))));
+    let opaque = format!("{}+test", ::oauth2::CsrfToken::new_random().secret());
+    let expected = format!(
+        "token={}&token_type_hint=access_token&client_id=id&client_secret=fixture",
+        opaque.replace('+', "%2B")
+    );
+    let reply = Arc::new(Mutex::new((StatusCode::OK, initial.to_string())));
     let response = reply.clone();
-    let router = Router::new().route("/introspect", post(move |headers: HeaderMap, body: String| async move {
-        assert!(!headers.contains_key(header::AUTHORIZATION));
-        assert_eq!(body,"token=opaque%2Btoken&token_type_hint=access_token&client_id=id&client_secret=fixture");
-        response.lock().unwrap().clone()
-    }));
+    let router = Router::new().route(
+        "/introspect",
+        post(move |headers: HeaderMap, body: String| {
+            assert!(!headers.contains_key(header::AUTHORIZATION));
+            assert!(body == expected);
+            let (status, data) = response.lock().unwrap().clone();
+            async move { (status, [(header::CONTENT_TYPE, "application/json")], data) }
+        }),
+    );
     provider(router, async |origin, ca| {
         let config = serde_json::from_value(json!({
             "issuer":"https://issuer.test","audience":"api","provider_ca_pem":ca,
@@ -114,15 +155,15 @@ async fn opaque_introspection_is_per_request_and_application_policy_remains_requ
         }))
         .unwrap();
         let api = ResourceServer::new(config, &secrets()).await.unwrap();
-        let token = api.validate("opaque+token").await.unwrap();
+        let token = api.validate(&opaque).await.unwrap();
         assert_eq!(token.principal().issuer(), "https://issuer.test");
         assert_eq!(token.principal().subject(), "subject");
         assert_eq!(token.principal().authentication_name(), "oauth2");
-        assert_eq!(token.principal().tenant(), None);
+        check_claims(&token, ClaimSource::OAuth2Introspection, &initial);
+        assert_eq!(token.claims().get_as::<bool>("active").unwrap(), Some(true));
         assert_eq!(token.client_id(), "service");
         assert_eq!(token.scopes(), ["read", "write"]);
         assert!(token.expires_at() > SystemTime::now());
-        assert_eq!(format!("{token:?}"), "VerifiedAccessToken([REDACTED])");
         let routes = api.protect(
             Router::new()
                 .route(
@@ -137,15 +178,19 @@ async fn opaque_introspection_is_per_request_and_application_policy_remains_requ
                 .route(
                     "/admin",
                     get(|token: VerifiedAccessToken| async move {
-                        assert!(token.scopes().iter().any(|s| s == "write"));
-                        StatusCode::FORBIDDEN
+                        assert_eq!(token.claims().get("roles"), Some(&json!(["admin"])));
+                        if token.scopes().iter().any(|s| s == "admin") {
+                            StatusCode::OK
+                        } else {
+                            StatusCode::FORBIDDEN
+                        }
                     }),
                 ),
         );
         let request = |path: &'static str| {
             routes.clone().oneshot(
                 HttpRequest::get(path)
-                    .header(header::AUTHORIZATION, "bEaReR opaque+token")
+                    .header(header::AUTHORIZATION, format!("bEaReR {opaque}"))
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -163,6 +208,19 @@ async fn opaque_introspection_is_per_request_and_application_policy_remains_requ
             request("/admin").await.unwrap().status(),
             StatusCode::FORBIDDEN
         );
+        let mut allowed = initial.clone();
+        allowed["scope"] = json!("admin");
+        *reply.lock().unwrap() = (StatusCode::OK, allowed.to_string());
+        assert_eq!(request("/admin").await.unwrap().status(), StatusCode::OK);
+        for invalid in [
+            initial
+                .to_string()
+                .replacen('{', r#"{"tenant":"duplicate","#, 1),
+            format!("{initial} {{}}"),
+        ] {
+            *reply.lock().unwrap() = (StatusCode::OK, invalid);
+            assert_eq!(api.validate(&opaque).await.unwrap_err(), InvalidToken);
+        }
         for (name, value) in [
             ("active", json!(false)),
             ("token_type", json!("refresh_token")),
@@ -177,7 +235,7 @@ async fn opaque_introspection_is_per_request_and_application_policy_remains_requ
         ] {
             let mut invalid = initial.clone();
             invalid[name] = value;
-            *reply.lock().unwrap() = (StatusCode::OK, Json(invalid));
+            *reply.lock().unwrap() = (StatusCode::OK, invalid.to_string());
             assert_eq!(
                 request("/api").await.unwrap().status(),
                 StatusCode::UNAUTHORIZED,
@@ -185,7 +243,7 @@ async fn opaque_introspection_is_per_request_and_application_policy_remains_requ
             );
         }
         for status in [StatusCode::UNAUTHORIZED, StatusCode::SERVICE_UNAVAILABLE] {
-            *reply.lock().unwrap() = (status, Json(json!({"error":"private"})));
+            *reply.lock().unwrap() = (status, json!({"error":"private"}).to_string());
             let response = request("/api").await.unwrap();
             assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
             assert!(
@@ -239,6 +297,20 @@ async fn jwt_checks_access_profile_signature_and_fresh_unique_provider_keys() {
         let verified = api.validate(&token).await.unwrap();
         assert_eq!(verified.client_id(), "service");
         assert_eq!(verified.scopes(), ["read", "write"]);
+        check_claims(&verified, ClaimSource::OAuth2Jwt, &claims);
+        assert_eq!(verified.claims().get("jti"), Some(&claims["jti"]));
+        #[derive(Serialize)]
+        struct Duplicate<'a> {
+            #[serde(flatten)]
+            original: &'a Value,
+            tenant: &'a str,
+        }
+        let duplicate = Duplicate {
+            original: &claims,
+            tenant: "duplicate",
+        };
+        let ambiguous = encode(&header, &duplicate, &first).unwrap();
+        assert_eq!(api.validate(&ambiguous).await.unwrap_err(), InvalidToken);
         for (name, value) in [
             ("iss", json!("other")),
             ("aud", json!("other")),
@@ -308,11 +380,16 @@ async fn jwt_checks_access_profile_signature_and_fresh_unique_provider_keys() {
         header.typ = Some("at+jwt".into());
         claims["aud"] = json!("api");
         let new_token = encode(&header, &claims, &second).unwrap();
-        assert!(api.validate(&new_token).await.is_ok());
+        check_claims(
+            &api.validate(&new_token).await.unwrap(),
+            ClaimSource::OAuth2Jwt,
+            &claims,
+        );
         *reply.lock().unwrap() = (StatusCode::SERVICE_UNAVAILABLE, Json(json!({})));
         assert_eq!(api.validate(&new_token).await.unwrap_err(), Unavailable);
     })
     .await;
 }
 
+mod code;
 mod device;

@@ -13,7 +13,7 @@ use yetlet::{
         Authenticated,
         oidc::{
             Account, AccountFuture, AccountMapper, Oidc, OidcConfig, OidcRequestError, OidcSession,
-            VerifiedIdentity,
+            OidcWebOptions, VerifiedIdentity,
         },
     },
     config::Loader,
@@ -25,6 +25,8 @@ use yetlet::{
 struct Settings {
     listen: String,
     oidc: OidcConfig,
+    #[serde(default)]
+    options: OidcWebOptions,
     directory: Option<DirectoryEntry>,
 }
 
@@ -75,7 +77,7 @@ async fn account(
     let principal = identity.principal();
     // An application can look up its own active account by (issuer, subject)
     // and enforce admission and resource permissions before accessing business data.
-    let body = Element::new("main")
+    let mut body = Element::new("main")
         .child(Element::new("h1").child(View::text("Your signed-in identity")))
         .child(Element::new("p").child(View::text(format!("Issuer: {}", principal.issuer()))))
         .child(Element::new("p").child(View::text(format!("Subject: {}", principal.subject()))))
@@ -87,7 +89,23 @@ async fn account(
             "Provider grant refresh: enabled"
         } else {
             "Provider grant refresh: disabled"
-        })))
+        })));
+    let claims = session.claims();
+    if let Some(profile) = claims.user_info() {
+        // This application only uses these observations to show a preview status.
+        let id = claims.id_token();
+        let eligible = id.get("sub") == profile.get("sub")
+            && id.get_as::<bool>("example_preview") == Ok(Some(true))
+            && matches!(profile.get_as::<Vec<String>>("groups"), Ok(Some(groups))
+                if groups.iter().any(|group| group == "previewers"));
+        let status = if eligible {
+            "Profile preview: available"
+        } else {
+            "Profile preview: unavailable"
+        };
+        body = body.child(Element::new("p").child(View::text(status)));
+    }
+    let body = body
         .child(
             Element::new("a")
                 .attribute("href", "/auth/logout")
@@ -141,9 +159,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let oidc = if let Some(entry) = settings.directory {
         let account = Account::new(&entry.account_id, Some(&entry.tenant))?;
         let directory = Arc::new(Directory { entry, account });
-        Oidc::discover_with_mapper(settings.oidc, &secrets, directory).await?
+        Oidc::discover_with_mapper_and_options(settings.oidc, &secrets, directory, settings.options)
+            .await?
     } else {
-        Oidc::discover(settings.oidc, &secrets).await?
+        Oidc::discover_with_options(settings.oidc, &secrets, settings.options).await?
     };
     let protected = oidc.protect(
         Router::new()

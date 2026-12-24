@@ -1,16 +1,21 @@
 //! Sign in from a private terminal using the system browser. See guides/auth-oidc.md.
 use std::{env, error::Error, fs, process::Stdio, time::Duration};
 use tokio::process::Command;
-use yetlet::auth::oidc::{NativeLoopbackClient, NativeLoopbackConfig};
+use yetlet::auth::{
+    RevocationTarget,
+    oidc::{NativeLoopbackClient, NativeLoopbackConfig, OidcOptions},
+};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
-    const USAGE: &str = "usage: auth_oidc_loopback ISSUER CLIENT_ID [--browser PROGRAM] [--ipv6] [--refresh-once] [--timeout-seconds 1..300]";
+    const USAGE: &str = "usage: auth_oidc_loopback ISSUER CLIENT_ID [--browser PROGRAM] [--ipv6] [--scope SCOPE]... [--user-info] [--refresh-once] [--revoke access_token|refresh_token|both] [--timeout-seconds 1..300]";
     let mut args = env::args().skip(1);
     let mut config =
         NativeLoopbackConfig::new(args.next().ok_or(USAGE)?, args.next().ok_or(USAGE)?);
     let mut browser = "xdg-open".to_owned();
     let mut seconds = 180;
+    let mut options = OidcOptions::default();
+    let mut revoke = None;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--browser" => browser = args.next().ok_or(USAGE)?,
@@ -19,6 +24,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 if !(1..=300).contains(&seconds) {
                     return Err(USAGE.into());
                 }
+            }
+            "--scope" => options.scopes.push(args.next().ok_or(USAGE)?),
+            "--user-info" => options.user_info = true,
+            "--revoke" => {
+                revoke = Some(match args.next().as_deref() {
+                    Some("access_token") => RevocationTarget::AccessToken,
+                    Some("refresh_token") => RevocationTarget::RefreshToken,
+                    Some("both") => RevocationTarget::Both,
+                    _ => return Err(USAGE.into()),
+                });
+                options.revocation_enabled = true;
             }
             "--ipv6" => config.ipv6 = true,
             "--refresh-once" => config.refresh_enabled = true,
@@ -34,17 +50,19 @@ async fn main() -> Result<(), Box<dyn Error>> {
             signal?;
             Err("sign-in cancelled".into())
         }
-        result = sign_in(config, browser, Duration::from_secs(seconds)) => result,
+        result = sign_in(config, options, revoke, browser, Duration::from_secs(seconds)) => result,
     }
 }
 
 async fn sign_in(
     config: NativeLoopbackConfig,
+    options: OidcOptions,
+    revoke: Option<RevocationTarget>,
     browser: String,
     timeout: Duration,
 ) -> Result<(), Box<dyn Error>> {
     let refresh_once = config.refresh_enabled;
-    let client = NativeLoopbackClient::new(config)?;
+    let client = NativeLoopbackClient::new_with_options(config, options)?;
     let pending = client.begin(timeout).await?;
     let mut opener = Command::new(browser)
         .arg(pending.authorization_url())
@@ -70,6 +88,21 @@ async fn sign_in(
         login.identity().issuer(),
         login.identity().subject()
     );
+    let claims = login.claims();
+    if let Some(profile) = claims.user_info() {
+        // This application only uses these observations to show a preview status.
+        let id = claims.id_token();
+        let eligible = id.get("sub") == profile.get("sub")
+            && id.get_as::<bool>("example_preview") == Ok(Some(true))
+            && matches!(profile.get_as::<Vec<String>>("groups"), Ok(Some(groups))
+                if groups.iter().any(|group| group == "previewers"));
+        let status = if eligible {
+            "Profile preview: available"
+        } else {
+            "Profile preview: unavailable"
+        };
+        println!("{status}");
+    }
     if refresh_once {
         if login.can_refresh() {
             login.refresh().await?;
@@ -80,6 +113,23 @@ async fn sign_in(
             );
         } else {
             println!("No refresh grant issued. Sign in again when access expires.");
+        }
+    }
+    if let Some(target) = revoke {
+        let report = login.revoke(target).await;
+        let mut incomplete = false;
+        for (kind, result) in [("Refresh", report.refresh), ("Access", report.access)] {
+            match result {
+                Some(Ok(())) => println!("{kind} token revocation acknowledged."),
+                Some(Err(error)) => {
+                    eprintln!("{kind} token revocation incomplete: {error:?}");
+                    incomplete = true;
+                }
+                None => {}
+            }
+        }
+        if incomplete {
+            return Err("credentials retired locally, remote revocation incomplete".into());
         }
     }
     Ok(())

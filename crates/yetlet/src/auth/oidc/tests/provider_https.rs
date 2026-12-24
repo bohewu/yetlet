@@ -40,6 +40,11 @@ struct Replies {
     keys: Value,
     token: Value,
     par: Value,
+    user_info: String,
+    media: Vec<&'static str>,
+    user_info_reads: usize,
+    revoke_status: StatusCode,
+    revoke_stall: Option<Arc<tokio::sync::Notify>>,
     forms: Vec<(bool, BTreeMap<String, String>)>,
     reads: usize,
 }
@@ -53,6 +58,13 @@ impl Replies {
 async fn serve(State(data): State<Arc<Mutex<Replies>>>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
     let bytes = to_bytes(body, 8192).await.unwrap();
+    if parts.uri.path() == "/revoke" {
+        let stall = data.lock().unwrap().revoke_stall.clone();
+        if let Some(entered) = stall {
+            entered.notify_one();
+            std::future::pending::<()>().await;
+        }
+    }
     let mut replies = data.lock().unwrap();
     if parts.method == Method::POST {
         let basic = parts
@@ -78,6 +90,24 @@ async fn serve(State(data): State<Arc<Mutex<Replies>>>, req: Request) -> Respons
             replies.reads += 1;
             (StatusCode::OK, &replies.keys)
         }
+        "/userinfo" => {
+            assert_eq!(parts.method, Method::GET);
+            assert!(
+                parts.headers[header::AUTHORIZATION]
+                    == format!("Bearer {}", replies.token["access_token"].as_str().unwrap())
+                        .as_str()
+            );
+            assert_eq!(parts.headers[header::ACCEPT], "application/json");
+            replies.user_info_reads += 1;
+            let mut response = Response::new(Body::from(replies.user_info.clone()));
+            for media in &replies.media {
+                response
+                    .headers_mut()
+                    .append(header::CONTENT_TYPE, HeaderValue::from_static(media));
+            }
+            return response;
+        }
+        "/revoke" => return replies.revoke_status.into_response(),
         "/par" => (StatusCode::CREATED, &replies.par),
         "/token" => (StatusCode::OK, &replies.token),
         _ => return StatusCode::NOT_FOUND.into_response(),
@@ -118,12 +148,16 @@ impl Fixture {
                 "issuer":issuer, "authorization_endpoint":format!("{issuer}/authorize"),
                 "token_endpoint":format!("{issuer}/token"),"jwks_uri":format!("{issuer}/keys"),
                 "end_session_endpoint":format!("{issuer}/logout"),
+                "userinfo_endpoint":format!("{issuer}/userinfo"),
+                "revocation_endpoint":format!("{issuer}/revoke"),
                 "pushed_authorization_request_endpoint":format!("{issuer}/par"),
                 "authorization_response_iss_parameter_supported":true,
                 "response_types_supported":["code"],"subject_types_supported":["public"],
                 "id_token_signing_alg_values_supported":["RS256"]
             }),
             par: json!({"request_uri":"urn:fixture:auth","expires_in":60}),
+            user_info: json!({"sub":"subject-1", "name":"profile", "department":7}).to_string(),
+            media: vec!["application/json; charset=utf-8"],
             ..Default::default()
         };
         replies.trust(initial);
@@ -159,11 +193,19 @@ impl Fixture {
     }
 
     async fn discover(&self, config: OidcProviderConfig) -> Result<OidcProvider, OidcSetupError> {
+        self.with_options(config, OidcOptions::default()).await
+    }
+
+    async fn with_options(
+        &self,
+        config: OidcProviderConfig,
+        options: OidcOptions,
+    ) -> Result<OidcProvider, OidcSetupError> {
         let secrets = SettingsSecrets::new(BTreeMap::from([(
             "example-reference".into(),
             "fixture-secret".into(),
         )]));
-        OidcProvider::discover(config, &secrets).await
+        OidcProvider::discover_with_options(config, &secrets, options).await
     }
 
     fn callback(&self, start: &OidcStart) -> OidcCallback {
@@ -258,7 +300,8 @@ async fn par_auth_issuer_ownership_and_fresh_code_and_refresh_keys() {
             login.expires_at(),
             UNIX_EPOCH + Duration::from_secs((now + 300) as u64)
         );
-        let grant = login.refresh.as_ref().unwrap().lock().await.take().unwrap();
+        let mut login = login;
+        let grant = login.credentials.refresh.take().unwrap();
         let logout = provider.begin_logout(login.into_logout().unwrap()).unwrap();
         let state = logout.state().to_owned();
         assert!(
@@ -274,7 +317,7 @@ async fn par_auth_issuer_ownership_and_fresh_code_and_refresh_keys() {
         };
         assert!(grant.token.secret() != &rotated);
         let renewed = provider.exchange_refresh(grant).await.unwrap();
-        assert!(renewed.token.secret() == &rotated);
+        assert!(renewed.refresh.unwrap().token.secret() == &rotated);
         {
             let mut data = server.data.lock().unwrap();
             assert_eq!(data.forms.len(), 6);
@@ -427,7 +470,18 @@ fn pair(value: &str) -> &str {
 
 impl Fixture {
     async fn app(&self, mode: OidcResponseMode, mapper: Option<Arc<dyn AccountMapper>>) -> Router {
+        self.app_options(mode, mapper, OidcWebOptions::default())
+            .await
+    }
+
+    async fn app_options(
+        &self,
+        mode: OidcResponseMode,
+        mapper: Option<Arc<dyn AccountMapper>>,
+        options: OidcWebOptions,
+    ) -> Router {
         let mut config: OidcConfig = serde_json::from_value(config_value()).unwrap();
+        config.refresh_enabled = options.revoke_on_logout == Some(RevocationTarget::Both);
         config.issuer = self.issuer.clone();
         config.provider_ca_pem = Some(self.ca.clone());
         config.redirect_uri = format!("{RP}{FINISH}");
@@ -439,17 +493,26 @@ impl Fixture {
             "fixture-secret".into(),
         )]));
         let oidc = match mapper {
-            None => Oidc::discover(config, &secrets).await.unwrap(),
+            None => Oidc::discover_with_options(config, &secrets, options)
+                .await
+                .unwrap(),
             Some(mapper) => {
                 config.mode = OidcMode::Mapped;
-                Oidc::discover_with_mapper(config, &secrets, mapper)
+                Oidc::discover_with_mapper_and_options(config, &secrets, mapper, options)
                     .await
                     .unwrap()
             }
         };
-        oidc.routes().merge(oidc.protect(
-            Router::new().route("/private", get(|_: Authenticated| async { "protected" })),
-        ))
+        oidc.routes().merge(oidc.protect(Router::new().route(
+            "/private",
+            get(|_: Authenticated, session: OidcSession| async move {
+                assert_eq!(session.claims().id_token().get("sub").unwrap(), "subject-1");
+                if let Some(profile) = session.claims().user_info() {
+                    assert_eq!(profile.get("department").unwrap(), 7);
+                }
+                "protected"
+            }),
+        )))
     }
 
     async fn begin_rp(
@@ -695,4 +758,253 @@ async fn logout_during_callback_mapping_prevents_authentication() {
     );
     assert!(set_cookie(&denied, "yetlet-oidc-callback=").contains("Max-Age=0"));
     fixture.stop().await;
+}
+
+#[tokio::test]
+async fn only_selected_endpoints_require_query_free_trusted_metadata_and_fixed_auth() {
+    let server = Fixture::new(&key()).await;
+    for name in ["userinfo_endpoint", "revocation_endpoint"] {
+        let options = OidcOptions {
+            user_info: name == "userinfo_endpoint",
+            revocation_enabled: name == "revocation_endpoint",
+            ..Default::default()
+        };
+        let original = server.data.lock().unwrap().metadata[name].clone();
+        for url in [
+            Value::Null,
+            json!("http://localhost/test"),
+            json!("https://idp.invalid/test"),
+            json!(format!("{}/test#fragment", server.issuer)),
+            json!(format!("{}/test?x=y", server.issuer)),
+        ] {
+            server.data.lock().unwrap().metadata[name] = url;
+            assert!(matches!(
+                server.with_options(server.config(), options.clone()).await,
+                Err(OidcSetupError::InvalidProvider)
+            ));
+        }
+        let mut config = server.config();
+        config.endpoint_policy = OidcEndpointPolicy::TrustedDiscovery;
+        assert!(matches!(
+            server.with_options(config, options).await,
+            Err(OidcSetupError::InvalidProvider)
+        ));
+        assert!(server.discover(server.config()).await.is_ok());
+        server.data.lock().unwrap().metadata[name] = original;
+    }
+    server.data.lock().unwrap().metadata["revocation_endpoint_auth_methods_supported"] =
+        json!(["client_secret_post"]);
+    assert!(matches!(
+        server
+            .with_options(
+                server.config(),
+                OidcOptions {
+                    revocation_enabled: true,
+                    ..Default::default()
+                }
+            )
+            .await,
+        Err(OidcSetupError::InvalidProvider)
+    ));
+    for scope in ["", "bad scope", "offline_access"] {
+        let mut config = server.config();
+        config.refresh_enabled = false;
+        assert!(matches!(
+            server
+                .with_options(
+                    config,
+                    OidcOptions {
+                        scopes: vec![scope.into()],
+                        ..Default::default()
+                    }
+                )
+                .await,
+            Err(OidcSetupError::InvalidConfiguration)
+        ));
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn verified_id_and_user_info_are_separate_subject_bound_snapshots() {
+    let signing = key();
+    let server = Fixture::new(&signing).await;
+    let provider = server
+        .with_options(
+            server.config(),
+            OidcOptions {
+                scopes: vec!["profile".into(), "openid".into(), "profile".into()],
+                user_info: true,
+                revocation_enabled: true,
+            },
+        )
+        .await
+        .unwrap();
+    let valid = server.data.lock().unwrap().user_info.clone();
+    for (media, body) in [
+        (vec![], valid.clone()),
+        (vec!["application/json", "application/json"], valid.clone()),
+        (vec!["application/jwt"], valid.clone()),
+        (vec!["application/json; bad"], valid.clone()),
+        (
+            vec!["application/json"],
+            json!({"sub":"Subject-1"}).to_string(),
+        ),
+        (vec!["application/json"], "{}".to_owned()),
+        (
+            vec!["application/json"],
+            r#"{"sub":"subject-1","a":1,"a":2}"#.to_owned(),
+        ),
+        (
+            vec!["application/json"],
+            json!({"sub":"subject-1","name":"a".repeat(256*1024)}).to_string(),
+        ),
+        (vec!["application/json ; charset=\"utf-8\""], valid.clone()),
+    ] {
+        let start = provider.begin().await.unwrap();
+        let success = media == ["application/json ; charset=\"utf-8\""];
+        {
+            let mut data = server.data.lock().unwrap();
+            let fields = &data.forms.last().unwrap().1;
+            assert_eq!(fields["scope"], "openid profile offline_access");
+            let now = unix_seconds().unwrap();
+            data.token = token(
+                &signing,
+                json!({"iss":server.issuer,"aud":"example-client",
+                "sub":"subject-1", "iat":now, "exp":now+300, "nonce":fields["nonce"],
+                "name":"signed","tags":["a", "b"],"custom":{"n":5}}),
+            );
+            data.media = media;
+            data.user_info = body;
+        }
+        let callback = server.callback(&start);
+        let result = provider.finish(start.into_transaction(), callback).await;
+        if !success {
+            assert!(matches!(result, Err(OidcRequestError::InvalidRequest)));
+            continue;
+        }
+        let login = result.unwrap();
+        let id = login.claims().id_token();
+        assert_eq!(id.source(), ClaimSource::OidcIdToken);
+        assert_eq!(id.get("name").unwrap(), "signed");
+        assert_eq!(id.get("custom").unwrap()["n"], 5);
+        assert_eq!(
+            id.get_as::<Vec<String>>("tags").unwrap().unwrap(),
+            ["a", "b"]
+        );
+        assert!(id.get("nonce").is_none());
+        let profile = login.claims().user_info().unwrap();
+        assert_eq!(profile.source(), ClaimSource::OidcUserInfo);
+        assert_eq!(profile.get("name").unwrap(), "profile");
+        assert_eq!(profile.get_as::<u32>("department").unwrap(), Some(7));
+        let report = login.revoke(RevocationTarget::RefreshToken).await;
+        assert_eq!(report.refresh, Some(Ok(())));
+        assert_eq!(report.access, None);
+        let data = server.data.lock().unwrap();
+        let (basic, fields) = data.forms.last().unwrap();
+        assert!(*basic && fields["token"] == data.token["refresh_token"]);
+        assert_eq!(fields["token_type_hint"], "refresh_token");
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn web_logout_retires_locally_before_remote_acknowledgement_failure_or_timeout() {
+    let signing = key();
+    let server = Fixture::new(&signing).await;
+    for target in [
+        None,
+        Some(RevocationTarget::Both),
+        Some(RevocationTarget::RefreshToken),
+        Some(RevocationTarget::AccessToken),
+    ] {
+        let app = server
+            .app_options(
+                OidcResponseMode::Query,
+                None,
+                OidcWebOptions {
+                    provider: OidcOptions {
+                        user_info: true,
+                        revocation_enabled: target.is_none(),
+                        ..Default::default()
+                    },
+                    revoke_on_logout: target,
+                },
+            )
+            .await;
+        let (begun, form) = server.begin_rp(&app, &signing).await;
+        let pending = pair(set_cookie(&begun, "yetlet-oidc="));
+        let completed = rp(
+            &app,
+            Method::GET,
+            &format!("{FINISH}?{form}"),
+            pending,
+            "",
+            "",
+        )
+        .await;
+        let main = pair(set_cookie(&completed, "yetlet-oidc="));
+        assert_eq!(
+            body(rp(&app, Method::GET, "/private", main, "", "").await).await,
+            "protected"
+        );
+        let entered = Arc::new(tokio::sync::Notify::new());
+        {
+            let mut data = server.data.lock().unwrap();
+            data.forms.clear();
+            if target == Some(RevocationTarget::Both) {
+                data.revoke_status = StatusCode::BAD_REQUEST;
+            } else {
+                data.revoke_status = StatusCode::OK;
+            }
+            if target == Some(RevocationTarget::AccessToken) {
+                data.revoke_stall = Some(entered.clone());
+            }
+        }
+        let logout = if target == Some(RevocationTarget::AccessToken) {
+            let observe = async {
+                tokio::time::timeout(Duration::from_secs(3), entered.notified())
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    rp(&app, Method::GET, "/private", main, "", "")
+                        .await
+                        .status(),
+                    StatusCode::SEE_OTHER
+                );
+            };
+            let (result, ()) = tokio::join!(sign_out(&app, main), observe);
+            result
+        } else {
+            sign_out(&app, main).await
+        };
+        assert!(set_cookie(&logout, "yetlet-oidc=").contains("Max-Age=0"));
+        assert_eq!(
+            rp(&app, Method::GET, "/private", main, "", "")
+                .await
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+        if target.is_some() {
+            assert_eq!(logout.status(), StatusCode::BAD_GATEWAY);
+            assert!(!logout.headers().contains_key(header::LOCATION));
+            assert_eq!(
+                body(logout).await,
+                "Signed out locally. Token revocation incomplete."
+            );
+        } else {
+            assert_eq!(logout.status(), StatusCode::SEE_OTHER);
+        }
+        let data = server.data.lock().unwrap();
+        if target == Some(RevocationTarget::Both) {
+            assert_eq!(data.forms.len(), 2);
+            for ((basic, form), hint) in data.forms.iter().zip(["refresh_token", "access_token"]) {
+                assert!(*basic && form["token"] == data.token[hint]);
+                assert_eq!(form["token_type_hint"], hint);
+            }
+        } else {
+            assert!(data.forms.is_empty());
+        }
+    }
+    server.stop().await;
 }

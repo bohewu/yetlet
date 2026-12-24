@@ -104,33 +104,19 @@ impl<T> BrowserBindings<T> {
     }
 }
 
-// The URL form decoder is deliberately forgiving. Reject malformed escapes and invalid
-// UTF-8 instead of accepting lossy state, issuer or code values.
-pub(super) fn callback_fields(raw: &[u8]) -> Result<OidcCallback, OidcRequestError> {
-    if raw.len() > 8192
-        || raw.iter().enumerate().any(|(i, b)| {
-            *b == b'%'
-                && !raw
-                    .get(i + 1..i + 3)
-                    .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
-        })
-    {
-        return Err(InvalidRequest);
-    }
-    let mut fields = BTreeMap::new();
-    for (key, value) in ::oauth2::url::form_urlencoded::parse(raw).into_owned() {
-        if key.is_empty()
-            || key.contains(char::REPLACEMENT_CHARACTER)
-            || value.contains(char::REPLACEMENT_CHARACTER)
-            || fields.insert(key, value).is_some()
-        {
-            return Err(InvalidRequest);
+impl From<crate::auth::oauth_callback::CallbackFields> for OidcCallback {
+    fn from(fields: crate::auth::oauth_callback::CallbackFields) -> Self {
+        Self {
+            state: fields.state,
+            code: fields.code,
+            iss: fields.iss,
+            error: fields.error,
         }
     }
-    Ok(OidcCallback {
-        state: fields.remove("state").ok_or(InvalidRequest)?,
-        code: fields.remove("code"),
-        iss: fields.remove("iss"),
-        error: fields.remove("error"),
-    })
+}
+
+pub(super) fn callback_fields(raw: &[u8]) -> Result<OidcCallback, OidcRequestError> {
+    crate::auth::oauth_callback::callback_fields(raw)
+        .map(Into::into)
+        .map_err(|_| InvalidRequest)
 }

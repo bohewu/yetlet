@@ -323,3 +323,44 @@ async fn verification_instructions_require_safe_bounded_values() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn device_revocation_uses_original_post_registration_and_attempts_both() {
+    let access = random();
+    let refresh = random();
+    let response = json!({"token_type":"Bearer", "access_token":access, "refresh_token":refresh, "expires_in":30});
+    let router = Router::new()
+        .route("/device", post(|| async { Json(details()) }))
+        .route("/token", post(move || async move { Json(response) }))
+        .route(
+            "/revoke",
+            post(move |headers: HeaderMap, body: String| async move {
+                assert!(!headers.contains_key(header::AUTHORIZATION));
+                let suffix = "&client_id=terminal&client_secret=fixture";
+                if body == format!("token={refresh}&token_type_hint=refresh_token{suffix}") {
+                    StatusCode::BAD_REQUEST
+                } else {
+                    assert!(body == format!("token={access}&token_type_hint=access_token{suffix}"));
+                    StatusCode::OK
+                }
+            }),
+        );
+    provider(router, async |origin, ca| {
+        let mut config = config(&origin, &ca);
+        config.client_secret_ref = Some("reference".into());
+        config.client_auth = ClientAuthMethod::ClientSecretPost;
+        config.refresh_enabled = true;
+        let client = DeviceAuthorizationClient::new_with_revocation(
+            config,
+            &secrets(),
+            Some(format!("{origin}/revoke")),
+        )
+        .await
+        .unwrap();
+        let grant = client.begin().await.unwrap().poll().await.unwrap();
+        let report = grant.revoke(RevocationTarget::Both).await;
+        assert_eq!(report.refresh, Some(Err(RevocationError::Rejected)));
+        assert_eq!(report.access, Some(Ok(())));
+    })
+    .await;
+}

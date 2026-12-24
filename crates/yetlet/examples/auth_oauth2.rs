@@ -10,9 +10,12 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, time::Instant};
 use tower::ServiceExt;
 use yetlet::{
-    auth::oauth2::{
-        AccessTokenValidation, ClientCredentials, ClientCredentialsConfig, ResourceServer,
-        ResourceServerConfig, VerifiedAccessToken,
+    auth::{
+        RevocationTarget,
+        oauth2::{
+            AccessTokenValidation, ClientCredentials, ClientCredentialsConfig, ResourceServer,
+            ResourceServerConfig, VerifiedAccessToken,
+        },
     },
     config::Loader,
     secrets::{SecretString, SettingsSecrets},
@@ -22,6 +25,7 @@ use yetlet::{
 #[serde(deny_unknown_fields)]
 struct Settings {
     client: ClientCredentialsConfig,
+    revocation_endpoint: Option<String>,
     resource: ResourceServerConfig,
     policy: ReportPolicy,
 }
@@ -32,14 +36,20 @@ struct ReportPolicy {
     client_id: String,
     subject: String,
     enabled: bool,
+    department: Option<String>,
 }
 
 async fn read_report(State(policy): State<ReportPolicy>, token: VerifiedAccessToken) -> StatusCode {
     // The resource server already checked the configured issuer and audience.
     // This application's report policy also requires an enabled assignment.
+    let claims = token.claims();
+    let department_matches = policy.department.as_ref().is_none_or(|required| {
+        matches!(claims.get_as::<String>("department"), Ok(Some(value)) if value == *required)
+    });
     if policy.enabled
+        && department_matches
         && token.client_id() == policy.client_id
-        && token.principal().subject() == policy.subject
+        && claims.get("sub").and_then(|value| value.as_str()) == Some(policy.subject.as_str())
         && token.scopes().iter().any(|scope| scope == "reports.read")
     {
         StatusCode::OK
@@ -56,7 +66,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings.client.client_secret_ref.clone(),
         SecretString::from(std::env::var("YT_OAUTH_CLIENT_SECRET")?),
     )]));
-    let client = ClientCredentials::new(settings.client, &client_secrets).await?;
+    let revoke = settings.revocation_endpoint.is_some();
+    let client = ClientCredentials::new_with_revocation(
+        settings.client,
+        &client_secrets,
+        settings.revocation_endpoint,
+    )
+    .await?;
 
     let mut api_secrets = BTreeMap::new();
     if let AccessTokenValidation::Introspection {
@@ -86,5 +102,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .body(Body::empty())?;
     let response = routes.oneshot(request).await?;
     println!("Report access returned {}", response.status());
+    if revoke {
+        let report = token.revoke(RevocationTarget::AccessToken).await;
+        if report.access != Some(Ok(())) {
+            return Err(format!("Local token retired. Revocation incomplete: {report:?}").into());
+        }
+        println!("Local token retired. Provider acknowledged revocation.");
+    }
     Ok(())
 }

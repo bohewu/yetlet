@@ -1,5 +1,6 @@
 //! Provider protocol only. Browser binding, local sessions and account mapping belong to the caller.
 use super::*;
+use crate::auth::oauth_client::valid_scopes;
 use OidcRequestError::{InvalidRequest, Unavailable};
 use OidcSetupError::{InvalidConfiguration, InvalidProvider};
 use base64::prelude::*;
@@ -7,7 +8,49 @@ use openidconnect::{
     AuthorizationCodeHash, JsonWebKeySetUrl,
     core::{CoreIdTokenVerifier, CoreJsonWebKeySet, CoreResponseType},
 };
+use openidconnect::{SubjectIdentifier, UserInfoError, core::CoreUserInfoClaims};
 use reqwest::Url;
+use std::sync::OnceLock;
+
+/// Additional scopes and provider operations. Defaults preserve ordinary OIDC sign-in.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OidcOptions {
+    pub scopes: Vec<String>,
+    pub user_info: bool,
+    pub revocation_enabled: bool,
+}
+
+impl OidcOptions {
+    pub(super) fn normalize(mut self, refresh: bool) -> Result<Self, OidcSetupError> {
+        if refresh {
+            self.scopes.push("offline_access".into());
+        } else if self.scopes.iter().any(|s| s == "offline_access") {
+            return Err(InvalidConfiguration);
+        }
+        // Count the implicit scope against the same request limit.
+        self.scopes.push("openid".into());
+        self.scopes = normalize_scopes(&self.scopes).map_err(|_| InvalidConfiguration)?;
+        self.scopes.retain(|s| s != "openid");
+        Ok(self)
+    }
+}
+
+/// Login-time attributes. UserInfo never replaces signed ID-token claims.
+#[derive(Clone)]
+pub struct OidcClaims {
+    pub(super) id_token: VerifiedClaims,
+    pub(super) user_info: Option<VerifiedClaims>,
+}
+
+impl OidcClaims {
+    pub fn id_token(&self) -> &VerifiedClaims {
+        &self.id_token
+    }
+    pub fn user_info(&self) -> Option<&VerifiedClaims> {
+        self.user_info.as_ref()
+    }
+}
 
 /// A confidential client registration, independent of local Session policy.
 #[derive(Deserialize)]
@@ -158,12 +201,14 @@ pub(super) struct Registration {
     post_logout_redirect_uri: Option<String>,
     refresh_enabled: bool,
     require_par: bool,
+    options: OidcOptions,
 }
 
 impl Registration {
     pub(super) fn confidential(
         config: OidcProviderConfig,
         secret: ClientSecret,
+        options: OidcOptions,
     ) -> Result<Self, OidcSetupError> {
         let (issuer, redirect) = config.validate()?;
         Ok(Self {
@@ -176,6 +221,7 @@ impl Registration {
             post_logout_redirect_uri: config.post_logout_redirect_uri,
             refresh_enabled: config.refresh_enabled,
             require_par: config.require_par,
+            options,
         })
     }
 
@@ -183,6 +229,7 @@ impl Registration {
         config: &NativeLoopbackConfig,
         issuer: IssuerUrl,
         redirect: RedirectUrl,
+        options: OidcOptions,
     ) -> Self {
         Self {
             issuer,
@@ -194,6 +241,7 @@ impl Registration {
             post_logout_redirect_uri: None,
             refresh_enabled: config.refresh_enabled,
             require_par: false,
+            options,
         }
     }
 }
@@ -201,6 +249,7 @@ impl Registration {
 pub(super) struct CodeExchange {
     pub(super) response: CoreTokenResponse,
     pub(super) verified: VerifiedToken,
+    pub(super) claims: OidcClaims,
     pub(super) expires_at: SystemTime,
     pub(super) started: Instant,
     pub(super) nonce: Nonce,
@@ -208,6 +257,9 @@ pub(super) struct CodeExchange {
 
 struct Provider {
     client: Client,
+    scopes: Vec<String>,
+    user_info: bool,
+    revocation: Option<RevocationClient>,
     issuer: IssuerUrl,
     jwks: JsonWebKeySetUrl,
     http: NativeHttp,
@@ -253,7 +305,9 @@ pub struct OidcCallback {
 
 pub struct OidcLogin {
     pub(super) identity: VerifiedIdentity,
-    pub(super) refresh: Option<RefreshSession>,
+    pub(super) claims: OidcClaims,
+    pub(super) credentials: Credentials,
+    revocation: Option<RevocationClient>,
     expires_at: SystemTime,
     pub(super) logout: Option<OidcLogout>,
 }
@@ -290,6 +344,16 @@ impl OidcStart {
 }
 
 impl OidcLogin {
+    pub fn claims(&self) -> &OidcClaims {
+        &self.claims
+    }
+    /// Consume this login even if a requested credential cannot be revoked.
+    pub async fn revoke(self, target: RevocationTarget) -> RevocationReport {
+        self.credentials
+            .revoke(self.revocation.as_ref(), target)
+            .await
+    }
+
     pub fn identity(&self) -> &VerifiedIdentity {
         &self.identity
     }
@@ -378,6 +442,32 @@ async fn send(
     Ok(response)
 }
 
+async fn send_token(
+    http: NativeHttp,
+    request: ::oauth2::HttpRequest,
+    refreshing: bool,
+) -> Result<::oauth2::HttpResponse, ClientError> {
+    let response = send(http, request).await?;
+    if response.status() == StatusCode::OK {
+        // Validate the returned list before OAuth deserialization can treat
+        // an explicit null as omission. Only an absent replacement permits
+        // retaining the prior refresh token.
+        let fields = parse_claim_object(response.body())?;
+        if fields.get("scope").is_some_and(|scope| {
+            scope
+                .as_str()
+                .is_none_or(|value| !valid_scopes(value.split(' ')))
+        }) || (refreshing
+            && fields
+                .get("refresh_token")
+                .is_some_and(|token| !token.is_string()))
+        {
+            return Err(ClientError::InvalidResponse);
+        }
+    }
+    Ok(response)
+}
+
 fn request_error(error: ClientError) -> OidcRequestError {
     match error {
         ClientError::Unavailable => Unavailable,
@@ -391,7 +481,16 @@ impl OidcProvider {
         config: OidcProviderConfig,
         secrets: &dyn SecretProvider,
     ) -> Result<Self, OidcSetupError> {
+        Self::discover_with_options(config, secrets, OidcOptions::default()).await
+    }
+
+    pub async fn discover_with_options(
+        config: OidcProviderConfig,
+        secrets: &dyn SecretProvider,
+        options: OidcOptions,
+    ) -> Result<Self, OidcSetupError> {
         config.validate()?;
+        let options = options.normalize(config.refresh_enabled)?;
         let secret = tokio::time::timeout(MAP_TIMEOUT, secrets.get(&config.client_secret_ref))
             .await
             .map_err(|_| OidcSetupError::SecretUnavailable)?
@@ -403,6 +502,7 @@ impl OidcProvider {
         let registration = Registration::confidential(
             config,
             ClientSecret::new(secret.expose_secret().to_owned()),
+            options,
         )?;
         Self::discover_registration(registration, http).await
     }
@@ -506,15 +606,59 @@ impl OidcProvider {
             }
             None => return Err(InvalidProvider),
         };
+        if config.options.user_info {
+            let url = metadata.userinfo_endpoint().ok_or(InvalidProvider)?.url();
+            check(url)?;
+            if url.query().is_some() {
+                return Err(InvalidProvider);
+            }
+        }
+        let id = ClientId::new(config.client_id);
+        let revocation = if config.options.revocation_enabled {
+            #[derive(Deserialize)]
+            struct RevocationMetadata {
+                revocation_endpoint: String,
+                #[serde(default, deserialize_with = "present")]
+                revocation_endpoint_auth_methods_supported: Option<Vec<String>>,
+            }
+            let selected: RevocationMetadata =
+                serde_json::from_slice(body).map_err(|_| InvalidProvider)?;
+            let method = match (&secret, &auth) {
+                (None, _) => "none",
+                (Some(_), ::oauth2::AuthType::BasicAuth) => "client_secret_basic",
+                (Some(_), ::oauth2::AuthType::RequestBody) => "client_secret_post",
+                _ => return Err(InvalidProvider),
+            };
+            if selected
+                .revocation_endpoint_auth_methods_supported
+                .is_some_and(|methods| !methods.iter().any(|m| m == method))
+            {
+                return Err(InvalidProvider);
+            }
+            Some(
+                RevocationClient::new(
+                    http.clone(),
+                    endpoint(selected.revocation_endpoint)?,
+                    id.clone(),
+                    secret.clone(),
+                    auth.clone(),
+                )
+                .map_err(|_| InvalidProvider)?,
+            )
+        } else {
+            None
+        };
         let par = par.map(|url| (url, secret.clone()));
         let authorization_origin = authorization.origin().ascii_serialization();
         let jwks = metadata.jwks_uri().clone();
-        let client =
-            CoreClient::from_provider_metadata(metadata, ClientId::new(config.client_id), secret)
-                .set_auth_type(auth)
-                .set_redirect_uri(redirect);
+        let client = CoreClient::from_provider_metadata(metadata, id, secret)
+            .set_auth_type(auth)
+            .set_redirect_uri(redirect);
         Ok(Self(Arc::new(Provider {
             client,
+            scopes: config.options.scopes,
+            user_info: config.options.user_info,
+            revocation,
             issuer,
             jwks,
             http,
@@ -573,10 +717,9 @@ impl OidcProvider {
             )
             .set_pkce_challenge(challenge)
             .add_extra_param("response_mode", self.response_mode().as_str());
+        let request = request.add_scopes(self.0.scopes.iter().cloned().map(Scope::new));
         let request = if self.0.refresh_enabled {
-            request
-                .add_scope(Scope::new("offline_access".into()))
-                .add_prompt(CoreAuthPrompt::Consent)
+            request.add_prompt(CoreAuthPrompt::Consent)
         } else {
             request
         };
@@ -655,14 +798,14 @@ impl OidcProvider {
         let CodeExchange {
             response,
             verified,
+            claims,
             expires_at,
             started,
             nonce,
         } = self.exchange_code(transaction, response).await?;
         let identity = verified.identity.clone();
         let refresh = if self.0.refresh_enabled {
-            let grant = RefreshGrant::initial(&response, verified, nonce, started)?;
-            Some(Arc::new(AsyncMutex::new(Some(grant))))
+            Some(RefreshGrant::initial(&response, verified, nonce, started)?)
         } else {
             None
         };
@@ -672,7 +815,12 @@ impl OidcProvider {
         });
         Ok(OidcLogin {
             identity,
-            refresh,
+            claims,
+            credentials: Credentials {
+                refresh,
+                access: self.revocable_access(&response)?,
+            },
+            revocation: self.0.revocation.clone(),
             expires_at,
             logout,
         })
@@ -721,23 +869,101 @@ impl OidcProvider {
             .set_pkce_verifier(transaction.verifier)
             .request_async(&{
                 let http = self.0.http.clone();
-                move |request| send(http.clone(), request)
+                move |request| send_token(http.clone(), request, false)
             })
             .await
             .map_err(|e| match e {
                 openidconnect::RequestTokenError::Request(e) => request_error(e),
                 _ => InvalidRequest,
             })?;
-        let (verified, expires_at) = self
+        let (verified, expires_at, id_token) = self
             .verify_response(&response, &transaction.nonce, Some(&code))
             .await?;
+        let user_info = if self.0.user_info {
+            Some(
+                self.user_info(&response, verified.identity.subject())
+                    .await?,
+            )
+        } else {
+            None
+        };
         Ok(CodeExchange {
+            claims: OidcClaims {
+                id_token,
+                user_info,
+            },
             response,
             verified,
             expires_at,
             started,
             nonce: transaction.nonce,
         })
+    }
+
+    async fn user_info(
+        &self,
+        response: &CoreTokenResponse,
+        subject: &str,
+    ) -> Result<VerifiedClaims, OidcRequestError> {
+        let object = Arc::new(OnceLock::new());
+        let http = |request| {
+            let object = object.clone();
+            let http = self.0.http.clone();
+            async move {
+                let mut response = send(http, request).await?;
+                if response.status() != StatusCode::OK || !user_info_json(response.headers()) {
+                    return Err(ClientError::InvalidResponse);
+                }
+                // The library compares the exact prefix before a semicolon,
+                // including optional whitespace. Pass the validated media type.
+                response.headers_mut().insert(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json"),
+                );
+                let claims = parse_claim_object(response.body())?;
+                object
+                    .set(claims)
+                    .map_err(|_| ClientError::InvalidResponse)?;
+                Ok(response)
+            }
+        };
+        let checked: CoreUserInfoClaims = self
+            .0
+            .client
+            .user_info(
+                bearer_token(response)?.clone(),
+                Some(SubjectIdentifier::new(subject.into())),
+            )
+            .map_err(|_| OidcRequestError::Misconfigured)?
+            .request_async(&http)
+            .await
+            .map_err(|error| match error {
+                UserInfoError::Request(error) => request_error(error),
+                _ => InvalidRequest,
+            })?;
+        if checked.subject().as_str() != subject {
+            return Err(InvalidRequest);
+        }
+        VerifiedClaims::from_verified_object(
+            ClaimSource::OidcUserInfo,
+            Arc::into_inner(object)
+                .and_then(OnceLock::into_inner)
+                .ok_or(InvalidRequest)?,
+        )
+        .map_err(request_error)
+    }
+
+    pub(super) fn revocation(&self) -> Option<&RevocationClient> {
+        self.0.revocation.as_ref()
+    }
+
+    fn revocable_access(
+        &self,
+        response: &CoreTokenResponse,
+    ) -> Result<Option<AccessToken>, OidcRequestError> {
+        self.revocation()
+            .map(|_| bearer_token(response).cloned())
+            .transpose()
     }
 
     /// Retire local authority before redirecting. Never log the resulting URL.
@@ -779,8 +1005,14 @@ impl OidcProvider {
     pub(super) async fn exchange_refresh(
         &self,
         grant: RefreshGrant,
-    ) -> Result<RefreshGrant, OidcRequestError> {
-        self.renew(grant).await.map(|(grant, _, _)| grant)
+    ) -> Result<Credentials, OidcRequestError> {
+        let (grant, response, _) = self.renew(grant).await?;
+        Ok(Credentials {
+            refresh: Some(grant),
+            access: self
+                .revocable_access(&response)
+                .map_err(|_| OidcRequestError::Forbidden)?,
+        })
     }
 
     pub(super) async fn renew(
@@ -796,7 +1028,7 @@ impl OidcProvider {
             .map_err(|_| OidcRequestError::Misconfigured)?
             .request_async(&{
                 let http = self.0.http.clone();
-                move |request| send(http.clone(), request)
+                move |request| send_token(http.clone(), request, true)
             })
             .await
             .map_err(|error| match error {
@@ -819,7 +1051,7 @@ impl OidcProvider {
         started_seconds: i64,
     ) -> Result<RefreshGrant, OidcRequestError> {
         if response.id_token().is_some() {
-            let (refreshed, _) = self
+            let (refreshed, _, _) = self
                 .verify_response(
                     response,
                     |nonce: Option<&Nonce>| grant.verify_nonce(nonce),
@@ -847,7 +1079,7 @@ impl OidcProvider {
         response: &CoreTokenResponse,
         nonce: impl NonceVerifier,
         code: Option<&AuthorizationCode>,
-    ) -> Result<(VerifiedToken, SystemTime), OidcRequestError> {
+    ) -> Result<(VerifiedToken, SystemTime, VerifiedClaims), OidcRequestError> {
         let token = response.id_token().ok_or(InvalidRequest)?;
         if token.signing_alg().map_err(|_| InvalidRequest)? != &SUPPORTED_ALG {
             return Err(InvalidRequest);
@@ -877,6 +1109,11 @@ impl OidcProvider {
         {
             return Err(InvalidRequest);
         }
+        let compact = token.to_string();
+        let payload = BASE64_URL_SAFE_NO_PAD
+            .decode(compact.split('.').nth(1).ok_or(InvalidRequest)?)
+            .map_err(|_| InvalidRequest)?;
+        let object = parse_claim_object(&payload).map_err(request_error)?;
         if let Some(code) = code {
             // Read extension claims only from the already authenticated compact token.
             #[derive(Deserialize)]
@@ -886,10 +1123,6 @@ impl OidcProvider {
                 #[serde(default, deserialize_with = "present")]
                 c_hash: Option<String>,
             }
-            let compact = token.to_string();
-            let payload = BASE64_URL_SAFE_NO_PAD
-                .decode(compact.split('.').nth(1).ok_or(InvalidRequest)?)
-                .map_err(|_| InvalidRequest)?;
             let extra: Dates = serde_json::from_slice(&payload).map_err(|_| InvalidRequest)?;
             let now = SystemTime::now();
             if SystemTime::from(claims.issue_time()) > now
@@ -934,6 +1167,8 @@ impl OidcProvider {
                 issued_at: claims.issue_time().timestamp(),
             },
             claims.expiration().into(),
+            VerifiedClaims::from_verified_object(ClaimSource::OidcIdToken, object)
+                .map_err(request_error)?,
         ))
     }
 }
@@ -959,4 +1194,50 @@ fn numeric_date(seconds: i64) -> Option<SystemTime> {
     } else {
         UNIX_EPOCH.checked_add(delta)
     }
+}
+
+// Require a single JSON media type. The library otherwise defaults missing
+// Content-Type to JSON and also accepts signed JWT responses.
+fn user_info_json(headers: &HeaderMap) -> bool {
+    fn token(byte: u8) -> bool {
+        byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^`|~_".contains(&byte)
+    }
+    let mut values = headers.get_all(header::CONTENT_TYPE).iter();
+    let Some(value) = values.next().and_then(|h| h.to_str().ok()) else {
+        return false;
+    };
+    let (media, mut params) = value.split_at(value.find(';').unwrap_or(value.len()));
+    if values.next().is_some() || !media.trim().eq_ignore_ascii_case("application/json") {
+        return false;
+    }
+    while !params.is_empty() {
+        let Some(param) = params.strip_prefix(';') else {
+            return false;
+        };
+        let Some((name, value)) = param.trim_start().split_once('=') else {
+            return false;
+        };
+        if name.is_empty() || !name.bytes().all(token) {
+            return false;
+        }
+        if let Some(quoted) = value.strip_prefix('"') {
+            let mut bytes = quoted.bytes();
+            loop {
+                match bytes.next() {
+                    Some(b'"') => break,
+                    Some(b'\\') if bytes.next().is_none() => return false,
+                    Some(_) => (),
+                    None => return false,
+                }
+            }
+            params = quoted[quoted.len() - bytes.len()..].trim_start();
+        } else {
+            let end = value.bytes().take_while(|b| token(*b)).count();
+            if end == 0 {
+                return false;
+            }
+            params = value[end..].trim_start();
+        }
+    }
+    true
 }

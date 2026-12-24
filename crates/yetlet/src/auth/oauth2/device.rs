@@ -52,6 +52,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 struct Registration {
+    revocation: Option<RevocationClient>,
     http: NativeHttp,
     client: BasicClient<EndpointNotSet, EndpointSet, EndpointNotSet, EndpointNotSet, EndpointSet>,
     scopes: Vec<Scope>,
@@ -95,31 +96,39 @@ impl DeviceAuthorizationClient {
         config: DeviceAuthorizationConfig,
         secrets: &dyn SecretProvider,
     ) -> Result<Self, OAuth2Error> {
+        Self::new_with_revocation(config, secrets, None).await
+    }
+
+    /// Bind optional RFC 7009 revocation to the device registration.
+    pub async fn new_with_revocation(
+        config: DeviceAuthorizationConfig,
+        secrets: &dyn SecretProvider,
+        revocation_endpoint: Option<String>,
+    ) -> Result<Self, OAuth2Error> {
         let device_url = endpoint(&config.device_authorization_endpoint)?;
         let token_url = endpoint(&config.token_endpoint)?;
-        if !valid_scopes(config.scopes.iter().map(String::as_str)) {
-            return Err(InvalidConfiguration);
-        }
+        let scopes = normalize_scopes(&config.scopes).map_err(|_| InvalidConfiguration)?;
         let http =
             NativeHttp::new(config.provider_ca_pem.as_deref()).map_err(|_| InvalidConfiguration)?;
-        let client = if let Some(reference) = config.client_secret_ref {
+        let (id, secret, auth) = if let Some(reference) = config.client_secret_ref {
             let (id, secret, auth) =
                 credentials(config.client_id, reference, config.client_auth, secrets).await?;
-            BasicClient::new(id)
-                .set_client_secret(secret)
-                .set_auth_type(auth)
+            (id, Some(secret), auth)
         } else {
             if config.client_auth != ClientAuthMethod::Auto || !valid(&config.client_id, MAX_ID) {
                 return Err(InvalidConfiguration);
             }
-            BasicClient::new(ClientId::new(config.client_id))
+            (ClientId::new(config.client_id), None, AuthType::RequestBody)
         };
+        let (client, revocation) =
+            registered_client(&http, revocation_endpoint.as_deref(), id, secret, auth)?;
         Ok(Self(Arc::new(Registration {
+            revocation,
             http,
             client: client
                 .set_device_authorization_url(DeviceAuthorizationUrl::from_url(device_url))
                 .set_token_uri(TokenUrl::from_url(token_url)),
-            scopes: config.scopes.into_iter().map(Scope::new).collect(),
+            scopes: scopes.into_iter().map(Scope::new).collect(),
             refresh_enabled: config.refresh_enabled,
         })))
     }
@@ -281,13 +290,24 @@ impl PendingDeviceAuthorization {
 }
 
 impl DeviceGrant {
+    /// Retire both credentials, requesting revocation for the selected kinds.
+    pub async fn revoke(self, target: RevocationTarget) -> RevocationReport {
+        revoke_credentials(
+            self.registration.revocation.as_ref(),
+            target,
+            Some(self.access.token),
+            self.refresh,
+        )
+        .await
+    }
+
     fn from_response(
         registration: Arc<Registration>,
         response: BasicTokenResponse,
         started: Instant,
         previous: Option<RefreshToken>,
     ) -> Result<Self, Error> {
-        let access = ServiceAccessToken::from_response(&response, started)
+        let access = ServiceAccessToken::from_response(&response, started, None)
             .map_err(|_| Error::InvalidResponse)?;
         let refresh = if registration.refresh_enabled {
             if response

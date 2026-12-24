@@ -1,7 +1,10 @@
 //! Authorize a native client from a private terminal. See guides/auth-oauth2.md.
 use std::{collections::BTreeMap, env, error::Error, fs::File};
 use yetlet::{
-    auth::oauth2::{DeviceAuthorizationClient, DeviceAuthorizationConfig},
+    auth::{
+        RevocationTarget,
+        oauth2::{DeviceAuthorizationClient, DeviceAuthorizationConfig},
+    },
     secrets::{SecretString, SettingsSecrets},
 };
 
@@ -22,20 +25,34 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .map_err(|_| "set YT_OAUTH_CLIENT_SECRET for this confidential client")?;
         secrets.insert(reference.clone(), SecretString::from(value));
     }
-    let client = DeviceAuthorizationClient::new(config, &SettingsSecrets::new(secrets)).await?;
+    let endpoint = env::var_os("YT_OAUTH_DEVICE_REVOCATION_ENDPOINT")
+        .map(|value| {
+            value
+                .into_string()
+                .map_err(|_| "invalid revocation endpoint")
+        })
+        .transpose()?;
+    let revoke = endpoint.is_some();
+    let client = DeviceAuthorizationClient::new_with_revocation(
+        config,
+        &SettingsSecrets::new(secrets),
+        endpoint,
+    )
+    .await?;
     tokio::select! {
         biased;
         signal = tokio::signal::ctrl_c() => {
             signal?;
             Err("device authorization cancelled".into())
         }
-        result = authorize(client, refresh_once) => result,
+        result = authorize(client, refresh_once, revoke) => result,
     }
 }
 
 async fn authorize(
     client: DeviceAuthorizationClient,
     refresh_once: bool,
+    revoke: bool,
 ) -> Result<(), Box<dyn Error>> {
     let pending = client.begin().await?;
     println!("Open {} on a trusted device.", pending.verification_uri());
@@ -50,6 +67,18 @@ async fn authorize(
         } else {
             println!("No refresh token issued. Authorize again when access expires.");
         }
+    }
+    if revoke {
+        let target = if grant.can_refresh() {
+            RevocationTarget::Both
+        } else {
+            RevocationTarget::AccessToken
+        };
+        let report = grant.revoke(target).await;
+        if report.access != Some(Ok(())) || report.refresh.is_some_and(|result| result.is_err()) {
+            return Err(format!("Local grant retired. Revocation incomplete: {report:?}").into());
+        }
+        println!("Local grant retired. Provider acknowledged revocation.");
     }
     Ok(())
 }

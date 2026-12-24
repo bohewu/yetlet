@@ -1,7 +1,7 @@
 //! RFC 9068 RS256 profile. Keys come only from the configured HTTPS endpoint.
 use super::{
-    Claims, InvalidConfiguration, InvalidToken, MAX_ID, OAuth2Error, Server, Unavailable, present,
-    valid,
+    ClaimObject, Claims, InvalidConfiguration, InvalidToken, MAX_ID, OAuth2Error, Server,
+    Unavailable, present, valid,
 };
 use ::oauth2::{
     http::{Request, StatusCode, header},
@@ -106,13 +106,15 @@ pub(super) async fn validate(
     policy.set_audience(&[&server.audience]);
     policy.leeway = 0;
     policy.validate_nbf = true;
-    let claims = decode::<JwtClaims>(token, &key, &policy)
+    let object = decode::<ClaimObject>(token, &key, &policy)
         .map_err(|_| InvalidToken)?
         .claims;
+    let claims = JwtClaims::deserialize(&object.0).map_err(|_| InvalidToken)?;
     if !valid(&claims.jti, MAX_ID) || claims.cnf.is_some() {
         return Err(InvalidToken);
     }
     Ok(Claims {
+        object,
         issuer: claims.iss,
         subject: claims.sub,
         audiences: match claims.aud {

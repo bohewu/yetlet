@@ -238,11 +238,23 @@ struct RefreshFixture {
     clock: Arc<ManualClock>,
 }
 
+fn credentials(grant: RefreshGrant) -> Credentials {
+    Credentials {
+        refresh: Some(grant),
+        access: None,
+    }
+}
+
 async fn refresh_fixture() -> RefreshFixture {
+    refresh_fixture_with_logout(None).await
+}
+
+async fn refresh_fixture_with_logout(target: Option<RevocationTarget>) -> RefreshFixture {
     let mut oidc = fixture();
     let clock = Arc::new(ManualClock(AtomicU64::new(1000)));
     let inner = Arc::get_mut(&mut oidc.0).unwrap();
     inner.refresh_enabled = true;
+    inner.revoke_on_logout = target;
     inner.sessions =
         SessionManager::with_clock(config().validate().unwrap().sessions, clock.clone());
     let binding = Binding {
@@ -251,7 +263,7 @@ async fn refresh_fixture() -> RefreshFixture {
     };
     let mut grant = grant_at(Instant::now());
     grant.due = Instant::now();
-    let refresh = Arc::new(AsyncMutex::new(Some(grant)));
+    let refresh = Arc::new(AsyncMutex::new(credentials(grant)));
     let captured = Arc::new(Mutex::new(None));
     let sink = captured.clone();
     let captures = Router::new()
@@ -276,6 +288,7 @@ async fn refresh_fixture() -> RefreshFixture {
         SessionState {
             pending: None,
             binding: Some(binding.clone()),
+            claims: Some(session_claims(binding.identity.subject())),
             refresh: Some(refresh.clone()),
             logout: None,
         },
@@ -336,10 +349,12 @@ async fn concurrent_requests_share_rotation_and_preserve_session_csrf_and_expiry
                 calls.fetch_add(1, Ordering::SeqCst);
                 entered.notify_one();
                 resume.notified().await;
-                grant.replace_from_response(
-                    &token_response(Some("rotated-fixture"), Some(60)),
-                    Instant::now(),
-                )
+                grant
+                    .replace_from_response(
+                        &token_response(Some("rotated-fixture"), Some(60)),
+                        Instant::now(),
+                    )
+                    .map(credentials)
             })
             .await
         })
@@ -357,7 +372,7 @@ async fn concurrent_requests_share_rotation_and_preserve_session_csrf_and_expiry
         tokio::spawn(async move {
             oidc.refresh_if_due(&session, &binding, move |grant| async move {
                 calls.fetch_add(1, Ordering::SeqCst);
-                Ok(grant)
+                Ok(credentials(grant))
             })
             .await
         })
@@ -369,7 +384,14 @@ async fn concurrent_requests_share_rotation_and_preserve_session_csrf_and_expiry
     assert!(second.await.unwrap().is_ok());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(
-        f.refresh.lock().await.as_ref().unwrap().token.secret(),
+        f.refresh
+            .lock()
+            .await
+            .refresh
+            .as_ref()
+            .unwrap()
+            .token
+            .secret(),
         "rotated-fixture"
     );
     assert_eq!(f.second.csrf_token().unwrap(), csrf);
@@ -377,12 +399,14 @@ async fn concurrent_requests_share_rotation_and_preserve_session_csrf_and_expiry
     assert_eq!(response.status(), StatusCode::OK);
     assert!(!response.headers().contains_key(header::SET_COOKIE));
     // A second renewal uses the replacement rather than the first token.
-    f.refresh.lock().await.as_mut().unwrap().due = Instant::now();
+    f.refresh.lock().await.refresh.as_mut().unwrap().due = Instant::now();
     assert!(
         f.oidc
             .refresh_if_due(&f.second, &f.binding, |grant| async move {
                 assert_eq!(grant.token.secret(), "rotated-fixture");
-                grant.replace_from_response(&token_response(None, Some(60)), Instant::now())
+                grant
+                    .replace_from_response(&token_response(None, Some(60)), Instant::now())
+                    .map(credentials)
             })
             .await
             .is_ok()
@@ -410,7 +434,7 @@ async fn cancelled_or_failed_refresh_never_reuses_the_consumed_credential() {
         tokio::spawn(async move {
             oidc.refresh_if_due(&session, &binding, move |_grant| async move {
                 entered.notify_one();
-                std::future::pending::<Result<RefreshGrant, OidcRequestError>>().await
+                std::future::pending::<Result<Credentials, OidcRequestError>>().await
             })
             .await
         })
@@ -420,7 +444,7 @@ async fn cancelled_or_failed_refresh_never_reuses_the_consumed_credential() {
         .unwrap();
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
-    assert!(f.refresh.lock().await.is_none());
+    assert!(f.refresh.lock().await.refresh.is_none());
     assert_eq!(
         f.oidc
             .refresh_if_due(&f.second, &f.binding, |_| async {
@@ -440,7 +464,7 @@ async fn cancelled_or_failed_refresh_never_reuses_the_consumed_credential() {
             .await,
         Err(OidcRequestError::Unavailable)
     );
-    assert!(f.refresh.lock().await.is_none());
+    assert!(f.refresh.lock().await.refresh.is_none());
     assert!(matches!(f.second.read(), Err(SessionError::Destroyed)));
     let response = request(&f.app, Method::GET, "/required", Some(&f.cookie), None, "").await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
@@ -474,11 +498,12 @@ async fn malformed_access_token_without_id_token_retires_authenticated_continuit
                         .provider
                         .validate_refresh_response(grant, &response, Instant::now(), 200)
                         .await
+                        .map(credentials)
                 })
                 .await,
             Err(OidcRequestError::Forbidden)
         );
-        assert!(f.refresh.lock().await.is_none());
+        assert!(f.refresh.lock().await.refresh.is_none());
         assert!(matches!(f.second.read(), Err(SessionError::Destroyed)));
         assert_eq!(
             request(&f.app, Method::GET, "/required", Some(&f.cookie), None, "")
@@ -491,8 +516,8 @@ async fn malformed_access_token_without_id_token_retires_authenticated_continuit
 
 #[tokio::test]
 async fn refresh_completion_cannot_resurrect_logged_out_or_expired_session() {
-    for expire in [false, true] {
-        let f = refresh_fixture().await;
+    for (expire, revoke) in [(false, false), (true, false), (false, true)] {
+        let f = refresh_fixture_with_logout(revoke.then_some(RevocationTarget::Both)).await;
         let entered = Arc::new(Notify::new());
         let resume = Arc::new(Notify::new());
         let task = {
@@ -507,10 +532,12 @@ async fn refresh_completion_cannot_resurrect_logged_out_or_expired_session() {
                 oidc.refresh_if_due(&session, &binding, move |grant| async move {
                     entered.notify_one();
                     resume.notified().await;
-                    grant.replace_from_response(
-                        &token_response(Some("late-fixture"), Some(60)),
-                        Instant::now(),
-                    )
+                    grant
+                        .replace_from_response(
+                            &token_response(Some("late-fixture"), Some(60)),
+                            Instant::now(),
+                        )
+                        .map(credentials)
                 })
                 .await
             })
@@ -523,21 +550,30 @@ async fn refresh_completion_cannot_resurrect_logged_out_or_expired_session() {
                 .0
                 .store(1000 + config().session_ttl_seconds, Ordering::SeqCst);
         } else {
-            let csrf = f.second.csrf_token().unwrap();
-            let response = request(
+            let form = format!("csrf={}", f.second.csrf_token().unwrap());
+            let logout = request(
                 &f.app,
                 Method::POST,
                 LOGOUT,
                 Some(&f.cookie),
                 Some(ORIGIN),
-                &format!("csrf={csrf}"),
-            )
-            .await;
-            assert_eq!(response.status(), StatusCode::SEE_OTHER);
+                &form,
+            );
+            if revoke {
+                tokio::pin!(logout);
+                assert!(futures::FutureExt::now_or_never(logout.as_mut()).is_none());
+                assert!(matches!(f.second.read(), Err(SessionError::Destroyed)));
+                resume.notify_one();
+                let result = logout.await;
+                assert_eq!(result.status(), StatusCode::BAD_GATEWAY);
+                assert!(body(result).await.contains("revocation incomplete"));
+            } else {
+                assert_eq!(logout.await.status(), StatusCode::SEE_OTHER);
+            }
         }
         resume.notify_one();
         assert_eq!(task.await.unwrap(), Err(OidcRequestError::Forbidden));
-        assert!(f.refresh.lock().await.is_none());
+        assert!(f.refresh.lock().await.refresh.is_none());
         assert!(matches!(
             f.oidc.check_binding(&f.second, &f.binding).await,
             Err(OidcRequestError::Forbidden)

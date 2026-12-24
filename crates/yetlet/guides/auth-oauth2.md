@@ -1,6 +1,41 @@
-# OAuth 2.0 device authorization, service clients and protected APIs
+# OAuth 2.0 authorization code, device clients, services and protected APIs
 
-**Source checkout only (YT-319).** Enable `auth-oauth2` for native `yetlet::auth::oauth2`. A device client asks a user to approve access, a confidential service uses Client Credentials, and a resource server authenticates Bearer tokens on selected Axum routes. These roles work independently of OIDC, HTML and Session. For interactive sign-in, see the [OIDC guide](auth-oidc.md). This checkout leaves the published reader edition unchanged.
+**Source checkout only (YT-319).** Enable `auth-oauth2` for native `yetlet::auth::oauth2`. Choose Authorization Code with PKCE when a native application can launch a browser, device authorization when it cannot, or Client Credentials for a confidential service. A resource server validates Bearer tokens on selected Axum routes. These roles work independently of OIDC, HTML and Session. For interactive sign-in, see the [OIDC guide](auth-oidc.md). This checkout leaves the published reader edition unchanged.
+
+## Authorize a native application in a browser
+
+Register a public native client with S256 PKCE and the loopback redirect `http://127.0.0.1/callback`. The provider must allow the port to vary. For IPv6 register `http://[::1]/callback` and add `--ipv6`. The [Code CLI](../examples/auth_oauth2_code.rs) binds an ephemeral port before opening the browser. It sends the same exact redirect URI at authorization and exchange. Keep client secrets out of native installations.
+
+Save the following as `code.json` with your trusted registration settings. Configure `expected_issuer` to match the provider's exact authorization response `iss`. Omit it only for a provider that omits `iss`. An unexpected issuer fails the check. The optional `revocation_endpoint` makes this example retire and revoke its retained credentials before normal exit.
+
+```json
+{
+  "authorization_endpoint": "https://identity.example/authorize",
+  "token_endpoint": "https://identity.example/token",
+  "revocation_endpoint": "https://identity.example/revoke",
+  "expected_issuer": "https://identity.example",
+  "client_id": "report-desktop",
+  "scopes": ["reports.read"]
+}
+```
+
+```sh
+cargo run --locked -p yetlet --no-default-features --features auth-oauth2 --example auth_oauth2_code -- code.json --timeout-seconds 180
+```
+
+The default opener is `xdg-open`. Pass `--browser /path/to/trusted-opener` to select a program that accepts a single URL argument without a shell. Protect the browser history and process arguments. Keep the authorization URL, callback query, verifier, codes and tokens out of logs. Review the provider and requested access in the browser. Denial ends the flow without exchange. Ctrl-C cancels locally. The listener closes on cancellation, timeout (1–300 seconds) or receipt of a matching callback, before code exchange.
+
+Set `scopes` to the provider's allowed values, including any required offline scope for renewal. Duplicate values are removed in order. The CLI adds no `openid` scope, requires no ID token and creates no authenticated session. Add `--refresh-once` to retain an optional refresh credential and exchange it once without asking for more scopes. This flag controls `refresh_enabled` in the example. A provider can grant access without issuing a refresh token. Failed or cancelled Code renewal retires both credentials.
+
+An access grant alone gives no verified claims. Use `grant.access_token()` while available, observing `access_token_expires_at()`, only for an intended API that checks the token against its own [validation profile](#choose-the-api-validation-profile). The requested scopes, actual grant and application requirements can differ. The CLI makes no API request. The [service example](../examples/auth_oauth2.rs) demonstrates the resource boundary and a local policy.
+
+### Use a fixed registered callback
+
+For an application that owns its callback route, construct `AuthorizationCodeClient::new(config, redirect_uri, secrets).await?` with the exact registered HTTPS URL or an explicit HTTP loopback IP and port. Use a fixed path without query or fragment. A public registration omits both secret reference and authentication method. A confidential server supplies `client_secret_ref` through its configured `SecretProvider` and selects `client_secret_basic` (the default with a secret) or `client_secret_post`. Keep this registration and the original client instance for the entire flow.
+
+1. Call `client.begin()?` on user action. Bind `start.state()` to the initiating browser session and store `start.into_transaction()` once on the server with its original five-minute expiry. Obtain the redirect from `start.authorization_url()` before consuming the start.
+2. On the registered route, strictly parse the bounded callback query, rejecting duplicates and malformed encoding. Check the browser binding and take the matching transaction once. Build `AuthorizationCodeCallback` from `state`, optional `iss` and exactly one of `code` or `error`.
+3. Call `client.finish(transaction, callback).await?` once. The SDK checks ownership, state, deadline and issuer, then uses the original S256 verifier and registration to exchange a successful code. Start a fresh flow after failure. Never take an endpoint, client registration or redirect URI from callback fields.
 
 ## Authorize a device from a CLI
 
@@ -23,7 +58,7 @@ cargo run --locked -p yetlet --no-default-features --features auth-oauth2 --exam
 
 Open the displayed URI yourself on a trusted device. Check the provider's domain, enter the user code from your own terminal and review the requested access before approving. Keep the instructions private. The CLI opens no browser and prints no device or token credentials. It exits after approval, denial or expiry. Press Ctrl-C to cancel local polling.
 
-To try renewal, enable refresh for the registration and include any provider-required offline scope (for example, `offline_access`) in `scopes`. Run the same command with `--refresh-once` after `device.json`. This flag controls `refresh_enabled` in the example. With the flag, the CLI exchanges an issued refresh token once immediately after approval. If the provider issues none, authorization still succeeds. Without the flag, the client discards any refresh token. Grants live in memory only and the example drops them on exit.
+To try renewal, enable refresh for the registration and include any provider-required offline scope (for example, `offline_access`) in `scopes`. Run the same command with `--refresh-once` after `device.json`. This flag controls `refresh_enabled` in the example. With the flag, the CLI exchanges an issued refresh token once immediately after approval. If the provider issues none, authorization still succeeds. Without the flag, the client discards any refresh token. Grants live in memory only. Set `YT_OAUTH_DEVICE_REVOCATION_ENDPOINT` to the trusted registration’s HTTPS revocation endpoint to request revocation on normal completion. Otherwise the CLI simply drops the grant.
 
 Public clients omit `client_secret_ref` and `client_auth`. Only for a confidential deployment that can protect a secret, add a `client_secret_ref` name to trusted settings and supply its value through `YT_OAUTH_CLIENT_SECRET`. The default `auto` selects Basic. Set `client_auth` to `client_secret_post` if required by the registration. Never ship a shared secret in a distributed CLI. Optional `provider_ca_pem` adds a trusted CA certificate.
 
@@ -35,7 +70,7 @@ Check the returned `DeviceGrant` deadline with `expires_at()`. Use `secret()` on
 
 ## Run a service request
 
-The [example](../examples/auth_oauth2.rs) combines both roles for one request. It calls the configured provider over HTTPS, then sends the credential to a fixed in-process Axum route using Tower. It opens no API listener and prints only the HTTP status.
+The [example](../examples/auth_oauth2.rs) combines both roles for one request. It calls the configured provider over HTTPS, then sends the credential to a fixed in-process Axum route using Tower. It opens no API listener and prints the HTTP status. To request revocation after the call, add `revocation_endpoint = "https://identity.example/revoke"` **before** the first table in `base.toml`. The example then also reports the revocation outcome.
 
 Use a confidential service registration allowed to request `reports.read` for the reports audience. Configure the provider to issue that audience for this grant. Replace the example URLs, issuer, identifiers and expected service subject with your registration. Store these settings in `base.toml` alongside an empty `development.toml` overlay.
 
@@ -67,7 +102,7 @@ Supply `YT_OAUTH_CLIENT_SECRET` from a protected secret source. The example uses
 YT_OAUTH_APP_ENVIRONMENT=Development cargo run --locked -p yetlet --no-default-features --features auth-oauth2,config --example auth_oauth2 -- /path/to/settings
 ```
 
-An enabled assignment with matching client, subject and scope returns 200. Set `enabled = false` and repeat with a valid grant to see the application deny access with 403. The policy is a startup snapshot in this example. Recheck live assignments and resource permissions on every operation when they can change.
+An enabled assignment with matching client, verified `sub` and `reports.read` returns 200. To require a custom string attribute as well, add `department = "finance"` to `[policy]`. An absent, mistyped or different department then returns 403. Set `enabled = false` and repeat with a valid grant to see the application deny access with 403. The policy is a startup snapshot in this example. Recheck live assignments and resource permissions on every operation when they can change.
 
 ## Choose the API validation profile
 
@@ -95,6 +130,14 @@ Call `ClientCredentials::new(config, secrets).await?` at setup, then `client.acq
 
 A usable response requires a Bearer access token and positive `expires_in`. The returned `ServiceAccessToken` has a monotonic `expires_at()` measured from the start of the grant request. The application owns caching and reacquisition. Expose `secret()` only to build the sensitive Authorization header for the intended API. For network calls enforce HTTPS, a trusted destination and no credential forwarding across redirects. Keep credentials, headers and token responses out of logs, browser state and error bodies.
 
+## Retire a grant and request revocation
+
+For service and device registrations, `new_with_revocation(config, secrets, Some(endpoint)).await?` binds the trusted HTTPS endpoint at startup. The original `new` constructors leave revocation disabled. Code clients take the endpoint in `AuthorizationCodeConfig`. Keep endpoint settings under the same control as the registration. No revoke call accepts an arbitrary URL or credential.
+
+Use `grant.revoke(RevocationTarget::Both).await` to request refresh and access revocation, in that order. Import `RevocationTarget` from `yetlet::auth`. The examples select `AccessToken` when they hold only access. Choosing `RefreshToken` alone also consumes the entire local grant. Dropping a grant without calling `revoke` performs no network request. Application copies remain the application's responsibility.
+
+Check `report.refresh` and `report.access` independently. An unrequested kind is `None`. A requested kind returns `Some(Ok(()))` for provider acknowledgement, including an already-invalid token, or a redacted error (`MissingToken`, `NotConfigured`, `Rejected` or `Unavailable`). Failure of the first request still permits the second. Cancellation retires local ownership and can leave remote outcomes unknown. There is no automatic retry. Acknowledgement does not establish provider logout or revocation of related credentials.
+
 ## Protect selected routes
 
 Build `ResourceServer::new(config, secrets).await?` once. Apply `api.protect(routes)` to already registered private routes and merge public routes separately. The gate also covers handlers without extractors. Only a single Authorization Bearer header is accepted, with a token of at most 16 KiB. Cookies, form fields and query parameters cannot authenticate an API request.
@@ -106,5 +149,7 @@ Build `ResourceServer::new(config, secrets).await?` once. Apply `api.protect(rou
 | Authenticated caller denied by the example policy | 403 |
 
 The `VerifiedAccessToken` extractor supplies a verified Principal, client ID, scopes and expiry. The [Auth](auth.md) identity uses the verified issuer and subject with authentication name `oauth2` and no tenant. Application code decides account admission, scope requirements and current resource permissions. For other native integrations, `api.validate(token).await` checks the credential directly. The caller then owns request parsing and enforcement.
+
+Read `token.claims()` only after successful validation. Its `source()` identifies `OAuth2Jwt` or `OAuth2Introspection`. The example checks `claims.get("sub")` and, when configured, `claims.get_as::<String>("department")`. Typed access distinguishes a missing claim (`Ok(None)`) from an incompatible value (`Err`). Provider attributes can be sensitive. Select only necessary fields, keep them out of logs and client state, and apply local authorization independently. Custom attributes never install roles or a tenant on the Principal.
 
 Authorization server operation, additional grants, automatic token forwarding and production qualification are outside this slice. For the service and resource server profiles, see the [YT-319 design](../../../docs/YT-319-OIDC-OAUTH2-DESIGN.md).

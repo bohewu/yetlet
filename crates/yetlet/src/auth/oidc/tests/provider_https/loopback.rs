@@ -49,15 +49,28 @@ async fn one_shot_public_par_pkce_and_verified_rotation() {
     let signing = key();
     let (server, mut config) = public(&signing).await;
     config.refresh_enabled = true;
-    let client = NativeLoopbackClient::new(config).unwrap();
+    let client = NativeLoopbackClient::new_with_options(
+        config,
+        OidcOptions {
+            scopes: vec![
+                "openid".into(),
+                "profile".into(),
+                "profile".into(),
+                "offline_access".into(),
+            ],
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let pending = client.begin(WINDOW).await.unwrap();
     let url = Url::parse(pending.authorization_url()).unwrap();
     assert!(url.query_pairs().any(|(key, _)| key == "request_uri"));
     let fields = server.data.lock().unwrap().forms[0].1.clone();
     assert_eq!(fields["code_challenge_method"], "S256");
-    assert_eq!(fields["scope"], "openid offline_access");
+    assert_eq!(fields["scope"], "openid profile offline_access");
     assert_eq!(fields["prompt"], "consent");
     let mut claims = claims(&server, &fields);
+    claims["tier"] = json!(1);
     let initial = token(&signing, claims.clone());
     server.data.lock().unwrap().token = initial.clone();
     let url = callback(&server, &fields);
@@ -119,6 +132,7 @@ async fn one_shot_public_par_pkce_and_verified_rotation() {
     assert!(login.can_refresh());
     assert!(login.access_token() == initial["access_token"].as_str());
     assert!(login.access_token_expires_at() > Instant::now());
+    claims["tier"] = json!(2);
     let rotated = token(&signing, claims.clone());
     server.data.lock().unwrap().token = rotated.clone();
     login.refresh().await.unwrap();
@@ -129,6 +143,8 @@ async fn one_shot_public_par_pkce_and_verified_rotation() {
     server.data.lock().unwrap().token = omitted.clone();
     login.refresh().await.unwrap();
     assert!(login.access_token() == omitted["access_token"].as_str());
+    assert_eq!(login.claims().id_token().get("tier").unwrap(), 1);
+    assert!(login.claims().user_info().is_none());
     claims["sub"] = json!("different-user");
     server.data.lock().unwrap().token = token(&signing, claims);
     assert_eq!(login.refresh().await, Err(OidcRequestError::Forbidden));
@@ -242,6 +258,12 @@ async fn registration_policy_expiry_and_cancellation_close_the_port() {
         }
         closed(&url).await;
     }
+    server.data.lock().unwrap().par["expires_in"] = json!(1);
+    let pending = client.begin(WINDOW).await.unwrap();
+    let fields = server.data.lock().unwrap().forms.last().unwrap().1.clone();
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    closed(&callback(&server, &fields)).await;
+    assert!(pending.finish().await.is_err());
     server.data.lock().unwrap().par["expires_in"] = json!(0);
     assert!(client.begin(WINDOW).await.is_err());
     server.data.lock().unwrap().metadata["token_endpoint_auth_methods_supported"] =
@@ -250,5 +272,117 @@ async fn registration_policy_expiry_and_cancellation_close_the_port() {
         client.begin(WINDOW).await,
         Err(OidcRequestError::Misconfigured)
     ));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn public_login_revokes_only_current_credentials_after_refresh() {
+    let signing = key();
+    let (server, mut config) = public(&signing).await;
+    config.refresh_enabled = true;
+    {
+        let mut data = server.data.lock().unwrap();
+        data.metadata["revocation_endpoint_auth_methods_supported"] = json!(["none"]);
+        data.user_info = json!({"sub":"local-user", "region":"east"}).to_string();
+    }
+    let client = NativeLoopbackClient::new_with_options(
+        config,
+        OidcOptions {
+            user_info: true,
+            revocation_enabled: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let pending = client.begin(WINDOW).await.unwrap();
+    let fields = server.data.lock().unwrap().forms[0].1.clone();
+    let claims = claims(&server, &fields);
+    server.data.lock().unwrap().token = token(&signing, claims.clone());
+    let url = callback(&server, &fields);
+    let (login, reply) = tokio::join!(pending.finish(), browser().get(url.clone()).send());
+    assert_eq!(reply.unwrap().status(), StatusCode::OK);
+    let mut login = login.unwrap();
+    closed(&url).await;
+    assert_eq!(
+        login.claims().user_info().unwrap().get("region").unwrap(),
+        "east"
+    );
+    let rotated = token(&signing, claims);
+    server.data.lock().unwrap().token = rotated.clone();
+    login.refresh().await.unwrap();
+    let report = login.revoke(RevocationTarget::Both).await;
+    assert_eq!(report.refresh, Some(Ok(())));
+    assert_eq!(report.access, Some(Ok(())));
+    {
+        let data = server.data.lock().unwrap();
+        assert_eq!(data.user_info_reads, 1);
+        assert_eq!(data.forms.len(), 5);
+        for ((basic, form), hint) in data.forms[3..]
+            .iter()
+            .zip(["refresh_token", "access_token"])
+        {
+            assert!(!basic && !form.contains_key("client_secret"));
+            assert_eq!(form["client_id"], "native");
+            assert_eq!(form["token_type_hint"], hint);
+            assert!(form["token"] == rotated[hint]);
+        }
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn returned_scopes_gate_user_info_and_refresh_installation() {
+    let signing = key();
+    let (server, mut config) = public(&signing).await;
+    config.refresh_enabled = true;
+    server.data.lock().unwrap().user_info = json!({"sub":"local-user"}).to_string();
+    let client = NativeLoopbackClient::new_with_options(
+        config,
+        OidcOptions {
+            user_info: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let repeated = "x".repeat(8192);
+    for invalid in [
+        json!("openid bad\\scope"),
+        json!(format!("{repeated} {repeated}")),
+        Value::Null,
+    ] {
+        for reject_initial in [true, false] {
+            let pending = client.begin(WINDOW).await.unwrap();
+            let fields = server.data.lock().unwrap().forms.last().unwrap().1.clone();
+            let claims = claims(&server, &fields);
+            let mut response = token(&signing, claims.clone());
+            response["scope"] = if reject_initial {
+                invalid.clone()
+            } else {
+                json!("openid offline_access")
+            };
+            server.data.lock().unwrap().token = response;
+            let before = server.data.lock().unwrap().user_info_reads;
+            let url = callback(&server, &fields);
+            let (result, reply) = tokio::join!(pending.finish(), browser().get(url.clone()).send());
+            assert_eq!(reply.unwrap().status(), StatusCode::OK);
+            closed(&url).await;
+            if reject_initial {
+                assert!(matches!(result, Err(OidcRequestError::InvalidRequest)));
+                assert_eq!(server.data.lock().unwrap().user_info_reads, before);
+                continue;
+            }
+            let mut login = result.unwrap();
+            assert_eq!(server.data.lock().unwrap().user_info_reads, before + 1);
+            let mut renewal = token(&signing, claims);
+            renewal["scope"] = json!("openid");
+            server.data.lock().unwrap().token = renewal.clone();
+            login.refresh().await.unwrap();
+            assert!(login.can_refresh() && login.access_token().is_some());
+            renewal["scope"] = invalid.clone();
+            server.data.lock().unwrap().token = renewal;
+            assert_eq!(login.refresh().await, Err(OidcRequestError::Forbidden));
+            assert!(!login.can_refresh() && login.access_token().is_none());
+        }
+    }
     server.stop().await;
 }

@@ -54,6 +54,9 @@ fn fixture_config(config: OidcConfig, mapper: Option<Arc<dyn AccountMapper>>) ->
         Registration::confidential(
             validated.provider,
             ClientSecret::new(CsrfToken::new_random().secret().clone()),
+            OidcOptions::default()
+                .normalize(config.refresh_enabled)
+                .unwrap(),
         )
         .unwrap(),
         NativeHttp::new(None).unwrap(),
@@ -78,6 +81,7 @@ fn fixture_config(config: OidcConfig, mapper: Option<Arc<dyn AccountMapper>>) ->
         sessions: SessionManager::new(validated.sessions),
         mapper,
         refresh_enabled: config.refresh_enabled,
+        revoke_on_logout: None,
     }))
 }
 fn fixture() -> Oidc {
@@ -85,6 +89,17 @@ fn fixture() -> Oidc {
         "subject-1".into(),
         Account::new("operator", None).unwrap(),
     )]))))
+}
+
+fn session_claims(subject: &str) -> OidcClaims {
+    OidcClaims {
+        id_token: VerifiedClaims::from_verified_object(
+            ClaimSource::OidcIdToken,
+            serde_json::Map::from_iter([("sub".into(), subject.into())]),
+        )
+        .unwrap(),
+        user_info: None,
+    }
 }
 
 fn identity() -> VerifiedIdentity {
@@ -485,6 +500,7 @@ async fn expired_and_mismatched_issuer_callbacks_never_exchange() {
             SessionState {
                 pending: Some(Arc::new(Mutex::new(Some(pending)))),
                 binding: None,
+                claims: None,
                 refresh: None,
                 logout: None,
             },
@@ -531,6 +547,10 @@ async fn protected_identity_and_account_recheck_deny_after_revocation_or_remap()
                             assert_eq!(identity.principal().subject(), "subject-1");
                             assert_eq!(identity.principal().tenant(), Some("tenant-1"));
                             assert_eq!(mapped.id(), "operator");
+                            assert_eq!(
+                                session.claims().id_token().get("sub").unwrap(),
+                                "subject-1"
+                            );
                             *capture.lock().unwrap() = Some(session);
                             "captured"
                         }
@@ -542,6 +562,7 @@ async fn protected_identity_and_account_recheck_deny_after_revocation_or_remap()
         &oidc,
         SessionState {
             pending: None,
+            claims: Some(session_claims("subject-1")),
             binding: Some(Binding {
                 identity: identity(),
                 account: Some(account.clone()),
@@ -643,6 +664,7 @@ async fn retirement_during_async_account_recheck_denies() {
         &oidc,
         SessionState {
             pending: None,
+            claims: Some(session_claims("subject-1")),
             binding: Some(Binding {
                 identity: identity(),
                 account: Some(account),
@@ -700,6 +722,7 @@ async fn identity_only_exposes_verified_principal_without_local_authority() {
         &oidc,
         SessionState {
             pending: None,
+            claims: Some(session_claims("operator")),
             binding: Some(Binding {
                 identity: VerifiedIdentity {
                     issuer: "https://idp.example/".into(),
