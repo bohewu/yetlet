@@ -190,6 +190,27 @@ SQLite process-restart qualification confirmed stable UTC occurrence IDs and
 preserved existing work when replaying its application-owned checkpoint.
 More schedule forms and publication remain separate.
 
+### YT-330 — Read-only Jobs Dashboard
+
+Plan an opt-in dashboard with the host application's authentication. Enforce
+application or tenant scope on the server for each list, aggregate and Job ID
+request. Use one minimal projection and bounded pagination contract for
+SQLite and PostgreSQL. Omit raw payloads, results and stack traces by default.
+Qualify pagination, aggregate consistency and cross-scope denial on both
+stores. The first slice is read-only. Any future operator action needs its
+own authorization, application policy and audit contract.
+
+### YT-331 — Persistent Job Retry
+
+Define a durable retry contract that applications enable per job kind. The
+handler or application classifies retryable failures and decides whether
+repeating business effects is safe. Persist attempt counts and the next
+eligible time under the same Job ID. Settlement and retry scheduling require a
+current lease and its matching generation. Qualify delayed retry, retry exhaustion,
+restart, competing workers and stale settlement rejection on SQLite and
+PostgreSQL. The first slice is the contract. Manual retry requires a separate
+authorization, re-execution policy and audit decision.
+
 ## M28 — Composable Application and Multi-Host Research
 
 **The original M28 research preceded the released feature-first SDK.** The
