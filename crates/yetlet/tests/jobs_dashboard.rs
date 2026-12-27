@@ -145,11 +145,15 @@ async fn contract(a: Grant, b: Grant, missing: Grant, incompatible: Grant) {
     );
 
     let html = request(Some(&a), "GET", "/jobs?limit=2", 200).await;
-    assert!(html.contains("<table>") && html.contains("1 pending") && html.contains("alpha"));
+    assert!(
+        html.contains(r#"<table role="table">"#)
+            && html.contains("<dt>Pending</dt><dd>1</dd>")
+            && html.contains("alpha")
+    );
     assert!(!html.contains("beta"));
     assert!(html.contains(r#"href="?after=A&amp;limit=2""#));
     let last = request(Some(&a), "GET", "/jobs?after=A&limit=2", 200).await;
-    assert!(last.contains("<td>z</td>") && !last.contains("Next page"));
+    assert!(last.contains(">Job ID</span>z</td>") && !last.contains("Next page"));
     let empty = request(Some(&a), "GET", "/jobs?after=z", 200).await;
     assert!(empty.contains("No jobs on this page."));
 }

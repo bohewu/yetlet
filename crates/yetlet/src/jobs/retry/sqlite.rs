@@ -14,6 +14,10 @@ pub struct SqliteStore {
 impl SqliteStore {
     /// Initialize a fresh file or reopen an exact v2 layout. No migration.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
+        Self::connection(path.as_ref(), false).map(|db| Self { db })
+    }
+
+    pub(in crate::jobs) fn connection(path: &Path, read_only: bool) -> Result<Connection, Error> {
         let table = format!(
             "CREATE TABLE jobs (
             id TEXT PRIMARY KEY,
@@ -31,8 +35,7 @@ impl SqliteStore {
         ) STRICT, WITHOUT ROWID"
         );
         let ready = "CREATE INDEX jobs_ready ON jobs(due,id) WHERE state IN ('pending','waiting','claimed')";
-        let db = Database::open_layout(path.as_ref(), false, 2, &table, ready)?;
-        Ok(Self { db })
+        Database::open_layout(path, read_only, 2, &table, ready)
     }
 }
 

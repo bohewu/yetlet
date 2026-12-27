@@ -70,8 +70,22 @@ impl PostgresStore {
         T::Stream: Send,
         <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
     {
-        let (db, table) = Database::open_layout(dsn, schema, tls, false, V2)?;
-        Ok(Self { db, table })
+        Self::connection(dsn, schema, tls, false).map(|(db, table)| Self { db, table })
+    }
+
+    pub(in crate::jobs) fn connection<T>(
+        dsn: &str,
+        schema: &str,
+        tls: T,
+        read_only: bool,
+    ) -> Result<(Client, String), Error>
+    where
+        T: MakeTlsConnect<Socket> + 'static + Send,
+        T::TlsConnect: Send,
+        T::Stream: Send,
+        <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+    {
+        Database::open_layout(dsn, schema, tls, read_only, V2)
     }
 
     fn begin(&mut self) -> Result<Write<'_>, Error> {

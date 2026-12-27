@@ -213,6 +213,23 @@ passed on SQLite and PostgreSQL, covering process restart, delay,
 exhaustion, competing workers, stale settlement and v1 isolation.
 Manual replay policy, migration and publication remain separate.
 
+### YT-332 — Jobs Dashboard v2
+
+Extend the [read-only checkout dashboard](../crates/yetlet/guides/jobs.md#retry-enabled-stores)
+to observe persistent retry stores from YT-331. The host chooses one explicit
+v1 or v2 store for each authorized scope. Preserve the YT-330 v1 JSON shapes
+and schema validation. The v2 projection adds committed attempts, the saved
+limit, next retry time and terminal exhaustion. Count waiting jobs and show
+exhausted jobs as a subset of failed jobs. Keep the dashboard read-only with
+the same minimal projection and host-owned authorization.
+
+Local [checkout qualification](../crates/yetlet/guides/jobs.md#dashboard-v2-checkout-qualification)
+covered both formats on SQLite and isolated PostgreSQL 17, 18 and 19, plus
+loopback HTTP and Core/Browser feature isolation. Responsive styles and
+semantic markup were checked in source. Rendered desktop and narrow browser
+checks with JavaScript disabled, including keyboard pagination, remain open.
+Publication and operator actions remain separate.
+
 ## M28 — Composable Application and Multi-Host Research
 
 **The original M28 research preceded the released feature-first SDK.** The

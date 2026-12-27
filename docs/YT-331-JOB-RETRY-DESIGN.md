@@ -79,10 +79,10 @@ claimed rows have an expiry. Terminal rows retain their final generation.
 Start with a fresh dedicated v2 SQLite file or PostgreSQL schema accepting
 only retry-enabled kinds. Check the SQLite version and layout or PostgreSQL
 schema and table markers and layout on open. Reject mismatches in both
-directions. Existing readers, including the read-only dashboard, must report
-v2 as incompatible until separately qualified. Keep each ID routed to its
-original store. Leave v1 jobs and nonparticipating kinds on their current
-path, including expiry recovery without a retry cap.
+directions. The v1 dashboard grants reject a v2 store. Explicit retry grants
+are tracked separately in [YT-332](ROADMAP.md#yt-332--jobs-dashboard-v2).
+Keep each ID routed to its original store. Leave v1 jobs and nonparticipating
+kinds on their current path, including expiry recovery without a retry cap.
 
 Use a separate optional store and handler extension. Preserve existing
 [`JobStore`](../crates/yetlet/src/jobs/mod.rs) implementations, `Status`,

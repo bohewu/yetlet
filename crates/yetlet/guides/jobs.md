@@ -293,10 +293,10 @@ future. Persistent job retry commits scheduling decisions to the store and
 uses no Tokio runtime. If an application combines them, account for the
 external calls possible within each persisted attempt.
 
-Keep existing jobs on their v1 stores. The two formats reject each other,
-including when the v1 Jobs Dashboard opens a v2 store. Retry uses a separate
-contract from v1 daily scheduling. Migration and manual replay are outside
-this checkout scope.
+Keep existing jobs on their v1 stores. The adapters validate their selected
+format. To observe a v2 store, choose an explicit [retry grant](#retry-enabled-stores).
+Retry uses a separate contract from v1 daily scheduling. Migration and manual
+replay are outside this checkout scope.
 
 ## Daily recurring schedules
 
@@ -373,10 +373,10 @@ These checks used a controlled clock and a local database file.
 
 This native feature is available in the source checkout. Enable
 `jobs-dashboard` and the selected `jobs-sqlite` or `jobs-postgres` feature.
-Mount it over v1 jobs stores. Dashboard grants reject retry-enabled v2 stores.
 An Axum 0.8 host mounts the dashboard with `Router::new().nest("/jobs", router())`.
 The HTML page is `GET /jobs` (no trailing slash). The JSON routes are
 `GET /jobs/api/jobs`, `GET /jobs/api/counts` and `GET /jobs/api/jobs/{id}`.
+The page loads its same-origin stylesheet from `GET /jobs/dashboard.css`.
 
 The application authenticates the principal and authorizes one application
 or tenant scope on every request before inserting a clone of a server-owned
@@ -423,33 +423,95 @@ fn jobs_routes(scope: String, grant: Grant) -> Router {
 ```
 
 Create a grant at startup with `Grant::sqlite(path)` or
-`Grant::postgres(dsn, schema, tls)`. The dashboard opens read-only connections
-to existing stores inside blocking work. For PostgreSQL, use a limited
-reader role, a TLS connector that verifies the server and connection and
-statement timeouts. The application controls request concurrency.
+`Grant::postgres(dsn, schema, tls)` for a v1 store. For v2, see
+[retry-enabled stores](#retry-enabled-stores). Each grant checks its selected
+store format when reading. A missing or incompatible store returns `503`.
+The dashboard opens read-only connections to existing stores inside blocking
+work. For PostgreSQL, use a limited reader role, a TLS connector that verifies
+the server, and connection and statement timeouts. The application controls
+request concurrency.
 
 Dashboard responses set `Cache-Control: private, no-store`. A request without
 a grant gets `403`. A valid ID absent from the authorized store gets `404`,
-including an ID that exists only in another scope. The dashboard projects
-only ID, kind and state. Keep sensitive data out of IDs and kinds. Raw
-payloads, results and stack traces are excluded.
+including an ID that exists only in another scope. Keep sensitive data out of
+IDs and kinds. The dashboard withholds raw payloads, results, stack traces,
+internal store identity and lease data. The routes provide read access only.
 
 Pages accept `limit` from 1 through 100 (default 25) and an exclusive `after`
-Job ID cursor in bytewise ID order. Use the JSON response's `next_after`
-to advance when present. Aggregates count the four stored states. Pages and
-counts are live observations and can reflect different points in time.
+Job ID cursor in bytewise ID order. The list response contains `jobs` and
+`next_after`. Use `next_after` as the next request's cursor or stop when it is
+`null`. Pages and counts are live observations and can reflect different
+points in time. The server-rendered summary, table and pagination work with
+JavaScript disabled.
+
+The v1 list items and ID lookup contain `id`, `kind` and `state`. The
+`state` string is `pending`, `claimed`, `succeeded` or `failed`. The v1
+counts response uses those four state names as keys.
+
+### Retry-enabled stores
+
+In the source checkout, also enable `jobs-retry` and construct
+`Grant::sqlite_retry(path)` or `Grant::postgres_retry(dsn, schema, tls)` for
+the corresponding initialized v2 store. Use the same routes and authorization
+middleware. The server's choice of grant selects the store and response shape
+for that scope.
+
+The v2 list items and ID lookup retain `id`, `kind` and `state`, including
+`waiting` for a scheduled retry. Each item also contains a `retry` object.
+
+| Field | Meaning |
+| --- | --- |
+| `attempts` | Committed attempts so far, including the initial claim and any recovery that claimed the job again. |
+| `max_attempts` | Attempt limit saved at submission. |
+| `next_retry_at_ms` | The persisted retry time in Unix UTC milliseconds for `waiting`. This field is `null` in other states. |
+| `exhausted` | `true` when the stored state is `failed` and all attempts were consumed. |
+
+Exhaustion describes the attempt budget. It does not identify the cause or
+retry classification of the last failure. A successful or still claimed job
+at the limit is outside this subset. The v2 counts response adds `waiting`
+and `exhausted` to the v1 keys. `failed` remains the total number of failed
+jobs, including every exhausted job.
+The v2 page shows attempts against the saved limit and the next retry time
+in UTC. Its summary labels exhaustion as a subset of failures.
 
 ### Dashboard checkout qualification
 
-On Ubuntu 26.04.1 x86_64, the scoped tests passed on SQLite and on fresh,
-isolated databases running PostgreSQL 17.12, 18.7 and 19.0. They covered
-paging, counts, same-ID jobs in two scopes, cross-scope denial, payload
-withholding, cache headers and HTTP
+The YT-330 v1 checkpoint used Ubuntu 26.04.1 x86_64. Its scoped tests passed
+on SQLite and on fresh, isolated databases running PostgreSQL 17.12, 18.7
+and 19.0. They covered paging, counts, same-ID jobs in two scopes,
+cross-scope denial, payload withholding, cache headers and HTTP
 `400`, `403`, `404`, `405` and `503` responses. Chrome 159.0.8154.112
 with JavaScript disabled rendered the HTML at 1280 and 390 pixels. Tab and
 Enter activated Next page, and long IDs wrapped at 390 pixels. The HTML
 response carried the default CSP header. This browser run verified the
 declaration only.
+
+### Dashboard v2 checkout qualification
+
+The checkout was based on `c941d3e38acc76a71e6b7c6d656b04331e7abc52`. Its
+141-file SDK source and test manifest retained SHA-256
+`168798cfd9ea86807f0f91fd21a88a7311d0e13575220a373d7f8c9b4c9a0672`
+before and after qualification.
+
+On Ubuntu 26.04.1 LTS x86_64 with Rust 1.99, 11 focused native tests passed,
+including v1 and v2 dashboard tests on SQLite 3.54.1. Five PostgreSQL tests
+passed per isolated server version on 17.12, 18.7 and 19.0. They exercised
+both dashboard formats, lease recovery with application data in the same
+database, typed Settings and retry after restart. The dashboard tests covered
+version mismatches, authorization and response projection, including payload
+and internal identity withholding. Successful HTML and stylesheet responses
+carried the default CSP header. A separate database reader role and TLS were
+outside the loopback PostgreSQL test scope.
+
+Native checks passed with each dashboard adapter, both with and without
+`jobs-retry`. Default Core and default Browser Wasm checks and dependency
+trees kept dashboard and job storage dependencies out of both builds.
+
+A standalone synthetic loopback fixture served both formats, the same-origin
+stylesheet, scoped counts and first and next pages with 25 and 11 records.
+Default CSP headers were observed on HTTP responses. Responsive styles and
+semantic markup were checked in source. Browser rendering, reflow, keyboard
+interaction and active CSP enforcement remain unverified for this version.
 
 ## Checkout qualification
 

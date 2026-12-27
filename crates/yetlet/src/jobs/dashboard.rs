@@ -2,7 +2,9 @@
 //! native storage adapter. Nest [router] behind host authentication and insert
 //! a [Grant] into request extensions only after authorizing this request.
 //!
-//! Each grant covers an entire initialized v1 store. Use a separate SQLite
+//! Each grant covers an entire initialized store. The ordinary constructors
+//! require v1. With `jobs-retry`, the separate retry constructors require v2.
+//! Neither path creates or migrates storage. Use a separate SQLite
 //! file or PostgreSQL schema per application or tenant. Never resolve a grant
 //! from untrusted headers, query parameters or job IDs. Only put public
 //! metadata in identifiers and kinds. The host owns access policy, credentials,
@@ -12,7 +14,7 @@ use super::JobId;
 use crate::web::prelude::*;
 use axum::{
     Router,
-    extract::{Request, rejection::PathRejection},
+    extract::{OriginalUri, Request, rejection::PathRejection},
     http::{Uri, header},
     middleware::{Next, from_fn},
     routing::get,
@@ -21,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 mod storage;
+mod view;
 use storage::Reader;
 
 type ReadResult<T> = Result<T, StatusCode>;
@@ -41,7 +44,7 @@ impl Grant {
         let path = path.into();
         Self(Arc::new(move || {
             super::sqlite::SqliteStore::connection(&path, true)
-                .map(Reader::Sqlite)
+                .map(|db| Reader::Sqlite { db, retry: false })
                 .map_err(unavailable)
         }))
     }
@@ -59,7 +62,44 @@ impl Grant {
         let (dsn, schema) = (dsn.into(), schema.into());
         Self(Arc::new(move || {
             super::postgres::PostgresStore::connection(&dsn, &schema, tls.clone(), true)
-                .map(|(db, table)| Reader::Postgres(Box::new(db), table))
+                .map(|(db, table)| Reader::Postgres {
+                    db: Box::new(db),
+                    table,
+                    retry: false,
+                })
+                .map_err(unavailable)
+        }))
+    }
+
+    /// Reopen a trusted, existing v2 retry SQLite file read-only on each request.
+    #[cfg(all(feature = "jobs-sqlite", feature = "jobs-retry"))]
+    pub fn sqlite_retry(path: impl Into<std::path::PathBuf>) -> Self {
+        let path = path.into();
+        Self(Arc::new(move || {
+            super::retry::SqliteStore::connection(&path, true)
+                .map(|db| Reader::Sqlite { db, retry: true })
+                .map_err(unavailable)
+        }))
+    }
+
+    /// Open a read-only session for one existing v2 retry schema per request.
+    /// Supply a read-only database role, TLS connector and connection timeouts.
+    #[cfg(all(feature = "jobs-postgres", feature = "jobs-retry"))]
+    pub fn postgres_retry<T>(dsn: impl Into<String>, schema: impl Into<String>, tls: T) -> Self
+    where
+        T: ::postgres::tls::MakeTlsConnect<::postgres::Socket> + Clone + Send + Sync + 'static,
+        T::TlsConnect: Send,
+        T::Stream: Send,
+        <T::TlsConnect as ::postgres::tls::TlsConnect<::postgres::Socket>>::Future: Send,
+    {
+        let (dsn, schema) = (dsn.into(), schema.into());
+        Self(Arc::new(move || {
+            super::retry::PostgresStore::connection(&dsn, &schema, tls.clone(), true)
+                .map(|(db, table)| Reader::Postgres {
+                    db: Box::new(db),
+                    table,
+                    retry: true,
+                })
                 .map_err(unavailable)
         }))
     }
@@ -75,17 +115,32 @@ impl Grant {
     }
 }
 
-/// GET `/` for HTML, `/api/jobs` for a page, `/api/counts` for totals, and
+/// GET `/` for HTML, `/dashboard.css` for styles, `/api/jobs` for a page,
+/// `/api/counts` for totals, and
 /// `/api/jobs/{id}` for one job. Lists accept an exclusive `after` Job ID
 /// and a `limit` from 1 through 100 (default 25), in bytewise ID order.
 /// Counts and pages are live observations, without a shared snapshot.
+/// Retry grants add attempts, the saved limit, next retry time when waiting,
+/// and a spent-budget flag for failures at the limit. Exhausted jobs remain
+/// included in failed totals. No particular failure cause is implied.
 pub fn router() -> Router {
     Router::new()
         .route("/", get(index))
+        .route("/dashboard.css", get(stylesheet))
         .route("/api/jobs", get(list))
         .route("/api/counts", get(counts))
         .route("/api/jobs/{id}", get(by_id))
         .layer(from_fn(authorize))
+}
+
+async fn stylesheet() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (header::CONTENT_SECURITY_POLICY, DEFAULT_CSP),
+        ],
+        view::CSS,
+    )
 }
 
 async fn authorize(request: Request, next: Next) -> Response {
@@ -106,6 +161,16 @@ struct Item {
     id: String,
     kind: String,
     state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry: Option<RetryInfo>,
+}
+
+#[derive(Serialize)]
+struct RetryInfo {
+    attempts: i64,
+    max_attempts: i64,
+    next_retry_at_ms: Option<i64>,
+    exhausted: bool,
 }
 
 #[derive(Serialize)]
@@ -114,6 +179,10 @@ struct Counts {
     claimed: i64,
     succeeded: i64,
     failed: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waiting: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exhausted: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -182,64 +251,23 @@ async fn by_id(
         .map(Json)
 }
 
-async fn index(Extension(grant): Extension<Grant>, uri: Uri) -> ReadResult<Page> {
+async fn index(
+    Extension(grant): Extension<Grant>,
+    OriginalUri(uri): OriginalUri,
+) -> ReadResult<Page> {
     let page = Pagination::parse(&uri)?;
     let limit = page.limit.unwrap_or(25);
+    let has_previous = page.after.is_some();
     let (counts, listing) = grant
         .read(move |db| Ok((db.counts()?, page.read(db)?)))
         .await?;
-    let mut main = Element::new("main")
-        .child(Element::new("h1").child(View::text("Jobs")))
-        .child(Element::new("p").child(View::text(format!(
-            "{} pending · {} claimed · {} succeeded · {} failed",
-            counts.pending, counts.claimed, counts.succeeded, counts.failed
-        ))));
-    if listing.jobs.is_empty() {
-        main = main.child(Element::new("p").child(View::text("No jobs on this page.")));
-    } else {
-        let headings = ["Job ID", "Kind", "Status"].map(|label| {
-            Element::new("th")
-                .attribute("scope", "col")
-                .child(View::text(label))
-                .into()
-        });
-        let rows = listing.jobs.into_iter().map(|item| {
-            Element::new("tr")
-                .child(identifier_cell(&item.id))
-                .child(identifier_cell(&item.kind))
-                .child(Element::new("td").child(View::text(item.state)))
-                .into()
-        });
-        main = main.child(
-            Element::new("table")
-                .child(Element::new("caption").child(View::text("Jobs by ID")))
-                .child(Element::new("thead").child(Element::new("tr").children(headings)))
-                .child(Element::new("tbody").children(rows)),
-        );
-    }
-    if let Some(id) = listing.next_after {
-        main = main.child(
-            Element::new("p").child(
-                Element::new("a")
-                    .attribute("href", format!("?after={id}&limit={limit}"))
-                    .child(View::text("Next page")),
-            ),
-        );
-    }
-    Ok(Page::with_metadata(
-        DocumentMetadata::with_language("Jobs", LanguageTag::new("en").expect("valid language")),
-        main,
+    let retry_enabled = counts.waiting.is_some();
+    Ok(view::render(
+        counts,
+        listing,
+        limit,
+        retry_enabled,
+        view::stylesheet_path(uri.path()),
+        has_previous,
     ))
-}
-
-// Preserve copyable ASCII identifiers while allowing narrow tables to wrap.
-fn identifier_cell(mut text: &str) -> Element {
-    let mut cell = Element::new("td");
-    while text.len() > 7 {
-        cell = cell
-            .child(View::text(&text[..7]))
-            .child(Element::new("wbr"));
-        text = &text[7..];
-    }
-    cell.child(View::text(text))
 }

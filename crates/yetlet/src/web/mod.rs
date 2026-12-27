@@ -164,7 +164,7 @@ impl PageAsset {
 }
 
 #[cfg(feature = "html")]
-fn valid_asset_path(path: &str) -> bool {
+pub(crate) fn valid_asset_path(path: &str) -> bool {
     let Some(relative) = path.strip_prefix('/') else {
         return false;
     };
