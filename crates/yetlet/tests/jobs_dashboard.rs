@@ -82,6 +82,8 @@ async fn contract(a: Grant, b: Grant, missing: Grant, incompatible: Grant) {
         "/jobs/api/jobs",
         "/jobs/api/counts",
         "/jobs/api/jobs/A",
+        "/jobs?id=A&status=failed",
+        "/jobs/api/jobs?id=A&status=failed",
     ] {
         request(None, "GET", path, 403).await;
         request(Some(&a), "POST", path, 405).await;
@@ -95,9 +97,18 @@ async fn contract(a: Grant, b: Grant, missing: Grant, incompatible: Grant) {
         "after=a%2Fb",
         "schema=beta",
         "limit=1&limit=2",
+        "id=a%2Fb",
+        "id=A&id=a",
+        "status=",
+        "status=Failed",
+        "status=failed&status=pending",
+        "lang=en",
     ] {
         request(Some(&a), "GET", &format!("/jobs/api/jobs?{suffix}"), 400).await;
     }
+    request(Some(&a), "GET", "/jobs?lang=unknown", 400).await;
+    request(Some(&a), "GET", "/jobs?id=%20", 400).await;
+    request(Some(&a), "GET", "/jobs?status=unknown", 400).await;
     request(Some(&a), "GET", "/jobs/api/jobs/other", 404).await;
     request(Some(&a), "GET", "/jobs/api/jobs/a%2Fother", 400).await;
     assert_eq!(
@@ -144,10 +155,52 @@ async fn contract(a: Grant, b: Grant, missing: Grant, incompatible: Grant) {
         2
     );
 
+    for (id, status) in [
+        ("0", "succeeded"),
+        ("A", "failed"),
+        ("a", "claimed"),
+        ("z", "pending"),
+    ] {
+        let job = json!({"id":id,"kind":"alpha","state":status});
+        for query in [
+            format!("status={status}&limit=1"),
+            format!("id={id}"),
+            format!("status={status}&id={id}"),
+        ] {
+            assert_eq!(
+                get(&a, &format!("/jobs/api/jobs?{query}")).await,
+                json!({"jobs":[job],"next_after":null})
+            );
+        }
+    }
+    for (grant, query) in [
+        (&a, "id=A&status=pending"),
+        (&a, "id=A&after=A"),
+        (&a, "id=A&after=a"),
+        (&a, "id=other"),
+        (&b, "id=othe"),
+        (&b, "id=OTHER"),
+        (&a, "status=waiting"),
+        (&a, "status=exhausted"),
+    ] {
+        assert_eq!(
+            get(grant, &format!("/jobs/api/jobs?{query}")).await,
+            json!({"jobs":[],"next_after":null})
+        );
+    }
+    assert_eq!(
+        get(&b, "/jobs/api/jobs?id=&status=pending&limit=1").await,
+        json!({"jobs":[{"id":"A","kind":"beta","state":"pending"}],"next_after":"A"})
+    );
+    assert_eq!(
+        get(&b, "/jobs/api/jobs?after=A&status=pending&limit=1").await,
+        json!({"jobs":[{"id":"other","kind":"beta","state":"pending"}],"next_after":null})
+    );
+
     let html = request(Some(&a), "GET", "/jobs?limit=2", 200).await;
     assert!(
         html.contains(r#"<table role="table">"#)
-            && html.contains("<dt>Pending</dt><dd>1</dd>")
+            && html.contains(">Pending</a></dt><dd>1</dd>")
             && html.contains("alpha")
     );
     assert!(!html.contains("beta"));
@@ -156,6 +209,11 @@ async fn contract(a: Grant, b: Grant, missing: Grant, incompatible: Grant) {
     assert!(last.contains(">Job ID</span>z</td>") && !last.contains("Next page"));
     let empty = request(Some(&a), "GET", "/jobs?after=z", 200).await;
     assert!(empty.contains("No jobs on this page."));
+    let filtered = request(Some(&a), "GET", "/jobs?status=failed&id=A", 200).await;
+    assert!(filtered.contains(">Job ID</span>A</td>"));
+    assert!(filtered.contains(">Pending</a></dt><dd>1</dd>"));
+    let hidden = request(Some(&a), "GET", "/jobs?id=other", 200).await;
+    assert!(!hidden.contains("<table") && !hidden.contains("beta"));
 }
 
 #[cfg(feature = "jobs-sqlite")]

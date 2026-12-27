@@ -110,6 +110,8 @@ async fn contract(a: Grant, b: Grant, missing: Grant, v1_on_v2: Grant, v2_on_v1:
         "/api/counts",
         "/api/jobs/A",
         "/dashboard.css",
+        "?status=exhausted&id=A",
+        "/api/jobs?status=waiting&id=B",
     ] {
         request(None, "GET", path, 403).await;
         request(Some(&a), "POST", path, 405).await;
@@ -158,6 +160,55 @@ async fn contract(a: Grant, b: Grant, missing: Grant, v1_on_v2: Grant, v2_on_v1:
         get(&a, "/api/jobs?limit=4&after=D").await,
         json!({"jobs":expected[4..],"next_after":null})
     );
+    assert_eq!(
+        get(&a, "/api/jobs?status=failed&limit=2").await,
+        json!({"jobs":[expected[0],expected[2]],"next_after":"C"})
+    );
+    assert_eq!(
+        get(&a, "/api/jobs?status=failed&after=C&limit=2").await,
+        json!({"jobs":[expected[3]],"next_after":null})
+    );
+    assert_eq!(
+        get(&a, "/api/jobs?status=exhausted&limit=1").await,
+        json!({"jobs":[expected[0]],"next_after":"A"})
+    );
+    assert_eq!(
+        get(&a, "/api/jobs?status=exhausted&after=A&limit=1").await,
+        json!({"jobs":[expected[2]],"next_after":null})
+    );
+    assert_eq!(
+        get(&a, "/api/jobs?status=waiting&limit=1").await,
+        json!({"jobs":[expected[1]],"next_after":null})
+    );
+    assert_eq!(
+        get(&a, "/api/jobs?status=exhausted&id=C&after=B").await,
+        json!({"jobs":[expected[2]],"next_after":null})
+    );
+    for (grant, query) in [
+        (&a, "id=D&status=exhausted"),
+        (&a, "id=B&status=failed"),
+        (&a, "id=other"),
+        (&b, "id=A&status=exhausted"),
+    ] {
+        assert_eq!(
+            get(grant, &format!("/api/jobs?{query}")).await,
+            json!({"jobs":[],"next_after":null})
+        );
+    }
+    let filtered = request(Some(&a), "GET", "?status=exhausted&limit=1&lang=zh-TW", 200).await;
+    assert!(filtered.contains(r#"lang="zh-TW""#) && filtered.contains("重試已耗盡"));
+    assert!(
+        filtered.contains(r#"href="?after=A&amp;limit=1&amp;status=exhausted&amp;lang=zh-TW""#)
+    );
+    let next = request(
+        Some(&a),
+        "GET",
+        "?after=A&limit=1&status=exhausted&lang=zh-TW",
+        200,
+    )
+    .await;
+    assert!(next.contains(">工作 ID</span>C</td>"));
+    assert!(next.contains(r#"href="?limit=1&amp;status=exhausted&amp;lang=zh-TW""#));
     let html = request(Some(&a), "GET", "?limit=7", 200).await;
     for phrase in [
         r#"href="/ops/jobs/dashboard.css""#,

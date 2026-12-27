@@ -474,6 +474,35 @@ jobs, including every exhausted job.
 The v2 page shows attempts against the saved limit and the next retry time
 in UTC. Its summary labels exhaustion as a subset of failures.
 
+### Dashboard search and language
+
+The HTML dashboard supports clickable status counts and exact Job ID search.
+The HTML page and `GET /jobs/api/jobs` accept the same list parameters.
+
+| Parameter | Meaning |
+| --- | --- |
+| `status` | Filter by `pending`, `claimed`, `succeeded`, `failed`, `waiting` or `exhausted`. Omit it for all statuses. |
+| `id` | Match a full, case-sensitive [`JobId`](#submission-and-status). Omit it or leave it blank to clear the ID filter. |
+| `after` | Use the exclusive bytewise Job ID cursor returned by the preceding page. Omit it to start at the beginning. |
+| `limit` | Return 1 through 100 jobs per page. The default is 25. |
+
+When both `status` and `id` are present, a job must match both. The `failed`
+filter includes exhausted jobs. The `waiting` and `exhausted` filters return
+empty lists for a v1 store. Summary counts cover the whole authorized scope.
+For example, `/jobs/api/jobs?status=failed&id=batch-42` returns a list with
+one matching item or an empty `jobs` array. Use `/jobs/api/jobs/batch-42`
+when a missing job should return `404`. The list, counts and single-job JSON
+response shapes stay the same for each store format.
+
+The HTML page also accepts `lang=en` (default) or `lang=zh-TW`. For example,
+`/jobs?lang=zh-TW&status=failed` opens the Traditional Chinese view of failed
+jobs. Search and status selection start at the first page. Pagination
+carries the filters, page size and language forward. The language link
+keeps the current filters and cursor. Clear filters returns to the first
+unfiltered page in the selected language. The page uses ordinary links and
+GET forms so these controls work with JavaScript disabled. The application
+still authorizes every request against its server-selected scope.
+
 ### Dashboard checkout qualification
 
 The YT-330 v1 checkpoint used Ubuntu 26.04.1 x86_64. Its scoped tests passed
@@ -512,6 +541,38 @@ stylesheet, scoped counts and first and next pages with 25 and 11 records.
 Default CSP headers were observed on HTTP responses. Responsive styles and
 semantic markup were checked in source. Browser rendering, reflow, keyboard
 interaction and active CSP enforcement remain unverified for this version.
+
+### Dashboard search checkout qualification
+
+YT-333 was tested on Ubuntu 26.04.1 LTS x86_64 with Rust 1.99.0, based on
+`63e109e5897fd88752668e8e3df57b4bd30d9fc1`. The nine-file checksum list
+includes the Cargo manifests and lockfile, Dashboard implementation and
+focused tests. Its SHA-256 was
+`8e84023868f7e38329bc66ab7b5d69f60499123dbf9b161ab75543cc469802fc`
+before and after qualification.
+
+Both Dashboard formats passed the scoped HTTP tests on SQLite and on each
+isolated PostgreSQL 17.12, 18.7 and 19.0 server. The tests covered exact
+case-sensitive ID matching, combined filters, status-filtered pagination,
+retry subsets, authorization and unchanged JSON shapes. Strict Clippy and
+the default Core and Browser Wasm isolation checks passed.
+
+The refreshed Demo ran on private loopback with separate synthetic SQLite
+v1 and v2 stores and enough pending jobs in each to page at the default
+limit. Headless Google Chrome 159.0.8154.112 with Playwright Core 1.64.1
+used Tab and Enter at 390 × 844 pixels with JavaScript disabled on both
+formats. The keyboard sequence switched from English to Traditional
+Chinese, selected Pending, followed Next page with the status, language
+and limit preserved, and searched for `demo-004` to return to the first
+page. Switching language kept the filters and clearing them restored the
+unfiltered list. The checks confirmed the document language, visible focus
+and no horizontal overflow or clipped controls.
+
+All 28 HTML and stylesheet responses in the keyboard run returned `200`
+with strict CSP and `Cache-Control: private, no-store`. Normal Pending page
+loads on both formats at 1440 × 900 pixels with JavaScript enabled recorded
+zero CSP violation events. Deliberate negative CSP enforcement remains
+unverified. These results cover local checkout and synthetic Demo behavior.
 
 ## Checkout qualification
 

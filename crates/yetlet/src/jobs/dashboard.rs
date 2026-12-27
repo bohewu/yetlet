@@ -119,7 +119,11 @@ impl Grant {
 /// `/api/counts` for totals, and
 /// `/api/jobs/{id}` for one job. Lists accept an exclusive `after` Job ID
 /// and a `limit` from 1 through 100 (default 25), in bytewise ID order.
-/// Counts and pages are live observations, without a shared snapshot.
+/// Filter lists by exact case-sensitive `id` (empty clears it) and/or
+/// `status`: pending, claimed, succeeded, failed, waiting or exhausted.
+/// The last two match no v1 jobs. Only HTML accepts a `lang` (en or zh-TW).
+/// Counts cover the whole grant. Counts and pages are live observations,
+/// without a shared snapshot.
 /// Retry grants add attempts, the saved limit, next retry time when waiting,
 /// and a spent-budget flag for failures at the limit. Exhausted jobs remain
 /// included in failed totals. No particular failure cause is implied.
@@ -185,11 +189,38 @@ struct Counts {
     exhausted: Option<i64>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum StatusFilter {
+    Pending,
+    Claimed,
+    Waiting,
+    Succeeded,
+    Failed,
+    Exhausted,
+}
+
+impl StatusFilter {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Claimed => "claimed",
+            Self::Waiting => "waiting",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Exhausted => "exhausted",
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Pagination {
     after: Option<String>,
     limit: Option<usize>,
+    id: Option<String>,
+    status: Option<StatusFilter>,
+    lang: Option<view::Locale>,
 }
 
 #[derive(Serialize)]
@@ -200,12 +231,14 @@ struct Listing {
 
 impl Pagination {
     fn parse(uri: &Uri) -> ReadResult<Self> {
-        let Query(params) =
+        let Query(mut params) =
             Query::<Self>::try_from_uri(uri).map_err(|_| StatusCode::BAD_REQUEST)?;
+        params.id = params.id.filter(|id| !id.is_empty());
         if params
             .after
-            .as_deref()
-            .is_some_and(|s| JobId::new(s).is_err())
+            .iter()
+            .chain(&params.id)
+            .any(|s| JobId::new(s).is_err())
             || params.limit.is_some_and(|n| !(1..=100).contains(&n))
         {
             return Err(StatusCode::BAD_REQUEST);
@@ -213,9 +246,18 @@ impl Pagination {
         Ok(params)
     }
 
+    fn limit(&self) -> usize {
+        self.limit.unwrap_or(25)
+    }
+
     fn read(&self, db: &mut Reader) -> ReadResult<Listing> {
-        let limit = self.limit.unwrap_or(25);
-        let mut jobs = db.select(self.after.as_deref().unwrap_or(""), Some(limit as i64 + 1))?;
+        let limit = self.limit();
+        let mut jobs = db.select(
+            self.after.as_deref().unwrap_or(""),
+            self.id.as_deref(),
+            self.status,
+            limit as i64 + 1,
+        )?;
         let next_after = if jobs.len() > limit {
             jobs.pop();
             Some(jobs[limit - 1].id.clone())
@@ -228,6 +270,9 @@ impl Pagination {
 
 async fn list(Extension(grant): Extension<Grant>, uri: Uri) -> ReadResult<Json<Listing>> {
     let page = Pagination::parse(&uri)?;
+    if page.lang.is_some() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     grant.read(move |db| page.read(db)).await.map(Json)
 }
 
@@ -243,7 +288,7 @@ async fn by_id(
     let id = JobId::new(&id).map_err(|_| StatusCode::BAD_REQUEST)?;
     grant
         .read(move |db| {
-            db.select(id.as_str(), None)?
+            db.select("", Some(id.as_str()), None, 1)?
                 .pop()
                 .ok_or(StatusCode::NOT_FOUND)
         })
@@ -256,18 +301,15 @@ async fn index(
     OriginalUri(uri): OriginalUri,
 ) -> ReadResult<Page> {
     let page = Pagination::parse(&uri)?;
-    let limit = page.limit.unwrap_or(25);
-    let has_previous = page.after.is_some();
-    let (counts, listing) = grant
-        .read(move |db| Ok((db.counts()?, page.read(db)?)))
+    let (counts, listing, page) = grant
+        .read(move |db| Ok((db.counts()?, page.read(db)?, page)))
         .await?;
     let retry_enabled = counts.waiting.is_some();
     Ok(view::render(
         counts,
         listing,
-        limit,
         retry_enabled,
         view::stylesheet_path(uri.path()),
-        has_previous,
+        &page,
     ))
 }

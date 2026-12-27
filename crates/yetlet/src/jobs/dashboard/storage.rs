@@ -1,6 +1,6 @@
 //! Metadata-only queries. Both store versions use bytewise ID order.
 
-use super::{Counts, Item, ReadResult, RetryInfo, unavailable};
+use super::{Counts, Item, ReadResult, RetryInfo, StatusFilter, unavailable};
 use crate::jobs::identifier;
 use axum::http::StatusCode;
 
@@ -28,27 +28,43 @@ impl Reader {
         }
     }
 
-    // With a limit, read strictly after the cursor. Otherwise match one ID.
-    pub(super) fn select(&mut self, id: &str, limit: Option<i64>) -> ReadResult<Vec<Item>> {
-        let predicate = if limit.is_some() {
-            "id > $1"
-        } else {
-            "id = $1"
+    pub(super) fn select(
+        &mut self,
+        after: &str,
+        id: Option<&str>,
+        status: Option<StatusFilter>,
+        limit: i64,
+    ) -> ReadResult<Vec<Item>> {
+        // Keep exact lookups on the primary key even when a cursor is supplied.
+        let (predicate, key) = match id {
+            Some(id) if id <= after => return Ok(Vec::new()),
+            Some(id) => ("id = $1", id),
+            None => ("id > $1", after),
         };
-        let limit = limit.unwrap_or(1);
         let (table, retry) = self.source();
+        let (state, extra) = match status {
+            Some(StatusFilter::Waiting | StatusFilter::Exhausted) if !retry => {
+                return Ok(Vec::new());
+            }
+            Some(StatusFilter::Exhausted) => (Some("failed"), " AND generation=max_attempts"),
+            _ => (status.map(StatusFilter::as_str), ""),
+        };
         let columns = if retry {
             "id, kind, state, generation, max_attempts, retry_at"
         } else {
             "id, kind, state"
         };
-        let sql = format!("SELECT {columns} FROM {table} WHERE {predicate} ORDER BY id LIMIT $2");
+        let sql = format!(
+            "SELECT {columns} FROM {table}
+             WHERE {predicate} AND (state = $2 OR $2 IS NULL){extra}
+             ORDER BY id LIMIT $3"
+        );
         match self {
             #[cfg(feature = "jobs-sqlite")]
             Self::Sqlite { db, .. } => {
                 let mut stmt = db.prepare(&sql).map_err(unavailable)?;
                 let mut rows = stmt
-                    .query(rusqlite::params![id, limit])
+                    .query(rusqlite::params![key, state, limit])
                     .map_err(unavailable)?;
                 let mut items = Vec::new();
                 while let Some(row) = rows.next().map_err(unavailable)? {
@@ -73,7 +89,7 @@ impl Reader {
             }
             #[cfg(feature = "jobs-postgres")]
             Self::Postgres { db, .. } => db
-                .query(&sql, &[&id, &limit])
+                .query(&sql, &[&key, &state, &limit])
                 .map_err(unavailable)?
                 .iter()
                 .map(|row| {

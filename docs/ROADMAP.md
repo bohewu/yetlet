@@ -230,6 +230,19 @@ semantic markup were checked in source. Rendered desktop and narrow browser
 checks with JavaScript disabled, including keyboard pagination, remain open.
 Publication and operator actions remain separate.
 
+### YT-333 — Jobs Dashboard search and language
+
+Build on [YT-332](#yt-332--jobs-dashboard-v2) with clickable status counts,
+exact Job ID search and [filtered pagination](../crates/yetlet/guides/jobs.md#dashboard-search-and-language)
+on v1 and v2 stores. Keep host-owned scope, the existing JSON response shapes
+and read-only behavior. The server-rendered page supports English and
+Traditional Chinese and preserves the language and filters while paging.
+
+The [checkout qualification](../crates/yetlet/guides/jobs.md#dashboard-search-checkout-qualification)
+covered SQLite and PostgreSQL on both formats, JavaScript-disabled keyboard
+interaction at 390 pixels in the refreshed loopback Demo and normal desktop
+page loads in Chrome. Publication remains separate.
+
 ## M28 — Composable Application and Multi-Host Research
 
 **The original M28 research preceded the released feature-first SDK.** The

@@ -1420,6 +1420,22 @@
       ],
       "notes": "Priority P2; size M; checkout-scope qualification only. SQLite 3.54.1 and isolated PostgreSQL 17.12, 18.7 and 19.0 passed scoped v1/v2 HTTP and feature-isolation checks. Synthetic v1/v2 demo HTTP, stylesheet and paging checks passed; browser host unavailable, so no rendered-browser claim. Publication remains separate.",
       "completed_at": "2026-12-27"
+    },
+    {
+      "id": "YT-333",
+      "summary": "Add Jobs Dashboard search and language",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [
+        "YT-332"
+      ],
+      "source": "docs/ROADMAP.md",
+      "artifact_paths": [
+        "docs/ROADMAP.md#yt-333--jobs-dashboard-search-and-language",
+        "crates/yetlet/guides/jobs.md#dashboard-search-and-language"
+      ],
+      "notes": "Priority P2; size M; SQLite and PostgreSQL 17.12, 18.7 and 19.0 v1/v2 checks passed. Isolated Playwright Core 1.64.1 with real Chrome 159 verified JavaScript-disabled keyboard status filters, exact ID lookup and paging at 390x844 in English and Traditional Chinese for both stores. Publication remains separate.",
+      "completed_at": "2026-12-27"
     }
   ]
 }
