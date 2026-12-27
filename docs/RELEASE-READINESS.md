@@ -454,6 +454,47 @@ The committed [workspace audit policy](CI-SECURITY-REVIEW.md#dependency-audits-i
 covers the scoped RSA public-key verification path. Downstream audits and
 production deployment decisions remain application-owned.
 
+### SDK 1.0.0-rc.11 hosted qualification
+
+Tag `v1.0.0-rc.11` resolves to
+`d63f12ba5bae258c09ad5793451425302359d02e`, tree
+`3c00d6956ef5fef1f5cafc4b3811687014e64876`. It matches the reviewed head
+of [PR #180](https://github.com/bohewu/yetlet/pull/180), including a test-only
+local-pinning correction for hosted Clippy. The package pair adds opt-in
+Management v1 operation and Managed Node checks, resilience, and background jobs
+with SQLite, PostgreSQL, a worker runner and daily schedules. The selected
+published Reader remains at rc.10.
+
+[Master Rust CI](https://github.com/bohewu/yetlet/actions/runs/52064241787)
+passed Rust 1.99 MSRV, native and Chrome suites, and
+[master documentation CI](https://github.com/bohewu/yetlet/actions/runs/52064241778)
+passed. The matching PR's [Rust CodeQL analysis](https://github.com/bohewu/yetlet/actions/runs/52061798502/job/160976427490)
+completed. [Alert 29](https://github.com/bohewu/yetlet/security/code-scanning/29)
+was independently assessed as a false positive: its reported dataflow carries
+the validated schema identifier into a status query. The protected DSN is used
+for the PostgreSQL connection. The job store does not encrypt application payloads.
+
+The [unsigned hosted build](https://github.com/bohewu/yetlet/actions/runs/52065309696/attempts/1)
+verified Core before Browser. The [original evidence readback](https://github.com/bohewu/yetlet/actions/runs/52065798804/attempts/1)
+verified decryption, inventory and the complete private manifest. Tracked
+package contents match the candidate source. Clean path consumers of the two
+downloaded archives passed a native Jobs and Daily smoke test and a frozen Wasm
+check using Rust 1.99. Focused candidate-source tests also passed with SQLite and
+PostgreSQL 17.12, including same-ID process replay.
+
+| Unsigned package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `yetlet-1.0.0-rc.11.crate` | 660774 | `381cfd89696cf1b0e32c66e7a7bf5da5e0cca61c1c7bf3bd4279233d74a4451a` |
+| `yetlet-browser-1.0.0-rc.11.crate` | 54301 | `63992409647635142475b2498359f660afab0808210d38dce45e9b5b741092e5` |
+
+Unfiltered archive audits used cargo-audit 0.23.0 and advisory database revision
+`3efcfee55d810116c8a14adfd04077b56cf006b0`. Core reported
+`RUSTSEC-2023-0071` for `rsa` 0.9.10 and the `RUSTSEC-2026-0543`
+maintenance warning for `chrono` 0.4.45. Browser reported no vulnerabilities
+or warnings. The unpublished Core version had no registry yank status to read.
+The existing [workspace OIDC verification scope](CI-SECURITY-REVIEW.md#dependency-audits-in-current-ci)
+and application-owned downstream audit decisions still apply.
+
 ## CLI 0.4.4 hosted qualification
 
 Tag `yetlet-cli-v0.4.4` resolves to `9a6e181330189e4f8a74ec8df646bd1871603cb4`.
