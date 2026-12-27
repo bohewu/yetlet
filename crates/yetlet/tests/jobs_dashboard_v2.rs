@@ -75,12 +75,17 @@ async fn request(grant: Option<&Grant>, method: &str, path: &str, status: u16) -
             response.headers()[header::CONTENT_SECURITY_POLICY],
             yetlet::web::DEFAULT_CSP
         );
-        if path == "/dashboard.css" {
+        if path == "/dashboard.css" || path == "/dashboard.js" {
+            let expected = if path == "/dashboard.css" {
+                "text/css"
+            } else {
+                "text/javascript"
+            };
             assert!(
                 response.headers()[header::CONTENT_TYPE]
                     .to_str()
                     .unwrap()
-                    .starts_with("text/css")
+                    .starts_with(expected)
             );
         }
     }
@@ -116,6 +121,8 @@ async fn contract(a: Grant, b: Grant, missing: Grant, v1_on_v2: Grant, v2_on_v1:
         request(None, "GET", path, 403).await;
         request(Some(&a), "POST", path, 405).await;
     }
+    request(None, "GET", "/dashboard.js", 403).await;
+    request(Some(&a), "GET", "/dashboard.js", 200).await;
     for invalid in [&missing, &v1_on_v2, &v2_on_v1] {
         request(Some(invalid), "GET", "/api/counts", 503).await;
     }
@@ -197,6 +204,10 @@ async fn contract(a: Grant, b: Grant, missing: Grant, v1_on_v2: Grant, v2_on_v1:
     }
     let filtered = request(Some(&a), "GET", "?status=exhausted&limit=1&lang=zh-TW", 200).await;
     assert!(filtered.contains(r#"lang="zh-TW""#) && filtered.contains("重試已耗盡"));
+    assert!(filtered.contains(r#"placeholder="例如 batch-42""#));
+    assert!(filtered.contains("自動刷新"));
+    assert!(filtered.contains(r#"<option value="60">60 秒</option>"#));
+    assert!(filtered.contains(r#"<script src="/ops/jobs/dashboard.js" defer></script>"#));
     assert!(
         filtered.contains(r#"href="?after=A&amp;limit=1&amp;status=exhausted&amp;lang=zh-TW""#)
     );

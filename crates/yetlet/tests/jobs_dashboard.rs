@@ -89,6 +89,10 @@ async fn contract(a: Grant, b: Grant, missing: Grant, incompatible: Grant) {
         request(Some(&a), "POST", path, 405).await;
         request(Some(&missing), "GET", path, 503).await;
     }
+    request(None, "GET", "/jobs/dashboard.js", 403).await;
+    request(Some(&a), "POST", "/jobs/dashboard.js", 405).await;
+    let script = request(Some(&a), "GET", "/jobs/dashboard.js", 200).await;
+    assert!(script.contains("fetch(location.href"));
     request(Some(&incompatible), "GET", "/jobs/api/counts", 503).await;
     for suffix in [
         "limit=0",
@@ -204,6 +208,8 @@ async fn contract(a: Grant, b: Grant, missing: Grant, incompatible: Grant) {
             && html.contains("alpha")
     );
     assert!(!html.contains("beta"));
+    assert!(html.contains(r#"<script src="/jobs/dashboard.js" defer></script>"#));
+    assert!(html.contains(r#"<option value="0">Off</option>"#));
     assert!(html.contains(r#"href="?after=A&amp;limit=2""#));
     let last = request(Some(&a), "GET", "/jobs?after=A&limit=2", 200).await;
     assert!(last.contains(">Job ID</span>z</td>") && !last.contains("Next page"));
@@ -212,6 +218,7 @@ async fn contract(a: Grant, b: Grant, missing: Grant, incompatible: Grant) {
     let filtered = request(Some(&a), "GET", "/jobs?status=failed&id=A", 200).await;
     assert!(filtered.contains(">Job ID</span>A</td>"));
     assert!(filtered.contains(">Pending</a></dt><dd>1</dd>"));
+    assert!(filtered.contains(r#"placeholder="e.g. batch-42""#));
     let hidden = request(Some(&a), "GET", "/jobs?id=other", 200).await;
     assert!(!hidden.contains("<table") && !hidden.contains("beta"));
 }

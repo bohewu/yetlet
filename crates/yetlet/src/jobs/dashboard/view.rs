@@ -2,9 +2,10 @@ use super::{Counts, Item, Listing, Pagination, StatusFilter};
 use crate::web::prelude::*;
 
 pub(super) const CSS: &str = include_str!("dashboard.css");
+pub(super) const SCRIPT: &str = include_str!("dashboard.js");
 
-pub(super) fn stylesheet_path(request_path: &str) -> Option<String> {
-    let path = format!("{}/dashboard.css", request_path.trim_end_matches('/'));
+fn asset_path(request_path: &str, filename: &str) -> Option<String> {
+    let path = format!("{}/{filename}", request_path.trim_end_matches('/'));
     crate::web::valid_asset_path(&path).then_some(path)
 }
 
@@ -82,29 +83,79 @@ fn overview(counts: Counts, page: &Pagination, lang: Locale) -> Element {
         (Failed, Some(counts.failed)),
         (Exhausted, counts.exhausted),
     ];
-    Element::new("dl").children(metrics.into_iter().filter_map(|(status, count)| {
-        let mut value = text("dd", count?.to_string());
-        if status == Exhausted {
-            value = value.child(text(
-                "small",
-                lang.pick("of failed jobs", "包含在已失敗工作中"),
-            ));
-        }
-        let mut link = text("a", lang.status(status.as_str())).attribute(
-            "href",
-            query(page.limit(), Some(status), page.id.as_deref(), lang, None),
-        );
-        if page.status == Some(status) {
-            link = link.attribute("aria-current", "true");
-        }
-        Some(
-            Element::new("div")
-                .attribute("class", status.as_str())
-                .child(Element::new("dt").child(link))
-                .child(value)
-                .into(),
+    Element::new("dl")
+        .attribute("id", "dashboard-counts")
+        .children(metrics.into_iter().filter_map(|(status, count)| {
+            let mut value = text("dd", count?.to_string());
+            if status == Exhausted {
+                value = value.child(text(
+                    "small",
+                    lang.pick("of failed jobs", "包含在已失敗工作中"),
+                ));
+            }
+            let mut link = text("a", lang.status(status.as_str())).attribute(
+                "href",
+                query(page.limit(), Some(status), page.id.as_deref(), lang, None),
+            );
+            if page.status == Some(status) {
+                link = link.attribute("aria-current", "true");
+            }
+            Some(
+                Element::new("div")
+                    .attribute("class", status.as_str())
+                    .child(Element::new("dt").child(link))
+                    .child(value)
+                    .into(),
+            )
+        }))
+}
+
+fn refresh_control(lang: Locale) -> Element {
+    let choices = [
+        ("0", lang.pick("Off", "關閉")),
+        ("5", lang.pick("5 seconds", "5 秒")),
+        ("10", lang.pick("10 seconds", "10 秒")),
+        ("30", lang.pick("30 seconds", "30 秒")),
+        ("60", lang.pick("60 seconds", "60 秒")),
+    ];
+    Element::new("div")
+        .attribute("id", "dashboard-refresh")
+        .attribute("hidden", "")
+        .child(
+            text("label", lang.pick("Auto-refresh", "自動刷新"))
+                .attribute("for", "refresh-interval"),
         )
-    }))
+        .child(
+            Element::new("select")
+                .attribute("id", "refresh-interval")
+                .children(choices.map(|(seconds, label)| {
+                    text("option", label).attribute("value", seconds).into()
+                })),
+        )
+        .child(
+            Element::new("small").child(
+                Element::new("time")
+                    .attribute("data-checked-label", lang.pick("Last checked", "上次檢查")),
+            ),
+        )
+        .child(
+            Element::new("small")
+                .attribute("role", "status")
+                .attribute(
+                    "data-unavailable",
+                    lang.pick(
+                        "Refresh failed. Showing the last read.",
+                        "刷新失敗，顯示上次讀取的資料。",
+                    ),
+                )
+                .attribute(
+                    "data-access-changed",
+                    lang.pick(
+                        "Access changed. Reload this page.",
+                        "存取權限已變更，請重新整理頁面。",
+                    ),
+                ),
+        )
 }
 
 fn search(page: &Pagination, lang: Locale) -> Element {
@@ -130,6 +181,7 @@ fn search(page: &Pagination, lang: Locale) -> Element {
                 .attribute("id", "job-id")
                 .attribute("name", "id")
                 .attribute("type", "search")
+                .attribute("placeholder", lang.pick("e.g. batch-42", "例如 batch-42"))
                 .attribute("maxlength", "64")
                 .attribute("spellcheck", "false")
                 .attribute("autocapitalize", "none")
@@ -201,7 +253,7 @@ pub(super) fn render(
     counts: Counts,
     listing: Listing,
     retry_enabled: bool,
-    stylesheet: Option<String>,
+    request_path: &str,
     page: &Pagination,
 ) -> Page {
     let lang = page.lang.unwrap_or_default();
@@ -230,22 +282,22 @@ pub(super) fn render(
         );
     let title = lang.pick("Jobs by ID", "依 ID 排序的工作");
     let total = listing.jobs.len();
-    let mut panel = Element::new("section")
-        .child(Element::new("h2").child(View::text(title)).child(text(
-            "small",
-            match lang {
-                Locale::En => format!("{total} on this page"),
-                Locale::ZhTw => format!("本頁共 {total} 筆"),
-            },
-        )))
-        .child(search(page, lang));
+    let count = text(
+        "small",
+        match lang {
+            Locale::En => format!("{total} on this page"),
+            Locale::ZhTw => format!("本頁共 {total} 筆"),
+        },
+    )
+    .attribute("id", "dashboard-page-count");
+    let mut jobs = Element::new("div").attribute("id", "dashboard-jobs");
     if listing.jobs.is_empty() {
         let message = if page.after.is_none() && (page.status.is_some() || page.id.is_some()) {
             lang.pick("No jobs match these filters.", "沒有符合篩選條件的工作。")
         } else {
             lang.pick("No jobs on this page.", "本頁沒有工作。")
         };
-        panel = panel.child(text("p", message));
+        jobs = jobs.child(text("p", message));
     } else {
         let mut headings = vec![
             lang.pick("Job ID", "工作 ID"),
@@ -264,7 +316,7 @@ pub(super) fn render(
                 .attribute("scope", "col")
                 .into()
         });
-        panel = panel.child(
+        jobs = jobs.child(
             Element::new("table")
                 .attribute("role", "table")
                 .child(text("caption", title))
@@ -297,21 +349,33 @@ pub(super) fn render(
                     .attribute("href", url(lang, Some(id))),
             );
         }
-        panel = panel.child(pages);
+        jobs = jobs.child(pages);
     }
+    let panel = Element::new("section")
+        .child(Element::new("h2").child(View::text(title)).child(count))
+        .child(search(page, lang))
+        .child(jobs);
     let main = Element::new("main")
-        .child(text("h1", lang.pick("Job overview", "工作總覽")))
+        .child(
+            Element::new("div")
+                .attribute("class", "dashboard-heading")
+                .child(text("h1", lang.pick("Job overview", "工作總覽")))
+                .child(refresh_control(lang)),
+        )
         .child(overview(counts, page, lang))
         .child(panel);
-    let page = Page::with_metadata(
+    let mut page = Page::with_metadata(
         DocumentMetadata::with_language(
             lang.pick("Jobs", "工作"),
             LanguageTag::new(lang.tag()).expect("valid language"),
         ),
         Element::new("div").child(header).child(main),
     );
-    match stylesheet {
-        Some(path) => page.stylesheet(path),
-        None => page,
+    if let Some(path) = asset_path(request_path, "dashboard.css") {
+        page = page.stylesheet(path);
     }
+    if let Some(path) = asset_path(request_path, "dashboard.js") {
+        page = page.deferred_script(path);
+    }
+    page
 }

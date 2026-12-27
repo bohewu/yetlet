@@ -115,8 +115,8 @@ impl Grant {
     }
 }
 
-/// GET `/` for HTML, `/dashboard.css` for styles, `/api/jobs` for a page,
-/// `/api/counts` for totals, and
+/// GET `/` for HTML, `/dashboard.css` and `/dashboard.js` for page assets,
+/// `/api/jobs` for a page, `/api/counts` for totals, and
 /// `/api/jobs/{id}` for one job. Lists accept an exclusive `after` Job ID
 /// and a `limit` from 1 through 100 (default 25), in bytewise ID order.
 /// Filter lists by exact case-sensitive `id` (empty clears it) and/or
@@ -131,6 +131,7 @@ pub fn router() -> Router {
     Router::new()
         .route("/", get(index))
         .route("/dashboard.css", get(stylesheet))
+        .route("/dashboard.js", get(script))
         .route("/api/jobs", get(list))
         .route("/api/counts", get(counts))
         .route("/api/jobs/{id}", get(by_id))
@@ -144,6 +145,16 @@ async fn stylesheet() -> impl IntoResponse {
             (header::CONTENT_SECURITY_POLICY, DEFAULT_CSP),
         ],
         view::CSS,
+    )
+}
+
+async fn script() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CONTENT_SECURITY_POLICY, DEFAULT_CSP),
+        ],
+        view::SCRIPT,
     )
 }
 
@@ -309,7 +320,7 @@ async fn index(
         counts,
         listing,
         retry_enabled,
-        view::stylesheet_path(uri.path()),
+        uri.path(),
         &page,
     ))
 }

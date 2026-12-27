@@ -503,6 +503,13 @@ unfiltered page in the selected language. The page uses ordinary links and
 GET forms so these controls work with JavaScript disabled. The application
 still authorizes every request against its server-selected scope.
 
+With JavaScript enabled, **Auto-refresh** offers 5, 10, 30 and 60 second
+intervals. It starts off. The browser remembers the selection within the
+current tab for this dashboard mount and pauses polling in hidden tabs.
+Polling reads the current filtered page through the same authorized HTML
+route. It keeps the search draft and focus in place. With JavaScript disabled,
+reload the page to read current data.
+
 ### Dashboard checkout qualification
 
 The YT-330 v1 checkpoint used Ubuntu 26.04.1 x86_64. Its scoped tests passed
