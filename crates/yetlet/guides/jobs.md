@@ -175,7 +175,8 @@ cancellation and any retry policy.
 Use [daily recurring schedules](#daily-recurring-schedules) when the
 application needs to submit work by local calendar time.
 Use the [read-only dashboard](#optional-read-only-jobs-dashboard) to observe
-work. Automatic integration with the resilience helper remains separate.
+v1 work. Use [persistent retry](#optional-persistent-job-retry) for job kinds
+that can safely repeat business effects across worker restarts.
 
 ## Optional native runner
 
@@ -230,6 +231,72 @@ standalone feature and six with SQLite enabled. Formatting and strict Clippy
 passed. Native and Wasm feature checks passed with the runner exposed only
 on native targets. These results qualify the native runner at local checkout
 scope.
+
+## Optional persistent job retry
+
+Enable `jobs-retry` in the source checkout and select `jobs-sqlite` or
+`jobs-postgres`. Use `yetlet::jobs::retry::SqliteStore::open(path)` with a
+fresh dedicated SQLite file or `yetlet::jobs::retry::PostgresStore::open(dsn,
+schema, tls)` with a fresh dedicated PostgreSQL schema. Startup settings,
+credentials, TLS, blocking execution and worker lifecycle remain
+application-owned.
+
+Configure a positive attempt limit and a fixed positive delay in
+milliseconds for each participating kind. The store saves the policy at
+submission. Subsequent policy changes apply to new jobs. A duplicate
+submission leaves the existing job and policy intact.
+
+```rust
+use yetlet::jobs::{Job, retry::{Policy, RetryStore}};
+
+let policy = Policy::new("reindex", 3, 1_000)?;
+let job = Job::new("index-a", "reindex", 0, &String::from("item-a"))?;
+let inserted = store.submit(&job, &policy)?;
+let status = store.status(job.id())?;
+```
+
+Workers call `claim(clock, lease_ms)` and `settle(&claim, clock, decision)`.
+Pass a closure that samples trusted, nonnegative Unix UTC milliseconds
+when the store checks the write. Settle with `Decision::Succeeded`,
+`Decision::Failed` or `Decision::Retryable`. Success and permanent failure
+are terminal. A retryable failure below the limit becomes `Waiting` until
+the persisted `retry_at_ms`. At the limit it becomes `Failed`. Settlement
+returns `true` after commit and `false` for a foreign, expired, stale or
+already settled claim.
+
+Every committed claim, including the first attempt and crash recovery,
+advances the lease generation and consumes one attempt. Scheduling a retry
+preserves the current count. A settlement requires the original claim and a
+live lease. At the exact expiry time another worker can take over with a
+new generation. A recovery scan that encounters an expired claim at the
+limit marks it `Failed` without running it again. Each `claim` call commits
+at most 16 transitions and may return `None` after a recovery-only batch.
+Keep polling for later deliveries. Expiry by itself leaves the stored state
+`Claimed` until recovery.
+
+With `jobs-runner` enabled, use `yetlet::jobs::retry::Handlers::new()` and
+`register::<T, _>(&policy, handler)`. The handler takes `(&JobId, T)` and
+returns a `Decision`. Start workers with `Runner::run_retry(handlers,
+open_store)` and use the regular runner stop handle to close admission and
+drain admitted work. The application supplies a fresh store per worker.
+
+After a restart or an uncertain storage result, reopen the original store
+and read `RetryStatus` by the original Job ID. Its `attempts`, `policy`,
+and `state` fields give the committed count, saved limit and delay, and
+current state including any retry deadline or lease expiry. The application
+owns durable idempotency for business effects. Use the stable Job ID to
+deduplicate or reconcile those effects. A lease only fences writes to job
+state.
+
+The [resilience helper](resilience.md) bounds calls within a single Tokio
+future. Persistent job retry commits scheduling decisions to the store and
+uses no Tokio runtime. If an application combines them, account for the
+external calls possible within each persisted attempt.
+
+Keep existing jobs on their v1 stores. The two formats reject each other,
+including when the v1 Jobs Dashboard opens a v2 store. Retry uses a separate
+contract from v1 daily scheduling. Migration and manual replay are outside
+this checkout scope.
 
 ## Daily recurring schedules
 
@@ -306,6 +373,7 @@ These checks used a controlled clock and a local database file.
 
 This native feature is available in the source checkout. Enable
 `jobs-dashboard` and the selected `jobs-sqlite` or `jobs-postgres` feature.
+Mount it over v1 jobs stores. Dashboard grants reject retry-enabled v2 stores.
 An Axum 0.8 host mounts the dashboard with `Router::new().nest("/jobs", router())`.
 The HTML page is `GET /jobs` (no trailing slash). The JSON routes are
 `GET /jobs/api/jobs`, `GET /jobs/api/counts` and `GET /jobs/api/jobs/{id}`.

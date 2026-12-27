@@ -1,9 +1,9 @@
 # YT-331 — Persistent Job Retry
 
-This [roadmap item](ROADMAP.md#yt-331--persistent-job-retry) defines a
-proposed contract. Implementation, public API names, storage migration and
-publication remain open. The [jobs guide](../crates/yetlet/guides/jobs.md)
-describes the current behavior.
+This [roadmap item](ROADMAP.md#yt-331--persistent-job-retry) defines the v2
+contract. See the [jobs guide](../crates/yetlet/guides/jobs.md#optional-persistent-job-retry)
+for the checkout API. Publication and migration from v1 are separate from
+this implementation slice.
 
 ## Application decisions
 
@@ -45,7 +45,11 @@ corrupt state and overflow without mutation.
 | Live claim, retryable failure below the limit | Clear the lease and enter waiting with next eligibility equal to settlement time plus the saved delay. |
 | Live claim, retryable failure at the limit | Record terminal failure and clear the lease. |
 | Expired claim below the limit | Recovery can claim immediately with a new generation and expiry. |
-| Expired claim at the limit | The next recovery scan must select and mark it failed, clearing the lease without dispatch even when no work is claimable. |
+| Expired claim at the limit | A recovery scan prioritizes final expired claims and marks them failed, clearing their leases without dispatch even when no work is claimable. |
+
+One `claim` call commits at most 16 row transitions and delivers at most
+one claim. A recovery-only batch can commit and return `None`. The caller
+continues polling to drain further work.
 
 Settlement checks the same store, original ID, claimed state, generation and
 exact expiry, with `now < expiry`. At equality only recovery is eligible.
@@ -68,7 +72,7 @@ Both [SQLite](../crates/yetlet/src/jobs/sqlite.rs) and
 [PostgreSQL](../crates/yetlet/src/jobs/postgres.rs) v1 require generation zero
 for pending rows. Resetting it would reuse a fence. A side table would require
 coordinating two records and excluding unaware workers from claim selection.
-Prefer one versioned row with immutable due time and policy. Only waiting rows
+Use one versioned row with immutable due time and policy. Only waiting rows
 have a retry time and require a positive generation below the limit. Only
 claimed rows have an expiry. Terminal rows retain their final generation.
 
@@ -100,3 +104,32 @@ Run every row on a dedicated SQLite file and an isolated PostgreSQL schema.
 
 Compile existing custom stores and handlers unchanged. Verify default Core
 and Browser feature graphs acquire no retry, runtime or database dependency.
+
+## Checkout qualification
+
+On Ubuntu 26.04.1 LTS x86_64 with Rust and Cargo 1.99.0, `jobs_retry`
+passed on SQLite 3.54.1 and on isolated loopback PostgreSQL 17.12, 18.7
+and 19.0. The run used the checkout based on `d34197442c2d`, with the
+qualified source hashes recorded in a manifest with SHA-256
+`a41792b2bf2587eac44cbe6ccbafa9dc1e55c9d9b841ffc387f3191a363f9894`.
+The `jobs`, `jobs_retry` and `jobs_runner` targets passed 11 tests in the
+combined run, and `postgres_retry` passed in a dedicated run on each
+PostgreSQL version. Strict Clippy passed. The default Core and Browser
+dependency trees excluded `jobs-retry`, the database adapters and Tokio.
+
+Each store exercised eligibility and exhausted attempts, competing claims,
+settlement races, stale and foreign claim rejection, delayed retry and
+typed runner shutdown. Seventeen expired final attempts were reconciled
+in recovery-only batches of 16 and one. Four separate worker processes
+were killed before dispatch, after a durable application effect, during a
+recovery transaction before commit and after a retry committed but before
+the caller observed the result. Same-ID readback verified the saved state,
+rollback of the interrupted recovery batch and deduplication of the example
+effect. The lost-reply case covers loss at the application boundary.
+Database transport interruption remains unqualified.
+
+The suite reopened v1 stores, exercised ordinary settlement and recovery,
+and checked that the formats reject each other. The v1 Dashboard returned
+`503` for an existing v2 store through the Axum route on both backends.
+This evidence covers the server response. Publication, migration and manual
+replay remain separate.

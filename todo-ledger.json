@@ -1392,6 +1392,17 @@
       "source": "docs/BACKLOG.md",
       "artifact_paths": ["crates/yetlet/guides/jobs.md#optional-read-only-jobs-dashboard"],
       "notes": "Priority P2; size M; local checkout qualification only. Host-granted scope, bounded pages, counts and Job ID reads passed on SQLite and PostgreSQL 17.12, 18.7 and 19.0, including cross-scope denial and payload withholding. JavaScript-disabled Chrome verified keyboard pagination at desktop and narrow widths. Publication remains separate."
+    },
+    {
+      "id": "YT-331",
+      "summary": "Add persistent job retry",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": ["YT-326", "YT-327", "YT-328"],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": ["docs/YT-331-JOB-RETRY-DESIGN.md#required-implementation-evidence", "crates/yetlet/guides/jobs.md#optional-persistent-job-retry"],
+      "notes": "Priority P2; size M; native checkout qualification passed on SQLite 3.54.1 and isolated PostgreSQL 17.12, 18.7 and 19.0. Evidence includes same-ID state re-open after SIGKILL, bounded retry exhaustion, and rejection of stale or foreign leases. Detailed private qualification evidence: /data/yetlet-verification/yt331-delivery-20261227/qualification. Publication and migration remain separate.",
+      "completed_at": "2026-12-27"
     }
   ]
 }

@@ -23,6 +23,7 @@ https-read = ["dep:tokio", "tokio/time", "dep:rustls", "dep:hyper", "hyper/clien
 jobs = ["dep:serde", "dep:serde_json"]
 jobs-dashboard = ["jobs", "web", "html"]
 jobs-postgres = ["jobs", "dep:postgres"]
+jobs-retry = ["jobs"]
 jobs-runner = ["jobs"]
 jobs-schedule = ["jobs", "dep:jiff"]
 jobs-sqlite = ["jobs", "dep:rusqlite"]

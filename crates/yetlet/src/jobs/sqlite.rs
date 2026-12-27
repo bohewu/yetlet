@@ -69,6 +69,16 @@ impl SqliteStore {
     }
 
     pub(super) fn connection(path: &Path, read_only: bool) -> Result<Connection, Error> {
+        Self::open_layout(path, read_only, VERSION, TABLE, READY)
+    }
+
+    pub(super) fn open_layout(
+        path: &Path,
+        read_only: bool,
+        expected: i32,
+        table: &str,
+        ready: &str,
+    ) -> Result<Connection, Error> {
         if path.as_os_str().is_empty()
             || path == Path::new(":memory:")
             || path.as_os_str().as_encoded_bytes().starts_with(b"file:")
@@ -93,17 +103,17 @@ impl SqliteStore {
         let version: i32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
         let (objects, known): (i64, i64) = tx.query_row(
             "SELECT count(*), count(*) FILTER (WHERE sql IN (?1,?2)) FROM sqlite_schema",
-            [TABLE, READY],
+            [table, ready],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         match (app, version, objects, known) {
             (0, 0, 0, 0) if !read_only => {
-                tx.execute(TABLE, [])?;
-                tx.execute(READY, [])?;
+                tx.execute(table, [])?;
+                tx.execute(ready, [])?;
                 tx.pragma_update(None, "application_id", APP_ID)?;
-                tx.pragma_update(None, "user_version", VERSION)?;
+                tx.pragma_update(None, "user_version", expected)?;
             }
-            (APP_ID, VERSION, 2, 2) => {}
+            (APP_ID, v, 2, 2) if v == expected => {}
             _ => return Err(Error::IncompatibleDatabase),
         }
         tx.commit()?;

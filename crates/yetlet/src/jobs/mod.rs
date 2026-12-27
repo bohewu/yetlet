@@ -23,6 +23,8 @@ use std::fmt;
 pub mod dashboard;
 #[cfg(all(feature = "jobs-postgres", not(target_arch = "wasm32")))]
 pub mod postgres;
+#[cfg(feature = "jobs-retry")]
+pub mod retry;
 #[cfg(all(feature = "jobs-runner", not(target_arch = "wasm32")))]
 pub mod runner;
 #[cfg(feature = "jobs-schedule")]

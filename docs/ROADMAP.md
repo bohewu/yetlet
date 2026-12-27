@@ -203,15 +203,15 @@ contract.
 
 ### YT-331 — Persistent Job Retry
 
-The [design contract](YT-331-JOB-RETRY-DESIGN.md) proposes durable retry
-that applications enable per job kind. The
-handler or application classifies retryable failures and decides whether
-repeating business effects is safe. Persist attempt counts and the next
-eligible time under the same Job ID. Settlement and retry scheduling require a
-current lease and its matching generation. Qualify delayed retry, retry exhaustion,
-restart, competing workers and stale settlement rejection on SQLite and
-PostgreSQL. The first slice is the contract. Manual retry requires a separate
-authorization, re-execution policy and audit decision.
+The [v2 design contract](YT-331-JOB-RETRY-DESIGN.md) and
+[checkout guide](../crates/yetlet/guides/jobs.md#optional-persistent-job-retry)
+cover opt-in durable retry by kind on dedicated SQLite or PostgreSQL stores.
+The application classifies failures and owns idempotency. Attempt counts
+and eligibility persist under the original Job ID and settlement requires
+a live claim with the matching generation. Local [checkout qualification](YT-331-JOB-RETRY-DESIGN.md#checkout-qualification)
+passed on SQLite and PostgreSQL, covering process restart, delay,
+exhaustion, competing workers, stale settlement and v1 isolation.
+Manual replay policy, migration and publication remain separate.
 
 ## M28 — Composable Application and Multi-Host Research
 
