@@ -1,7 +1,7 @@
 # Current API reference
 
 Updated on 2026-12-24. This map distinguishes the published Experimental two-package
-SDK (`1.0.0-rc.10`) from independent CLI tooling and checkout samples. The
+SDK (`1.0.0-rc.11`) from independent CLI tooling and checkout samples. The
 checkout API section identifies features outside the published edition.
 `yetlet` contains the shared View and opt-in native capabilities.
 `yetlet-browser` contains browser integrations and depends on the same View.
@@ -20,6 +20,7 @@ source break, feature names and preserved boundaries.
 | Opt-in TLS policy selection per SNI name | SDK `1.0.0-rc.8` | [Managed HTTPS guide](../crates/yetlet/guides/server-axum.md#choose-a-key-exchange-policy-per-dns-name) · [SDK publication and registry consumer](SDK-RC8-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-13) |
 | Opt-in application management v1 provider responses | SDK `1.0.0-rc.9` | [Management guide](../crates/yetlet/guides/management.md) · [SDK publication and registry consumer](SDK-RC9-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-23) |
 | Opt-in application management client, HTTPS reads, audit and configuration revisions, native Auth and observability | SDK `1.0.0-rc.10` | [Application APIs](#application-apis-added-for-sdk-rc10) · [SDK publication and registry consumer](SDK-RC10-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-24) |
+| Opt-in Management v1 operations and managed nodes, bounded retry and background jobs | SDK `1.0.0-rc.11` | [Application APIs](#application-apis-added-for-sdk-rc11) · [SDK publication and registry consumer](SDK-RC11-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-27) |
 
 The DOM APIs include `DomOptions`, `NavigationPolicy`, `ImagePolicy`,
 `validate_with_options` and Wasm `mount_with_options`. Native validation is
@@ -200,7 +201,7 @@ companion. Both packages are built from the repository.
 
 ## CLI Style authoring and checkout Showcase
 
-Published SDKrc.10/CLI0.4.4 artifacts serve separate roles. The Reader
+Published SDKrc.11/CLI0.4.4 artifacts serve separate roles. The Reader
 Edition uses the pair selected in the site manifest.
 Application-owned Rust CSS first shipped in CLI `0.3.0`. The CLI ships Native
 and Browser Style templates with a private build-time generator, build/watch
@@ -283,6 +284,16 @@ or native loader. To decode management replies, add `management-client`, which
 selects the provider and JSON support. Transport is a separate choice.
 On Wasm, explicitly selecting a native feature that requests `serde_json`
 can also compile JSON support, even though the native module remains absent.
+
+### Application APIs added for SDK rc.11
+
+These features are opt-in. Management v1 retains its existing read APIs.
+
+| Feature and target | Entry points in `yetlet` | What the caller controls |
+|---|---|---|
+| [`management-operations` and `management-node`](../crates/yetlet/guides/management.md#optional-operation-wire), native and Wasm | `management::v1::operations`, `management::v1::managed_node::decode` | Check discovery, preview, confirmation, receipts and managed-node stages. Keep transport, authorization and operation policy with the caller and provider. |
+| [`resilience`](../crates/yetlet/guides/resilience.md), native | `resilience::RetryPolicy` | Bound retry attempts and elapsed time. The caller classifies failures and owns idempotency. |
+| [`jobs` and adapters](../crates/yetlet/guides/jobs.md) | `jobs::{Job, JobId, JobStore}`, `runner::{Handlers, Runner}`, `schedule::Daily` | Submit, claim and settle by stable ID. Jobs and daily schedules are portable. SQLite, PostgreSQL and the runner require native targets. |
 
 ## Application options and tools
 
