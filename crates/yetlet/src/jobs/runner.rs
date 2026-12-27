@@ -28,11 +28,37 @@ impl<T: Serialize> JobKind<T> {
     }
 }
 
-type Handler = dyn Fn(&Claim) -> Result<Outcome, RunError> + Send + Sync;
+type Handler<R> = dyn Fn(&Claim) -> Result<R, RunError> + Send + Sync;
+type Routes<R> = BTreeMap<String, Box<Handler<R>>>;
+
+#[cfg(feature = "jobs-retry")]
+use super::retry::{Decision, Policy, RetryStore};
+
+#[cfg(feature = "jobs-retry")]
+/// Typed handlers for a single retry-enabled namespace.
+#[derive(Default)]
+pub struct RetryHandlers(Routes<Decision>);
+
+#[cfg(feature = "jobs-retry")]
+impl RetryHandlers {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Register the opted-in kind. Already submitted jobs always use their
+    /// own saved limit and delay, even if the application policy has changed.
+    pub fn register<T, F>(&mut self, policy: &Policy, handler: F) -> Result<JobKind<T>, InvalidJob>
+    where
+        T: DeserializeOwned + 'static,
+        F: Fn(&JobId, T) -> Decision + Send + Sync + 'static,
+    {
+        register(&mut self.0, policy.kind(), handler)
+    }
+}
 
 /// Explicit, case-sensitive routing shared by all workers in one run.
 #[derive(Default)]
-pub struct Handlers(BTreeMap<String, Box<Handler>>);
+pub struct Handlers(Routes<Outcome>);
 
 impl Handlers {
     pub fn new() -> Self {
@@ -46,22 +72,42 @@ impl Handlers {
         T: DeserializeOwned + 'static,
         F: Fn(&JobId, T) -> Outcome + Send + Sync + 'static,
     {
-        let name = identifier(kind)?;
-        let Entry::Vacant(slot) = self.0.entry(name.clone()) else {
-            return Err(InvalidJob("duplicate job handler"));
-        };
-        slot.insert(Box::new(move |claim| {
-            let job = &claim.job;
-            let payload = job
-                .decode::<T>()
-                .map_err(|_| RunError::InvalidPayload(job.id().clone()))?;
-            if now_ms()? >= claim.expires_at_ms {
-                return Err(RunError::Expired(job.id().clone()));
-            }
-            Ok(handler(job.id(), payload))
-        }));
-        Ok(JobKind(name, PhantomData))
+        register(&mut self.0, kind, handler)
     }
+}
+
+fn register<T, F, R>(
+    routes: &mut Routes<R>,
+    kind: &str,
+    handler: F,
+) -> Result<JobKind<T>, InvalidJob>
+where
+    T: DeserializeOwned + 'static,
+    F: Fn(&JobId, T) -> R + Send + Sync + 'static,
+{
+    let name = identifier(kind)?;
+    let Entry::Vacant(slot) = routes.entry(name.clone()) else {
+        return Err(InvalidJob("duplicate job handler"));
+    };
+    slot.insert(Box::new(move |claim| {
+        let job = &claim.job;
+        let payload = job
+            .decode::<T>()
+            .map_err(|_| RunError::InvalidPayload(job.id().clone()))?;
+        if now_ms()? >= claim.expires_at_ms {
+            return Err(RunError::Expired(job.id().clone()));
+        }
+        Ok(handler(job.id(), payload))
+    }));
+    Ok(JobKind(name, PhantomData))
+}
+
+fn dispatch<R>(routes: &Routes<R>, claim: &Claim) -> Result<R, RunError> {
+    let job = &claim.job;
+    let handle = routes
+        .get(job.kind())
+        .ok_or_else(|| RunError::UnknownKind(job.id().clone()))?;
+    handle(claim)
 }
 
 /// A run stops on worker error. A reported error does not roll back other
@@ -178,6 +224,58 @@ impl Runner {
         S: JobStore,
         F: Fn() -> Result<S, S::Error> + Sync,
     {
+        self.run_with(open, |store| {
+            let Some(claim) = store
+                .claim(now_ms()?, self.lease_ms)
+                .map_err(|_| RunError::Store)?
+            else {
+                return Ok(false);
+            };
+            let outcome = dispatch(&handlers.0, &claim)?;
+            if !store
+                .finish(&claim, now_ms()?, outcome)
+                .map_err(|_| RunError::Settlement(claim.job.id().clone()))?
+            {
+                return Err(RunError::Refused(claim.job.id().clone()));
+            }
+            Ok(true)
+        })
+    }
+
+    #[cfg(feature = "jobs-retry")]
+    /// Run retry-enabled kinds with the same supervision and admission
+    /// contract as [Self::run]. Store clocks are sampled under lock.
+    /// Delayed jobs stay in storage while workers continue polling.
+    pub fn run_retry<S, F>(self, handlers: RetryHandlers, open: F) -> Result<(), RunError>
+    where
+        S: RetryStore,
+        F: Fn() -> Result<S, S::Error> + Sync,
+    {
+        // Negative time is invalid in every store and therefore fails closed.
+        let clock = || now_ms().unwrap_or(-1);
+        self.run_with(open, |store| {
+            let Some(claim) = store
+                .claim(clock, self.lease_ms)
+                .map_err(|_| RunError::Store)?
+            else {
+                return Ok(false);
+            };
+            let decision = dispatch(&handlers.0, &claim)?;
+            if !store
+                .settle(&claim, clock, decision)
+                .map_err(|_| RunError::Settlement(claim.job.id().clone()))?
+            {
+                return Err(RunError::Refused(claim.job.id().clone()));
+            }
+            Ok(true)
+        })
+    }
+
+    fn run_with<S, E>(
+        &self,
+        open: impl Fn() -> Result<S, E> + Sync,
+        step: impl Fn(&mut S) -> Result<bool, RunError> + Sync,
+    ) -> Result<(), RunError> {
         thread::scope(|scope| {
             let mut threads = Vec::new();
             let mut result = Ok(());
@@ -190,7 +288,12 @@ impl Runner {
                     let mut store;
                     let _shutdown = StopOnExit(&self.stop);
                     store = open().map_err(|_| RunError::Store)?;
-                    self.work(&handlers, &mut store)
+                    while !self.stop.stopped() {
+                        if !step(&mut store)? {
+                            self.stop.wait(self.poll);
+                        }
+                    }
+                    Ok(())
                 }) {
                     Ok(worker) => threads.push(worker),
                     Err(_) => {
@@ -205,30 +308,5 @@ impl Runner {
             }
             result
         })
-    }
-
-    fn work(&self, handlers: &Handlers, store: &mut impl JobStore) -> Result<(), RunError> {
-        while !self.stop.stopped() {
-            let Some(claim) = store
-                .claim(now_ms()?, self.lease_ms)
-                .map_err(|_| RunError::Store)?
-            else {
-                self.stop.wait(self.poll);
-                continue;
-            };
-            let job = &claim.job;
-            let handle = handlers
-                .0
-                .get(job.kind())
-                .ok_or_else(|| RunError::UnknownKind(job.id().clone()))?;
-            let outcome = handle(&claim)?;
-            if !store
-                .finish(&claim, now_ms()?, outcome)
-                .map_err(|_| RunError::Settlement(job.id().clone()))?
-            {
-                return Err(RunError::Refused(job.id().clone()));
-            }
-        }
-        Ok(())
     }
 }

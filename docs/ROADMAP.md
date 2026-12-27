@@ -190,6 +190,59 @@ SQLite process-restart qualification confirmed stable UTC occurrence IDs and
 preserved existing work when replaying its application-owned checkpoint.
 More schedule forms and publication remain separate.
 
+### YT-330 — Read-only Jobs Dashboard
+
+The [opt-in checkout dashboard](../crates/yetlet/guides/jobs.md#optional-read-only-jobs-dashboard)
+uses host authentication and one server-authorized store per application or
+tenant scope. The SSR page and JSON reads expose bounded pages, counts and a
+minimal Job ID lookup. Local qualification covered cross-scope denial on
+SQLite and PostgreSQL 17.12, 18.7 and 19.0, plus keyboard pagination with
+JavaScript disabled in Chrome. Publication remains separate. Any future
+operator action needs its own authorization, application policy and audit
+contract.
+
+### YT-331 — Persistent Job Retry
+
+The [v2 design contract](YT-331-JOB-RETRY-DESIGN.md) and
+[checkout guide](../crates/yetlet/guides/jobs.md#optional-persistent-job-retry)
+cover opt-in durable retry by kind on dedicated SQLite or PostgreSQL stores.
+The application classifies failures and owns idempotency. Attempt counts
+and eligibility persist under the original Job ID and settlement requires
+a live claim with the matching generation. Local [checkout qualification](YT-331-JOB-RETRY-DESIGN.md#checkout-qualification)
+passed on SQLite and PostgreSQL, covering process restart, delay,
+exhaustion, competing workers, stale settlement and v1 isolation.
+Manual replay policy, migration and publication remain separate.
+
+### YT-332 — Jobs Dashboard v2
+
+Extend the [read-only checkout dashboard](../crates/yetlet/guides/jobs.md#retry-enabled-stores)
+to observe persistent retry stores from YT-331. The host chooses one explicit
+v1 or v2 store for each authorized scope. Preserve the YT-330 v1 JSON shapes
+and schema validation. The v2 projection adds committed attempts, the saved
+limit, next retry time and terminal exhaustion. Count waiting jobs and show
+exhausted jobs as a subset of failed jobs. Keep the dashboard read-only with
+the same minimal projection and host-owned authorization.
+
+Local [checkout qualification](../crates/yetlet/guides/jobs.md#dashboard-v2-checkout-qualification)
+covered both formats on SQLite and isolated PostgreSQL 17, 18 and 19, plus
+loopback HTTP and Core/Browser feature isolation. Responsive styles and
+semantic markup were checked in source. Rendered desktop and narrow browser
+checks with JavaScript disabled, including keyboard pagination, remain open.
+Publication and operator actions remain separate.
+
+### YT-333 — Jobs Dashboard search and language
+
+Build on [YT-332](#yt-332--jobs-dashboard-v2) with clickable status counts,
+exact Job ID search and [filtered pagination](../crates/yetlet/guides/jobs.md#dashboard-search-and-language)
+on v1 and v2 stores. Keep host-owned scope, the existing JSON response shapes
+and read-only behavior. The server-rendered page supports English and
+Traditional Chinese and preserves the language and filters while paging.
+
+The [checkout qualification](../crates/yetlet/guides/jobs.md#dashboard-search-checkout-qualification)
+covered SQLite and PostgreSQL on both formats, JavaScript-disabled keyboard
+interaction at 390 pixels in the refreshed loopback Demo and normal desktop
+page loads in Chrome. Publication remains separate.
+
 ## M28 — Composable Application and Multi-Host Research
 
 **The original M28 research preceded the released feature-first SDK.** The

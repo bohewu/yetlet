@@ -174,7 +174,9 @@ cancellation and any retry policy.
 
 Use [daily recurring schedules](#daily-recurring-schedules) when the
 application needs to submit work by local calendar time.
-A dashboard and automatic integration with the resilience helper remain separate.
+Use the [read-only dashboard](#optional-read-only-jobs-dashboard) to observe
+v1 work. Use [persistent retry](#optional-persistent-job-retry) for job kinds
+that can safely repeat business effects across worker restarts.
 
 ## Optional native runner
 
@@ -229,6 +231,72 @@ standalone feature and six with SQLite enabled. Formatting and strict Clippy
 passed. Native and Wasm feature checks passed with the runner exposed only
 on native targets. These results qualify the native runner at local checkout
 scope.
+
+## Optional persistent job retry
+
+Enable `jobs-retry` in the source checkout and select `jobs-sqlite` or
+`jobs-postgres`. Use `yetlet::jobs::retry::SqliteStore::open(path)` with a
+fresh dedicated SQLite file or `yetlet::jobs::retry::PostgresStore::open(dsn,
+schema, tls)` with a fresh dedicated PostgreSQL schema. Startup settings,
+credentials, TLS, blocking execution and worker lifecycle remain
+application-owned.
+
+Configure a positive attempt limit and a fixed positive delay in
+milliseconds for each participating kind. The store saves the policy at
+submission. Subsequent policy changes apply to new jobs. A duplicate
+submission leaves the existing job and policy intact.
+
+```rust
+use yetlet::jobs::{Job, retry::{Policy, RetryStore}};
+
+let policy = Policy::new("reindex", 3, 1_000)?;
+let job = Job::new("index-a", "reindex", 0, &String::from("item-a"))?;
+let inserted = store.submit(&job, &policy)?;
+let status = store.status(job.id())?;
+```
+
+Workers call `claim(clock, lease_ms)` and `settle(&claim, clock, decision)`.
+Pass a closure that samples trusted, nonnegative Unix UTC milliseconds
+when the store checks the write. Settle with `Decision::Succeeded`,
+`Decision::Failed` or `Decision::Retryable`. Success and permanent failure
+are terminal. A retryable failure below the limit becomes `Waiting` until
+the persisted `retry_at_ms`. At the limit it becomes `Failed`. Settlement
+returns `true` after commit and `false` for a foreign, expired, stale or
+already settled claim.
+
+Every committed claim, including the first attempt and crash recovery,
+advances the lease generation and consumes one attempt. Scheduling a retry
+preserves the current count. A settlement requires the original claim and a
+live lease. At the exact expiry time another worker can take over with a
+new generation. A recovery scan that encounters an expired claim at the
+limit marks it `Failed` without running it again. Each `claim` call commits
+at most 16 transitions and may return `None` after a recovery-only batch.
+Keep polling for later deliveries. Expiry by itself leaves the stored state
+`Claimed` until recovery.
+
+With `jobs-runner` enabled, use `yetlet::jobs::retry::Handlers::new()` and
+`register::<T, _>(&policy, handler)`. The handler takes `(&JobId, T)` and
+returns a `Decision`. Start workers with `Runner::run_retry(handlers,
+open_store)` and use the regular runner stop handle to close admission and
+drain admitted work. The application supplies a fresh store per worker.
+
+After a restart or an uncertain storage result, reopen the original store
+and read `RetryStatus` by the original Job ID. Its `attempts`, `policy`,
+and `state` fields give the committed count, saved limit and delay, and
+current state including any retry deadline or lease expiry. The application
+owns durable idempotency for business effects. Use the stable Job ID to
+deduplicate or reconcile those effects. A lease only fences writes to job
+state.
+
+The [resilience helper](resilience.md) bounds calls within a single Tokio
+future. Persistent job retry commits scheduling decisions to the store and
+uses no Tokio runtime. If an application combines them, account for the
+external calls possible within each persisted attempt.
+
+Keep existing jobs on their v1 stores. The adapters validate their selected
+format. To observe a v2 store, choose an explicit [retry grant](#retry-enabled-stores).
+Retry uses a separate contract from v1 daily scheduling. Migration and manual
+replay are outside this checkout scope.
 
 ## Daily recurring schedules
 
@@ -300,6 +368,218 @@ Another claim settled the original job, and a later occurrence was admitted.
 The stale-checkpoint regression kept an earlier skipped date absent while
 recovering a later stored occurrence and its checkpoint position.
 These checks used a controlled clock and a local database file.
+
+## Optional read-only Jobs Dashboard
+
+This native feature is available in the source checkout. Enable
+`jobs-dashboard` and the selected `jobs-sqlite` or `jobs-postgres` feature.
+An Axum 0.8 host mounts the dashboard with `Router::new().nest("/jobs", router())`.
+The HTML page is `GET /jobs` (no trailing slash). The JSON routes are
+`GET /jobs/api/jobs`, `GET /jobs/api/counts` and `GET /jobs/api/jobs/{id}`.
+The page loads its same-origin stylesheet from `GET /jobs/dashboard.css`.
+
+The application authenticates the principal and authorizes one application
+or tenant scope on every request before inserting a clone of a server-owned
+`Grant`. Each scope maps to a dedicated initialized SQLite file or PostgreSQL
+schema. A shared store with mixed-tenant jobs is unsupported. Choose the
+scope and grant from trusted application state. A Job ID grants no access.
+
+This middleware example mounts one scope. The host authentication middleware
+must run first and populate `Principal` from a verified identity and its
+current permissions. The `scope` and `grant` arguments come from trusted host
+configuration.
+
+```rust
+use axum::{Router, extract::{Request, State}, middleware::{Next, from_fn_with_state},
+    response::Response};
+use yetlet::jobs::dashboard::{router, Grant};
+
+#[derive(Clone)]
+struct Principal {
+    jobs_read_scopes: Vec<String>,
+}
+
+async fn grant_jobs_read(
+    State((scope, grant)): State<(String, Grant)>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    request.extensions_mut().remove::<Grant>();
+    let allowed = request.extensions().get::<Principal>().is_some_and(|principal| {
+        principal.jobs_read_scopes.contains(&scope)
+    });
+    if allowed {
+        request.extensions_mut().insert(grant.clone());
+    }
+    next.run(request).await
+}
+
+fn jobs_routes(scope: String, grant: Grant) -> Router {
+    Router::new().nest(
+        "/jobs",
+        router().layer(from_fn_with_state((scope, grant), grant_jobs_read)),
+    )
+}
+```
+
+Create a grant at startup with `Grant::sqlite(path)` or
+`Grant::postgres(dsn, schema, tls)` for a v1 store. For v2, see
+[retry-enabled stores](#retry-enabled-stores). Each grant checks its selected
+store format when reading. A missing or incompatible store returns `503`.
+The dashboard opens read-only connections to existing stores inside blocking
+work. For PostgreSQL, use a limited reader role, a TLS connector that verifies
+the server, and connection and statement timeouts. The application controls
+request concurrency.
+
+Dashboard responses set `Cache-Control: private, no-store`. A request without
+a grant gets `403`. A valid ID absent from the authorized store gets `404`,
+including an ID that exists only in another scope. Keep sensitive data out of
+IDs and kinds. The dashboard withholds raw payloads, results, stack traces,
+internal store identity and lease data. The routes provide read access only.
+
+Pages accept `limit` from 1 through 100 (default 25) and an exclusive `after`
+Job ID cursor in bytewise ID order. The list response contains `jobs` and
+`next_after`. Use `next_after` as the next request's cursor or stop when it is
+`null`. Pages and counts are live observations and can reflect different
+points in time. The server-rendered summary, table and pagination work with
+JavaScript disabled.
+
+The v1 list items and ID lookup contain `id`, `kind` and `state`. The
+`state` string is `pending`, `claimed`, `succeeded` or `failed`. The v1
+counts response uses those four state names as keys.
+
+### Retry-enabled stores
+
+In the source checkout, also enable `jobs-retry` and construct
+`Grant::sqlite_retry(path)` or `Grant::postgres_retry(dsn, schema, tls)` for
+the corresponding initialized v2 store. Use the same routes and authorization
+middleware. The server's choice of grant selects the store and response shape
+for that scope.
+
+The v2 list items and ID lookup retain `id`, `kind` and `state`, including
+`waiting` for a scheduled retry. Each item also contains a `retry` object.
+
+| Field | Meaning |
+| --- | --- |
+| `attempts` | Committed attempts so far, including the initial claim and any recovery that claimed the job again. |
+| `max_attempts` | Attempt limit saved at submission. |
+| `next_retry_at_ms` | The persisted retry time in Unix UTC milliseconds for `waiting`. This field is `null` in other states. |
+| `exhausted` | `true` when the stored state is `failed` and all attempts were consumed. |
+
+Exhaustion describes the attempt budget. It does not identify the cause or
+retry classification of the last failure. A successful or still claimed job
+at the limit is outside this subset. The v2 counts response adds `waiting`
+and `exhausted` to the v1 keys. `failed` remains the total number of failed
+jobs, including every exhausted job.
+The v2 page shows attempts against the saved limit and the next retry time
+in UTC. Its summary labels exhaustion as a subset of failures.
+
+### Dashboard search and language
+
+The HTML dashboard supports clickable status counts and exact Job ID search.
+The HTML page and `GET /jobs/api/jobs` accept the same list parameters.
+
+| Parameter | Meaning |
+| --- | --- |
+| `status` | Filter by `pending`, `claimed`, `succeeded`, `failed`, `waiting` or `exhausted`. Omit it for all statuses. |
+| `id` | Match a full, case-sensitive [`JobId`](#submission-and-status). Omit it or leave it blank to clear the ID filter. |
+| `after` | Use the exclusive bytewise Job ID cursor returned by the preceding page. Omit it to start at the beginning. |
+| `limit` | Return 1 through 100 jobs per page. The default is 25. |
+
+When both `status` and `id` are present, a job must match both. The `failed`
+filter includes exhausted jobs. The `waiting` and `exhausted` filters return
+empty lists for a v1 store. Summary counts cover the whole authorized scope.
+For example, `/jobs/api/jobs?status=failed&id=batch-42` returns a list with
+one matching item or an empty `jobs` array. Use `/jobs/api/jobs/batch-42`
+when a missing job should return `404`. The list, counts and single-job JSON
+response shapes stay the same for each store format.
+
+The HTML page also accepts `lang=en` (default) or `lang=zh-TW`. For example,
+`/jobs?lang=zh-TW&status=failed` opens the Traditional Chinese view of failed
+jobs. Search and status selection start at the first page. Pagination
+carries the filters, page size and language forward. The language link
+keeps the current filters and cursor. Clear filters returns to the first
+unfiltered page in the selected language. The page uses ordinary links and
+GET forms so these controls work with JavaScript disabled. The application
+still authorizes every request against its server-selected scope.
+
+With JavaScript enabled, **Auto-refresh** offers 5, 10, 30 and 60 second
+intervals. It starts off. The browser remembers the selection within the
+current tab for this dashboard mount and pauses polling in hidden tabs.
+Polling reads the current filtered page through the same authorized HTML
+route. It keeps the search draft and focus in place. With JavaScript disabled,
+reload the page to read current data.
+
+### Dashboard checkout qualification
+
+The YT-330 v1 checkpoint used Ubuntu 26.04.1 x86_64. Its scoped tests passed
+on SQLite and on fresh, isolated databases running PostgreSQL 17.12, 18.7
+and 19.0. They covered paging, counts, same-ID jobs in two scopes,
+cross-scope denial, payload withholding, cache headers and HTTP
+`400`, `403`, `404`, `405` and `503` responses. Chrome 159.0.8154.112
+with JavaScript disabled rendered the HTML at 1280 and 390 pixels. Tab and
+Enter activated Next page, and long IDs wrapped at 390 pixels. The HTML
+response carried the default CSP header. This browser run verified the
+declaration only.
+
+### Dashboard v2 checkout qualification
+
+The checkout was based on `c941d3e38acc76a71e6b7c6d656b04331e7abc52`. Its
+141-file SDK source and test manifest retained SHA-256
+`168798cfd9ea86807f0f91fd21a88a7311d0e13575220a373d7f8c9b4c9a0672`
+before and after qualification.
+
+On Ubuntu 26.04.1 LTS x86_64 with Rust 1.99, 11 focused native tests passed,
+including v1 and v2 dashboard tests on SQLite 3.54.1. Five PostgreSQL tests
+passed per isolated server version on 17.12, 18.7 and 19.0. They exercised
+both dashboard formats, lease recovery with application data in the same
+database, typed Settings and retry after restart. The dashboard tests covered
+version mismatches, authorization and response projection, including payload
+and internal identity withholding. Successful HTML and stylesheet responses
+carried the default CSP header. A separate database reader role and TLS were
+outside the loopback PostgreSQL test scope.
+
+Native checks passed with each dashboard adapter, both with and without
+`jobs-retry`. Default Core and default Browser Wasm checks and dependency
+trees kept dashboard and job storage dependencies out of both builds.
+
+A standalone synthetic loopback fixture served both formats, the same-origin
+stylesheet, scoped counts and first and next pages with 25 and 11 records.
+Default CSP headers were observed on HTTP responses. Responsive styles and
+semantic markup were checked in source. Browser rendering, reflow, keyboard
+interaction and active CSP enforcement remain unverified for this version.
+
+### Dashboard search checkout qualification
+
+YT-333 was tested on Ubuntu 26.04.1 LTS x86_64 with Rust 1.99.0, based on
+`63e109e5897fd88752668e8e3df57b4bd30d9fc1`. The nine-file checksum list
+includes the Cargo manifests and lockfile, Dashboard implementation and
+focused tests. Its SHA-256 was
+`8e84023868f7e38329bc66ab7b5d69f60499123dbf9b161ab75543cc469802fc`
+before and after qualification.
+
+Both Dashboard formats passed the scoped HTTP tests on SQLite and on each
+isolated PostgreSQL 17.12, 18.7 and 19.0 server. The tests covered exact
+case-sensitive ID matching, combined filters, status-filtered pagination,
+retry subsets, authorization and unchanged JSON shapes. Strict Clippy and
+the default Core and Browser Wasm isolation checks passed.
+
+The refreshed Demo ran on private loopback with separate synthetic SQLite
+v1 and v2 stores and enough pending jobs in each to page at the default
+limit. Headless Google Chrome 159.0.8154.112 with Playwright Core 1.64.1
+used Tab and Enter at 390 × 844 pixels with JavaScript disabled on both
+formats. The keyboard sequence switched from English to Traditional
+Chinese, selected Pending, followed Next page with the status, language
+and limit preserved, and searched for `demo-004` to return to the first
+page. Switching language kept the filters and clearing them restored the
+unfiltered list. The checks confirmed the document language, visible focus
+and no horizontal overflow or clipped controls.
+
+All 28 HTML and stylesheet responses in the keyboard run returned `200`
+with strict CSP and `Cache-Control: private, no-store`. Normal Pending page
+loads on both formats at 1440 × 900 pixels with JavaScript enabled recorded
+zero CSP violation events. Deliberate negative CSP enforcement remains
+unverified. These results cover local checkout and synthetic Demo behavior.
 
 ## Checkout qualification
 

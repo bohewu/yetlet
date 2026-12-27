@@ -62,6 +62,37 @@ impl PostgresStore {
         T::Stream: Send,
         <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
     {
+        Self::connection(dsn, schema, tls, false).map(|(db, table)| Self { db, table })
+    }
+
+    pub(super) fn connection<T>(
+        dsn: &str,
+        schema: &str,
+        tls: T,
+        read_only: bool,
+    ) -> Result<(Client, String), Error>
+    where
+        T: MakeTlsConnect<Socket> + 'static + Send,
+        T::TlsConnect: Send,
+        T::Stream: Send,
+        <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+    {
+        Self::open_layout(dsn, schema, tls, read_only, V1)
+    }
+
+    pub(super) fn open_layout<T>(
+        dsn: &str,
+        schema: &str,
+        tls: T,
+        read_only: bool,
+        layout: Layout,
+    ) -> Result<(Client, String), Error>
+    where
+        T: MakeTlsConnect<Socket> + 'static + Send,
+        T::TlsConnect: Send,
+        T::Stream: Send,
+        <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+    {
         if !(1..=63).contains(&schema.len())
             || schema.as_bytes()[0].is_ascii_digit()
             || !schema
@@ -76,12 +107,15 @@ impl PostgresStore {
         let mut db = config.notice_callback(|_| {}).connect(tls)?;
         db.batch_execute("SET search_path TO pg_catalog, pg_temp")?;
         let table = format!(r#""{schema}".jobs"#);
-        initialize(&mut db, schema, &table)?;
-        Ok(Self { db, table })
+        if read_only {
+            db.batch_execute("SET default_transaction_read_only = on")?;
+        }
+        initialize(&mut db, schema, &table, read_only, layout)?;
+        Ok((db, table))
     }
 }
 
-fn transaction(db: &mut Client) -> Result<Transaction<'_>, Error> {
+pub(super) fn transaction(db: &mut Client) -> Result<Transaction<'_>, Error> {
     let mut tx = db
         .build_transaction()
         .isolation_level(IsolationLevel::ReadCommitted)
@@ -92,14 +126,28 @@ fn transaction(db: &mut Client) -> Result<Transaction<'_>, Error> {
 
 const VERSION: &str = "yetlet.jobs.postgres.v1";
 
-fn initialize(db: &mut Client, schema: &str, table: &str) -> Result<(), Error> {
+pub(super) struct Layout {
+    pub version: &'static str,
+    pub columns: &'static [&'static str],
+    pub create: fn(&str, &str) -> String,
+}
+
+fn initialize(
+    db: &mut Client,
+    schema: &str,
+    table: &str,
+    read_only: bool,
+    layout: Layout,
+) -> Result<(), Error> {
     let mut tx = transaction(db)?;
     // Serialize first opens per database and schema. The next READ COMMITTED
     // statement sees the preceding opener's commit even if this one waited.
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(1498696258, hashtext($1))",
-        &[&schema],
-    )?;
+    if !read_only {
+        tx.query_one(
+            "SELECT pg_advisory_xact_lock(1498696258, hashtext($1))",
+            &[&schema],
+        )?;
+    }
     let existing = tx.query_opt(
         r#"SELECT obj_description(n.oid, 'pg_namespace') = $2 AND EXISTS (
             SELECT FROM pg_class c WHERE c.relnamespace = n.oid AND c.relname = 'jobs'
@@ -113,15 +161,35 @@ fn initialize(db: &mut Client, schema: &str, table: &str) -> Result<(), Error> {
                                       ORDER BY a.attnum)
                    FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0
                      AND NOT a.attisdropped)
-                  = ARRAY['id:text!', 'kind:text!', 'payload:bytea!', 'due:bigint!',
-                          'state:text!', 'generation:bigint!', 'expiry:bigint']
+                  = $3::text[]
               AND (SELECT a.attcollation FROM pg_attribute a
                    WHERE a.attrelid = c.oid AND a.attnum = 1) = '"C"'::regcollation
         ) FROM pg_namespace n WHERE n.nspname = $1"#,
-        &[&schema, &VERSION],
+        &[&schema, &layout.version, &layout.columns],
     )?;
     match existing {
-        None => tx.batch_execute(&format!(r#"
+        None if !read_only => tx.batch_execute(&(layout.create)(schema, table))?,
+        Some(row) if row.try_get::<_, Option<bool>>(0)? == Some(true) => {}
+        _ => return Err(Error::IncompatibleSchema),
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+const V1: Layout = Layout {
+    version: VERSION,
+    columns: &[
+        "id:text!",
+        "kind:text!",
+        "payload:bytea!",
+        "due:bigint!",
+        "state:text!",
+        "generation:bigint!",
+        "expiry:bigint",
+    ],
+    create: |schema, table| {
+        format!(
+            r#"
             CREATE SCHEMA "{schema}";
             CREATE TABLE {table} (
                 id text COLLATE "C" PRIMARY KEY CHECK (octet_length(id) BETWEEN 1 AND 64),
@@ -138,13 +206,10 @@ fn initialize(db: &mut Client, schema: &str, table: &str) -> Result<(), Error> {
             CREATE INDEX jobs_ready ON {table}(due,id) WHERE state IN ('pending','claimed');
             COMMENT ON SCHEMA "{schema}" IS '{VERSION}';
             COMMENT ON TABLE {table} IS '{VERSION}';
-        "#))?,
-        Some(row) if row.try_get::<_,Option<bool>>(0)? == Some(true) => {}
-        Some(_) => return Err(Error::IncompatibleSchema),
-    }
-    tx.commit()?;
-    Ok(())
-}
+        "#
+        )
+    },
+};
 
 fn decode(row: &Row) -> Result<(Job, Status, i64), Error> {
     let id: &str = row.try_get(0)?;
