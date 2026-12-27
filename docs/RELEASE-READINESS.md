@@ -494,6 +494,40 @@ or warnings. The unpublished Core version had no registry yank status to read.
 The existing [workspace OIDC verification scope](CI-SECURITY-REVIEW.md#dependency-audits-in-current-ci)
 and application-owned downstream audit decisions still apply.
 
+### SDK 1.0.0-rc.12 candidate qualification
+
+Tag `v1.0.0-rc.12` selects `9c9bf2f034256016ec7ad4ba8e9f232ad0bbbcff`, whose tree matches the independently
+reviewed [preparation PR #184](https://github.com/bohewu/yetlet/pull/184).
+The opt-in Jobs Dashboard and persistent retry features are part of the
+two-package SDK candidate. The published Reader Edition still selects rc.11.
+
+[Master Rust CI](https://github.com/bohewu/yetlet/actions/runs/52096839849) and
+[documentation CI](https://github.com/bohewu/yetlet/actions/runs/52096839836) passed for the candidate.
+The [unsigned hosted build](https://github.com/bohewu/yetlet/actions/runs/52097733798/attempts/1) verified
+`yetlet` before `yetlet-browser`. The
+[protected readback](https://github.com/bohewu/yetlet/actions/runs/52098208237/attempts/1)
+verified the original ciphertext, inventory and complete private manifest.
+
+| Hosted package | Bytes | SHA-256 |
+|---|---:|---|
+| `yetlet-1.0.0-rc.12.crate` | 692619 | `24fcc86bc4f606ce503651c38ba611fdae436dc8996dfb484cbc4a1505f9145e` |
+| `yetlet-browser-1.0.0-rc.12.crate` | 54312 | `12995abec437ad830aabfef4184baec0925dc67d983636fe42429d43263ef203` |
+
+Clean consumers built the hosted archives on Rust 1.99 for native SQLite
+and Browser Wasm. The localhost Dashboard exercised both SQLite store formats
+with 72 HTTP reads. Anonymous, unprivileged and cross-tenant scope requests
+returned 54 responses with HTTP 403. Two IDs outside the authorized store
+returned HTTP 404. There were 16 successful reads inside the selected scope.
+The test used synthetic host authentication. Application deployment identity
+and PostgreSQL TLS remain separate qualification scopes.
+
+The unfiltered Core archive scan reported the same `rsa` advisory
+(`RUSTSEC-2023-0071`) and `chrono` maintenance warning
+(`RUSTSEC-2026-0543`) as rc.11. The Browser archive reported no advisories or
+warnings. The source PR's CodeQL Rust workflow passed on the matching tree.
+Signing, independent verification and owner publication approval follow this
+candidate qualification.
+
 ## CLI 0.4.4 hosted qualification
 
 Tag `yetlet-cli-v0.4.4` resolves to `9a6e181330189e4f8a74ec8df646bd1871603cb4`.
