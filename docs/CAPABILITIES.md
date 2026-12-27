@@ -1,7 +1,7 @@
 # Current capability and API carrier map
 
 Updated on 2026-12-27. The published Experimental SDK has two implementation packages:
-`yetlet` and `yetlet-browser`, version `1.0.0-rc.11`, available from crates.io.
+`yetlet` and `yetlet-browser`, version `1.0.0-rc.12`, available from crates.io.
 Core defaults are empty. Browser defaults select DOM and thereby Core View.
 Native Web, HTML rendering and GPU/action integrations have explicit feature
 selection and startup wiring. The map below covers both packages in the checkout.
@@ -32,7 +32,7 @@ The original YT-245 preparation selects local SDK `0.9.0-alpha.7` contents;
 these typed constructors are now distributed rather than checkout-only.
 
 
-Published SDKrc.11/CLI0.4.4 artifacts serve separate roles. The independent CLI
+Published SDKrc.12/CLI0.4.4 artifacts serve separate roles. The independent CLI
 ships native/browser Style templates and a private app generator. The Style
 walkthroughs verify SDK alpha.7 with exact app pins and locks. The
 [Style Showcase](../examples/style-showcase/README.md) remains a checkout sample.
@@ -43,7 +43,7 @@ external build-time CSS; ordinary CSS remains the default and supplies unsupport
 syntax. There is no public style crate, renderer change or runtime style injection.
 
 The published SDK includes built-in Core composition with `HostGroup`, custom Hosts
-and `ResourceGroup`. The [RC.11 publication record](SDK-RC11-HOSTED-RECORD.md)
+and `ResourceGroup`. The [RC.12 publication record](SDK-RC12-HOSTED-RECORD.md)
 identifies the public package pair. The [workspace manifest](../Cargo.toml)
 selects the version prepared for the checkout. YT-288 removes the
 composition feature opt-in. [YT-289](M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md#17-yt-289--optional-view-and-browser-feature-isolation)
@@ -109,8 +109,8 @@ the [compatibility guide](COMPATIBILITY.md).
 | `yetlet::management::v1::{operations, managed_node}` | Since SDK rc.11, `management-operations` and `management-node` add checked operation envelopes and read-only Managed Node observations on native and Wasm. Providers own authorization and execution. | No | [Operations](../crates/yetlet/guides/management.md#optional-operation-wire), [Managed Node](../crates/yetlet/guides/management.md#managed-node-v1-readback) |
 | `yetlet::resilience` | Since SDK rc.11, native `resilience` adds caller-classified bounded retries with backoff, jitter and a total timeout. | No | [Retry guide](../crates/yetlet/guides/resilience.md) |
 | `yetlet::jobs` | Since SDK rc.11, `jobs` and `jobs-schedule` expose portable job and daily schedule APIs. `jobs-sqlite`, `jobs-postgres` and `jobs-runner` provide native storage and dispatch. Applications own scheduling cadence and handler effects. | No | [Jobs guide](../crates/yetlet/guides/jobs.md) |
-| `yetlet::jobs::dashboard` | SDK rc.12 candidate, native `jobs-dashboard`. Host-authorized read-only pages and JSON for dedicated SQLite or PostgreSQL stores, with status filters, exact ID search and English or Traditional Chinese HTML. | No | [Dashboard](../crates/yetlet/guides/jobs.md#optional-read-only-jobs-dashboard) |
-| `yetlet::jobs::retry` | SDK rc.12 candidate, opt-in `jobs-retry`. Dedicated v2 SQLite or PostgreSQL stores preserve attempt limits and next retry times. Applications classify failures and own idempotency. | No | [Persistent job retry](../crates/yetlet/guides/jobs.md#optional-persistent-job-retry) |
+| `yetlet::jobs::dashboard` | Since SDK rc.12, native `jobs-dashboard` provides host-authorized read-only pages and JSON for dedicated SQLite or PostgreSQL stores, with status filters, exact ID search and English or Traditional Chinese HTML. | No | [Dashboard](../crates/yetlet/guides/jobs.md#optional-read-only-jobs-dashboard) |
+| `yetlet::jobs::retry` | Since SDK rc.12, opt-in `jobs-retry` preserves attempt limits and next retry times in dedicated v2 SQLite or PostgreSQL stores. Applications classify failures and own idempotency. | No | [Persistent job retry](../crates/yetlet/guides/jobs.md#optional-persistent-job-retry) |
 | `yetlet::https_read` | Since SDK rc.10, `https-read` provides native bounded GETs to a fixed private or loopback address, independently of Web and management. Applications own endpoint approval, credentials, trust, caching and writes. | No | [HTTPS read adapter](../crates/yetlet/guides/management.md#optional-native-transport) |
 | `yetlet::audit` | Since SDK rc.10, `audit` provides dependency-free structured events with typed payloads on native and Wasm. Applications own provenance, transactions and storage. | No | [Audit events](../crates/yetlet/guides/audit.md) |
 | `yetlet::config::revision` | Since SDK rc.10, scoped revisions, typed intent and preview. Native `config` includes these values. Independent `config-revision` exposes them on native and Wasm without loader or secret dependencies. | No | [Revision guide](../crates/yetlet/guides/config.md#revisioned-intent-and-preview), [Wasm preferences](../examples/configuration-audit-wasm/README.md) |
