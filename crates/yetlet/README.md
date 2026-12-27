@@ -1,7 +1,7 @@
 # Yetlet
 
 A small, composable Rust application framework. This guide covers version
-`1.0.0-rc.11`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
+`1.0.0-rc.12`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 
 Core provides application lifetimes. Select View, HTML, Web, native windows, UDP,
@@ -9,18 +9,18 @@ rendering or auxiliary services through Cargo features.
 
 ## Minimal integration
 
-For HTML rendering, use Rust 1.99+ and select the exact registry version:
+For HTML rendering, use Rust 1.99+. When the registry carries this version, use this exact pin:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.11", default-features = false, features = ["html"] }
+yetlet = { version = "=1.0.0-rc.12", default-features = false, features = ["html"] }
 ```
 
 For the current checkout, enable the same HTML capability explicitly:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.11", default-features = false, features = ["html"] }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.12", default-features = false, features = ["html"] }
 ```
 
 ```rust
@@ -43,7 +43,7 @@ For Core lifetimes alone, select the package without optional features:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.11", default-features = false }
+yetlet = { version = "=1.0.0-rc.12", default-features = false }
 ```
 
 `HostGroup` coordinates startup, observed readiness, admission, original
@@ -124,10 +124,15 @@ exchange when `web-tls-post-quantum` is enabled. See the
 
 The optional features below include the existing OIDC, OAuth 2.0,
 observability, audit, configuration and Management v1 read capabilities.
-Version `1.0.0-rc.11` adds job values and storage, native workers, daily
+Version `1.0.0-rc.11` introduced job values and storage, native workers, daily
 schedules, Management v1 operation checks and Managed Node readback, and
-native retry. Both default feature sets and the existing Management v1
-provider contract retain their behavior.
+native retry.
+
+Version `1.0.0-rc.12` includes an optional read-only Jobs Dashboard and
+persistent job retries for SQLite and PostgreSQL. The host authorizes
+each dashboard request for one dedicated store. Applications choose
+retryable failures by job kind and own handler idempotency. Both SDK
+packages retain their existing defaults.
 
 | Capability | Feature | Guide |
 |---|---|---|
@@ -145,6 +150,8 @@ provider contract retain their behavior.
 | Portable typed jobs and synchronous storage contract | `jobs` | [Background jobs](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md) |
 | Native SQLite job storage | `jobs-sqlite` | [Background jobs](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md) |
 | Native PostgreSQL job storage | `jobs-postgres` | [PostgreSQL storage](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md#postgresql-storage) |
+| Read-only job search, counts and retry status | `jobs-dashboard` | [Dashboard](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md#optional-read-only-jobs-dashboard) |
+| Persistent per-kind retry with a stable Job ID | `jobs-retry` | [Job retry](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md#optional-persistent-job-retry) |
 | Native blocking job runner with typed handlers | `jobs-runner` | [Native runner](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md#optional-native-runner) |
 | Application-driven daily scheduling with bundled IANA zones | `jobs-schedule` | [Daily scheduling](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md#daily-recurring-schedules) |
 | Native bounded async retry on application-owned Tokio | `resilience` | [Resilience](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/resilience.md) |

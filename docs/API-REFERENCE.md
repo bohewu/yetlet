@@ -1,6 +1,6 @@
 # Current API reference
 
-Updated on 2026-12-24. This map distinguishes the published Experimental two-package
+Updated on 2026-12-27. This map distinguishes the published Experimental two-package
 SDK (`1.0.0-rc.11`) from independent CLI tooling and checkout samples. The
 checkout API section identifies features outside the published edition.
 `yetlet` contains the shared View and opt-in native capabilities.
@@ -294,6 +294,15 @@ These features are opt-in. Management v1 retains its existing read APIs.
 | [`management-operations` and `management-node`](../crates/yetlet/guides/management.md#optional-operation-wire), native and Wasm | `management::v1::operations`, `management::v1::managed_node::decode` | Check discovery, preview, confirmation, receipts and managed-node stages. Keep transport, authorization and operation policy with the caller and provider. |
 | [`resilience`](../crates/yetlet/guides/resilience.md), native | `resilience::RetryPolicy` | Bound retry attempts and elapsed time. The caller classifies failures and owns idempotency. |
 | [`jobs` and adapters](../crates/yetlet/guides/jobs.md) | `jobs::{Job, JobId, JobStore}`, `runner::{Handlers, Runner}`, `schedule::Daily` | Submit, claim and settle by stable ID. Jobs and daily schedules are portable. SQLite, PostgreSQL and the runner require native targets. |
+
+### SDK rc.12 candidate additions
+
+Select a native SQLite or PostgreSQL adapter alongside either optional feature.
+
+| Feature | API | Application responsibility |
+|---|---|---|
+| [`jobs-dashboard`](../crates/yetlet/guides/jobs.md#optional-read-only-jobs-dashboard) | `yetlet::jobs::dashboard::{router, Grant}` | Authenticate each request and authorize one dedicated store. The read-only page and JSON routes expose counts, filtered pages and Job ID lookup. Use a retry grant for v2 status. |
+| [`jobs-retry`](../crates/yetlet/guides/jobs.md#optional-persistent-job-retry) | `yetlet::jobs::retry::{Policy, RetryStore, Decision}` | Start with a fresh v2 file or schema. Select the attempt limit and fixed delay by kind, classify failures and ensure idempotency. Attempts and retry times persist under the original Job ID. |
 
 ## Application options and tools
 

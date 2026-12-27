@@ -1,6 +1,6 @@
 # Experimental background jobs
 
-Enable the default-off `jobs` feature in Yetlet `1.0.0-rc.11` for
+Enable the default-off `jobs` feature in Yetlet `1.0.0-rc.12` for
 runtime-independent values and the synchronous `JobStore` contract.
 Native applications can select `jobs-sqlite` or `jobs-postgres`. Both enable
 `jobs`. The application selects a store and owns worker startup, scheduling
@@ -234,7 +234,7 @@ scope.
 
 ## Optional persistent job retry
 
-Enable `jobs-retry` in the source checkout and select `jobs-sqlite` or
+Enable the optional `jobs-retry` feature and select `jobs-sqlite` or
 `jobs-postgres`. Use `yetlet::jobs::retry::SqliteStore::open(path)` with a
 fresh dedicated SQLite file or `yetlet::jobs::retry::PostgresStore::open(dsn,
 schema, tls)` with a fresh dedicated PostgreSQL schema. Startup settings,
@@ -296,7 +296,7 @@ external calls possible within each persisted attempt.
 Keep existing jobs on their v1 stores. The adapters validate their selected
 format. To observe a v2 store, choose an explicit [retry grant](#retry-enabled-stores).
 Retry uses a separate contract from v1 daily scheduling. Migration and manual
-replay are outside this checkout scope.
+replay are outside the retry contract.
 
 ## Daily recurring schedules
 
@@ -371,7 +371,7 @@ These checks used a controlled clock and a local database file.
 
 ## Optional read-only Jobs Dashboard
 
-This native feature is available in the source checkout. Enable
+For a native application, enable the optional
 `jobs-dashboard` and the selected `jobs-sqlite` or `jobs-postgres` feature.
 An Axum 0.8 host mounts the dashboard with `Router::new().nest("/jobs", router())`.
 The HTML page is `GET /jobs` (no trailing slash). The JSON routes are
@@ -450,7 +450,7 @@ counts response uses those four state names as keys.
 
 ### Retry-enabled stores
 
-In the source checkout, also enable `jobs-retry` and construct
+Also enable `jobs-retry` and construct
 `Grant::sqlite_retry(path)` or `Grant::postgres_retry(dsn, schema, tls)` for
 the corresponding initialized v2 store. Use the same routes and authorization
 middleware. The server's choice of grant selects the store and response shape
