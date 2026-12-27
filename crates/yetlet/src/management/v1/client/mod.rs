@@ -13,7 +13,7 @@ use json::Object;
 use serde_json::Value;
 use std::time::Duration;
 
-mod json;
+pub(super) mod json;
 
 /// Maximum response bytes after decompression, including whitespace.
 pub const BODY_LIMIT: usize = 262_144;
@@ -167,7 +167,7 @@ impl Observation {
         }
     }
 
-    fn checked(sample: super::Observation) -> Self {
+    pub(super) fn checked(sample: super::Observation) -> Self {
         let source = sample.source;
         match sample.status {
             Status::Observed {
@@ -186,7 +186,7 @@ impl Observation {
     }
 }
 
-fn body(status: u16, bytes: &[u8]) -> Result<Value> {
+pub(super) fn body(status: u16, bytes: &[u8]) -> Result<Value> {
     let value = json::parse(bytes)?;
     if status == 200 {
         return Ok(value);
@@ -283,7 +283,7 @@ pub fn versions(status: u16, bytes: &[u8], expected: &StableTuple) -> Result<Neg
     })
 }
 
-fn scope(value: &Value) -> Result<Scope> {
+pub(super) fn scope(value: &Value) -> Result<Scope> {
     match value.get("mode").and_then(Value::as_str) {
         Some("all") => {
             Object::read(value, &["mode"])?;
@@ -304,11 +304,11 @@ fn scope(value: &Value) -> Result<Scope> {
 
 /// Validate the identity response, including independent extension version lists.
 pub fn discovery(status: u16, bytes: &[u8], expected: &Identity) -> Result<Discovery> {
-    let value = body(status, bytes)?;
-    let obj = Object::read(
-        &value,
-        &["identity", "version", "served_at", "capabilities"],
-    )?;
+    discovery_value(&body(status, bytes)?, expected)
+}
+
+pub(super) fn discovery_value(value: &Value, expected: &Identity) -> Result<Discovery> {
+    let obj = Object::read(value, &["identity", "version", "served_at", "capabilities"])?;
     let identity = versioned(&obj, expected)?;
     let mut grants = Vec::new();
     for cap in obj.array("capabilities", 16)? {
@@ -335,7 +335,7 @@ pub fn discovery(status: u16, bytes: &[u8], expected: &Identity) -> Result<Disco
     })
 }
 
-fn observation(value: &Value) -> Result<super::Observation> {
+pub(super) fn observation(value: &Value) -> Result<super::Observation> {
     let status = value.get("status").and_then(Value::as_str).ok_or(Invalid)?;
     if status == "observed" {
         let obj = Object::read(
@@ -374,16 +374,20 @@ fn observation(value: &Value) -> Result<super::Observation> {
     })
 }
 
-fn collection<T>(
-    status: u16,
-    bytes: &[u8],
+pub(super) struct CollectionHeader<'a> {
+    pub identity: Identity,
+    pub scope: Scope,
+    pub coverage: Coverage,
+    pub membership: super::Observation,
+    pub items: &'a [Value],
+}
+
+pub(super) fn collection_header<'a>(
+    value: &'a Value,
     expected: &Identity,
-    row_fields: &[&str],
-    row: impl Fn(&str, super::Observation, &Object<'_>) -> Result<(Item, T)>,
-) -> Result<Collection<T>> {
-    let value = body(status, bytes)?;
+) -> Result<CollectionHeader<'a>> {
     let obj = Object::read(
-        &value,
+        value,
         &[
             "identity",
             "version",
@@ -407,9 +411,33 @@ fn collection<T>(
     let membership = observation(obj.get("observation")?)?;
     // Enforce the wire count before provider validation, which otherwise
     // truncates. Keep the client's typed rows in response order.
+    Ok(CollectionHeader {
+        identity,
+        scope,
+        coverage,
+        membership,
+        items: obj.array("items", 256)?,
+    })
+}
+
+fn collection<T>(
+    status: u16,
+    bytes: &[u8],
+    expected: &Identity,
+    row_fields: &[&str],
+    row: impl Fn(&str, super::Observation, &Object<'_>) -> Result<(Item, T)>,
+) -> Result<Collection<T>> {
+    let value = body(status, bytes)?;
+    let CollectionHeader {
+        identity,
+        scope,
+        coverage,
+        membership,
+        items: rows,
+    } = collection_header(&value, expected)?;
     let mut records = Vec::new();
     let mut items = Vec::new();
-    for item in obj.array("items", 256)? {
+    for item in rows {
         let fields = Object::read(item, row_fields)?;
         let id = fields.text("resource_id")?;
         let (record, typed) = row(id, observation(fields.get("observation")?)?, &fields)?;
@@ -421,7 +449,7 @@ fn collection<T>(
     }
     let checked = super::Collection::new(
         identity,
-        obj.text("served_at")?,
+        value["served_at"].as_str().ok_or(Invalid)?,
         scope,
         coverage,
         membership,

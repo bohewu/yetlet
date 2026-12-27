@@ -1,0 +1,66 @@
+{
+  "discovery": {
+    "version": 1,
+    "identity": {"application_id": "shop", "group_id": "blue", "instance_id": "node", "run_id": "run-1"},
+    "served_at": "2024-02-29T23:59:59.000Z",
+    "capabilities": [],
+    "operations": [{
+      "extension_id": "example.settings", "action_id": "apply", "action_version": 1,
+      "submit_scope": {"mode": "assigned", "resource_ids": ["node-a"]},
+      "status_scope": {"mode": "all"}
+    }]
+  },
+  "preview_request": {
+    "parameters": {"color": "green"},
+    "preconditions": {"revision": 3}
+  },
+  "preview": {
+    "version": 1,
+    "identity": {"application_id": "shop", "group_id": "blue", "instance_id": "node", "run_id": "run-1"},
+    "served_at": "2024-02-29T23:59:59.500Z",
+    "extension_id": "example.settings", "action_id": "apply", "action_version": 1,
+    "resource_id": "node-a", "operation_id": "op-8",
+    "preview": {"color": "green", "revision": 3, "change": true},
+    "expires_at": "2024-03-01T00:04:59.500Z"
+  },
+  "submit_request": {
+    "parameters": {"color": "green"},
+    "preconditions": {"revision": 3},
+    "confirm": true
+  },
+  "receipt": {
+    "version": 1,
+    "identity": {"application_id": "shop", "group_id": "blue", "instance_id": "node", "run_id": "run-1"},
+    "served_at": "2024-03-01T00:00:02.000Z",
+    "extension_id": "example.settings", "action_id": "apply", "action_version": 1,
+    "resource_id": "node-a", "operation_id": "op-8",
+    "submitted_at": "2024-03-01T00:00:01.000Z",
+    "updated_at": "2024-03-01T00:00:02.000Z",
+    "status": "succeeded",
+    "result": {"effect": "committed", "revision": 4},
+    "receipt_expires_at": "2024-03-02T00:00:02.000Z"
+  },
+  "recovery": {
+    "version": 1,
+    "identity": {"application_id": "shop", "group_id": "blue", "instance_id": "node", "run_id": "run-2"},
+    "served_at": "2024-03-01T00:00:03.000Z",
+    "capabilities": [],
+    "operations": [{
+      "extension_id": "example.settings", "action_id": "apply", "action_version": 1,
+      "status_scope": {"mode": "assigned", "resource_ids": ["node-a"]}
+    }]
+  },
+  "status": {
+    "version": 1,
+    "identity": {"application_id": "shop", "group_id": "blue", "instance_id": "node", "run_id": "run-2"},
+    "served_at": "2024-03-01T00:00:04.000Z",
+    "extension_id": "example.settings", "action_id": "apply", "action_version": 1,
+    "resource_id": "node-a", "operation_id": "op-8",
+    "submitted_at": "2024-03-01T00:00:01.000Z",
+    "updated_at": "2024-03-01T00:00:02.000Z",
+    "status": "succeeded",
+    "result": {"effect": "committed", "revision": 4},
+    "receipt_expires_at": "2024-03-02T00:00:02.000Z"
+  },
+  "error": {"error": {"code": "operation_not_found", "request_id": "req-1", "retryable": false}}
+}

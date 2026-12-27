@@ -8,7 +8,7 @@ A consumer can implement the same wire contract in any language.
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.10", default-features = false, features = ["management"] }
+yetlet = { version = "=1.0.0-rc.11", default-features = false, features = ["management"] }
 serde_json = "1"
 ```
 
@@ -302,6 +302,208 @@ must halt affected reads until the approved binding or grant is restored.
 Protect response and log contents, keep credentials out of URLs and browser
 state, and escape displayed labels. Constructors cannot determine whether
 caller-supplied data is safe to expose under current policy.
+
+## Optional operation wire
+
+Operations extend Management v1 independently of the baseline read routes.
+The provider and consumer can implement this wire in any language. Both
+apply their own current authorization. The provider owns payload schemas,
+local approvals, operation persistence, idempotency and actual effects.
+
+Enable the optional `management-operations` feature in Yetlet `1.0.0-rc.11`.
+It extends `management-client` and exposes
+transport-free checks in `yetlet::management::v1::operations`. The feature
+adds no HTTP or runtime dependency and remains off by default. The published
+read baseline and its existing read-error API are unchanged.
+
+Use `Timing::new` with the caller's current UTC time and maximum sample age.
+The freshness check rejects future samples and samples at or beyond that age.
+Use `Target::new` for the selected extension, action, major and resource,
+and `Request::parse` for the checked review inputs. The `discovery` function
+checks the descriptor set. Its result checks `preview`, `submit` and
+`status` responses. `Preview::confirm` creates a confirmation bound to the
+reviewed operation and same inputs. `Admission::New` and `Admission::Duplicate`
+preserve the HTTP admission distinction. After rediscovery, check `status`
+against the recorded operation, with the previous receipt when available.
+For actions using the managed effect convention, `Receipt::effect()` checks
+that optional profile explicitly. The caller sends every request and selects
+the appropriate provider, principal and local policy.
+
+Use the [synthetic wire vectors](../tests/management-v1/operations.json) to
+compare discovery, preview and submit bodies, normal and recovered receipts,
+and action errors in an independent implementation.
+
+### Discovery and route
+
+An authorized `GET P/v1/identity` response may add an `operations` array
+alongside `capabilities`. An omitted or empty array advertises no actions.
+Each descriptor identifies one exact `extension_id`, `action_id` and
+integer `action_version` from 1 through 65,535, with `status_scope` and
+optional `submit_scope`. Reject duplicate descriptors for the same action
+major. For example:
+
+```json
+{
+  "extension_id": "example.settings",
+  "action_id": "apply",
+  "action_version": 1,
+  "submit_scope": {"mode": "assigned", "resource_ids": ["node-a"]},
+  "status_scope": {"mode": "all"}
+}
+```
+
+Scopes use `{"mode":"all"}` or `{"mode":"assigned","resource_ids":[...]}`.
+An empty assignment authorizes no resources. Status-only discovery omits
+`submit_scope`. A submit scope must be contained in the status scope. Read
+grants do not authorize either phase. Missing or unsupported action majors
+leave that action unavailable without changing core reads. Incompatible
+required fields, types or closed values require an action-major change.
+
+Let `O` be `P/v1/operations/{extension_id}/{action_id}/v{action_version}/resources/{resource_id}`.
+Use the same approved private HTTPS origin, current Bearer principal, JSON
+acceptance and no-store responses as in the [read profile](#private-https-read-profile).
+Requests are queryless. POST uses UTF-8 JSON with `Content-Type: application/json`.
+
+| Request | Body | Success |
+| --- | --- | --- |
+| `POST O/preview` | `parameters` and `preconditions` objects | 200 preview |
+| `POST O/{operation_id}/submit` | Same objects and `"confirm":true` | 202 newly admitted receipt or 200 exact admitted duplicate |
+| `GET O/{operation_id}` | No body | 200 retained receipt |
+
+The POST bodies contain only the listed top-level fields. Each extension
+defines and validates the contents of both input objects.
+
+The operation request checker accepts JSON numbers in `parameters` and
+`preconditions`, including nested values, only as integer tokens in the
+inclusive range `-9007199254740991` through `9007199254740991`. It rejects
+fractions, exponent notation and negative zero before normalization so
+decimal rounding cannot collapse distinct reviewed inputs. This limit is
+specific to the SDK request helper. Baseline reads and generic operation
+replies follow their existing decoding rules. For other numeric domains use
+the action's declared string representation or a separately qualified
+domain codec.
+
+Each success carries `version: 1`, `identity`, `served_at`, `extension_id`,
+`action_id`, `action_version`, `resource_id` and provider-issued
+`operation_id`. `identity` contains `application_id`, `group_id`,
+`instance_id` and `run_id`. Preview adds `preview` (an action-defined
+object) and `expires_at`. The preview is nonmutating and binds the approved
+principal, tuple, resource, action major, current run and exact reviewed
+inputs. Confirm on the same run and before expiry. The provider rechecks
+current grants, binding and preconditions before admitting a request.
+
+### Receipts, errors and recovery
+
+Submit and status responses add `status`, `submitted_at` and `updated_at`.
+Require `submitted_at <= updated_at <= served_at`. A terminal receipt's
+expiry must be later than `served_at` and the consumer's check time.
+States are `accepted`, `running`, `succeeded`, `failed`, `cancelled` and
+`indeterminate`. A terminal state (`succeeded`, `failed` or `cancelled`)
+includes `receipt_expires_at`. Terminal and indeterminate states include
+an action-defined `result` object. Keep the original submission time and
+prevent regression from terminal state. The generic result object has no
+required `effect` key. An extension can adopt a managed-operation convention
+using the closed values `none`, `partial`, `committed` and `unknown`.
+Under that convention a succeeded result is committed and an unknown
+result is indeterminate.
+For a configuration action, a successful commit describes a durable effect.
+Check separate application readback and independently probe live behavior.
+Keep ownership epoch separate from publication history.
+
+Action errors use `{"error":{"code":"forbidden","request_id":"req-a","retryable":false}}`.
+Use 403 `forbidden` for denied authority, 404 `operation_not_found` for a
+missing or principal-inaccessible receipt within a granted route, and 409
+`operation_conflict`, `preview_expired` or `precondition_failed` for a
+changed binding, expired preview or obsolete precondition. Carry the
+applicable [baseline error and HTTP header rules](#read-errors); for 405
+advertise the method allowed by that route. Check authority before
+exposing support or records.
+
+Use the baseline identifier and JSON limits: IDs are 1–64 ASCII bytes,
+start with an alphanumeric character, and use only alphanumerics or `._-`.
+Allow up to 16 operation descriptors and 128 distinct assigned IDs, with
+at most 256 KiB decoded JSON and depth 16. Reject duplicate keys and wrong
+types. New additive response fields do not waive phase requirements.
+Use valid UTC timestamps in `YYYY-MM-DDTHH:MM:SS.mmmZ` form. A preview
+lifetime is positive and at most five minutes from `served_at`.
+
+Retain opaque operation IDs within their original tuple. After a lost
+response or restart, rediscover the serving run and look up the original
+provider, target, action major and operation ID under a current status grant.
+The reply identifies the **current serving run**. Keep the initiating run
+for history. A changed run expires an unsubmitted preview while the durable
+receipt survives. A retryable error allows bounded status recovery. A
+missing, denied, expired or indeterminate receipt never licenses automatic
+submit replay. Reconcile with authorized provider evidence before deciding
+whether to start a new operation.
+
+## Managed Node v1 readback
+
+Discover `management.managed-node` version 1 in the read `capabilities`
+array. An authorized consumer uses `GET P/v1/extensions/management.managed-node/v1`
+with the same private HTTPS binding and current serving identity as the
+[baseline read profile](#private-https-read-profile). An absent or
+incompatible extension leaves the baseline reads available. Its scope grants
+readback only. Local policy decides which viewer may see each node and
+whether a writer can act.
+
+Use the v1 collection envelope with `version: 1`, `identity`, `served_at`,
+`scope`, `coverage`, conditional `reason`, membership `observation` and
+`items`. The provider filters by current scope before enumeration. Each item
+has a unique `resource_id` and its own `observation`. An observed item adds
+the current `mode` (`standalone` or `managed`), `owner_id`, positive
+`ownership_epoch` and four separate stage observations. An unsupported or
+unavailable item omits those values.
+
+| Stage | What an observed value establishes |
+| --- | --- |
+| `desired` | The provider's recorded authorized target. |
+| `committed` | Durable commitment of that publication. |
+| `applied` | Sampled active runtime state. |
+| `verified` | A separate runtime effect check against the applied publication. |
+
+A stage has its own `observation`. When observed, it adds `revision`,
+`content_identity`, positive `ownership_epoch` and publication `operation_id`.
+At initial revision zero, omit `operation_id`. Unavailable or unsupported
+stages omit publication fields and provide the corresponding v1 observation
+and reason. For example, a node can report complete membership, committed
+revision 2, applied revision 1 and unsupported verification. The stages
+can advance independently. Revisions and epochs use v1 exact integers.
+A stage's publication epoch cannot exceed the item's current epoch.
+
+The item's top-level `ownership_epoch` describes current authority. Inside
+each stage, the field of the same name records the epoch at publication.
+After handback, the local owner may be at epoch 3 while the active revision
+was published at epoch 2. A receipt, revision number or owner epoch alone
+cannot establish application. Compare revision, content identity, historical
+publication epoch and operation ID when present as one publication key.
+
+### Checked Managed Node readback
+
+Enable the default-off `management-node` feature in Yetlet `1.0.0-rc.11`.
+It extends `management-client` and adds no transport or runtime.
+Call `yetlet::management::v1::managed_node::decode(status, bytes, &discovery)`
+with checked read discovery for the expected serving run. The result is
+`client::Collection<Node>` with per-node observations and optional `state`.
+Each stage exposes an observation and optional `publication`. A
+`Publication` calls its historical epoch `publication_epoch` in Rust.
+The response scope governs wire membership. Callers restrict display to
+current local approvals and the discovery grant as well. Samples later than
+the response's `served_at` are invalid.
+
+Complete, fresh membership is required to conclude group convergence or
+use the collection for change admission. Partial coverage can still carry
+evidence for an exact authorized node on the current run. Check membership,
+node and stage freshness separately using `Observation::freshness` with
+elapsed time and the local freshness limit. Treat unsupported, unavailable
+and stale stages as distinct outcomes. Only consider verification when
+`applied.publication` and `verified.publication` are both present, both
+observations are fresh, and revision, content identity, publication epoch
+and operation ID (if present) all match. The fresh probe is independent of
+submission and readback. Re-sample after restart. The decoder preserves the
+stages and coverage for caller evaluation. It supplies no inferred
+application or writer authority.
+See the [synthetic wire vectors](../tests/management-v1/managed-node.json).
 
 ## Verification scope
 

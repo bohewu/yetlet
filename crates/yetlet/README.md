@@ -1,7 +1,7 @@
 # Yetlet
 
 A small, composable Rust application framework. This guide covers version
-`1.0.0-rc.10`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
+`1.0.0-rc.11`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 
 Core provides application lifetimes. Select View, HTML, Web, native windows, UDP,
@@ -9,18 +9,18 @@ rendering or auxiliary services through Cargo features.
 
 ## Minimal integration
 
-Use Rust 1.99+ and this exact registry dependency for HTML rendering:
+For HTML rendering, use Rust 1.99+ and select the exact registry version:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.10", default-features = false, features = ["html"] }
+yetlet = { version = "=1.0.0-rc.11", default-features = false, features = ["html"] }
 ```
 
 For the current checkout, enable the same HTML capability explicitly:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.10", default-features = false, features = ["html"] }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.11", default-features = false, features = ["html"] }
 ```
 
 ```rust
@@ -43,7 +43,7 @@ For Core lifetimes alone, select the package without optional features:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.10", default-features = false }
+yetlet = { version = "=1.0.0-rc.11", default-features = false }
 ```
 
 `HostGroup` coordinates startup, observed readiness, admission, original
@@ -122,11 +122,12 @@ exchange when `web-tls-post-quantum` is enabled. See the
 
 ## Features and guides
 
-This release includes optional native OIDC and OAuth 2.0 integrations,
-Management v1 decoders and HTTPS reads, native logging, metrics, health and
-trace propagation, and structured audit and configuration revision values.
-Select the capabilities your application uses. Both default feature sets and
-the existing Management v1 provider contract retain their behavior.
+The optional features below include the existing OIDC, OAuth 2.0,
+observability, audit, configuration and Management v1 read capabilities.
+Version `1.0.0-rc.11` adds job values and storage, native workers, daily
+schedules, Management v1 operation checks and Managed Node readback, and
+native retry. Both default feature sets and the existing Management v1
+provider contract retain their behavior.
 
 | Capability | Feature | Guide |
 |---|---|---|
@@ -138,7 +139,15 @@ the existing Management v1 provider contract retain their behavior.
 | Portable HTTP action errors/envelopes | `actions-http` (enables `actions` and serde) | [Actions](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/actions.md) |
 | Experimental management read replies | `management` (serde) | [Management](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/management.md) |
 | Checked Management v1 decoding on native and Wasm | `management-client` | [Management consumer](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/management.md#checked-consumer) |
+| Transport-free operation discovery, preview and receipt checks on native and Wasm | `management-operations` | [Operation wire](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/management.md#optional-operation-wire) |
+| Transport-free Managed Node v1 readback on native and Wasm | `management-node` | [Managed Node readback](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/management.md#managed-node-v1-readback) |
 | Bounded native HTTPS GETs to an approved private endpoint | `https-read` | [HTTPS read adapter](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/management.md#optional-native-transport) |
+| Portable typed jobs and synchronous storage contract | `jobs` | [Background jobs](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md) |
+| Native SQLite job storage | `jobs-sqlite` | [Background jobs](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md) |
+| Native PostgreSQL job storage | `jobs-postgres` | [PostgreSQL storage](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md#postgresql-storage) |
+| Native blocking job runner with typed handlers | `jobs-runner` | [Native runner](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md#optional-native-runner) |
+| Application-driven daily scheduling with bundled IANA zones | `jobs-schedule` | [Daily scheduling](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/jobs.md#daily-recurring-schedules) |
+| Native bounded async retry on application-owned Tokio | `resilience` | [Resilience](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/resilience.md) |
 | Local reactive graph | `reactive` | [Reactive](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/reactive.md) |
 | Native HTTP/Router/Tower integration | `web`; add `html` for SSR | [Server](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md) |
 | Experimental managed HTTPS, SNI and optional startup HTTPS probe | `web-tls` | [HTTPS](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#per-host-https) |
@@ -171,6 +180,13 @@ options decide activation. Settings loading remains optional. Native modules
 and their networking/storage/crypto dependencies are absent on wasm32, even with
 all features selected; shared serialization may still compile. No provider,
 subscriber, cache, DI container or automatic retry is installed by importing it.
+
+Applications select and configure the job store, worker lifecycle and
+schedule checkpoints. Leases fence settlement in the store and recovery
+permits duplicate delivery, so handlers still own external idempotency.
+Management checks leave transport, authorization and execution to the
+application. A durable receipt alone does not establish live application.
+Retry requires caller classification and safe repetition of the operation.
 
 The 1.0 compatibility scope covers the documented Core, View, HTML, Web
 and Reactive APIs and behavior on the selected targets. See the
