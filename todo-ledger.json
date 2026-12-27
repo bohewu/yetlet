@@ -1382,6 +1382,16 @@
         "crates/yetlet/guides/jobs.md"
       ],
       "notes": "Priority P2; size M; daily checkout slice only. Stable UTC occurrence IDs, explicit IANA timezone and DST policy, bounded missed work, overlap under a serial owner and application-owned checkpoints. Five standalone tests and seven with SQLite, including process restart and replay. No runner dependency. Publication remains separate."
+    },
+    {
+      "id": "YT-330",
+      "summary": "Add an opt-in read-only Jobs Dashboard",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": ["YT-326", "YT-327"],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": ["crates/yetlet/guides/jobs.md#optional-read-only-jobs-dashboard"],
+      "notes": "Priority P2; size M; local checkout qualification only. Host-granted scope, bounded pages, counts and Job ID reads passed on SQLite and PostgreSQL 17.12, 18.7 and 19.0, including cross-scope denial and payload withholding. JavaScript-disabled Chrome verified keyboard pagination at desktop and narrow widths. Publication remains separate."
     }
   ]
 }

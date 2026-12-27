@@ -174,7 +174,8 @@ cancellation and any retry policy.
 
 Use [daily recurring schedules](#daily-recurring-schedules) when the
 application needs to submit work by local calendar time.
-A dashboard and automatic integration with the resilience helper remain separate.
+Use the [read-only dashboard](#optional-read-only-jobs-dashboard) to observe
+work. Automatic integration with the resilience helper remains separate.
 
 ## Optional native runner
 
@@ -300,6 +301,87 @@ Another claim settled the original job, and a later occurrence was admitted.
 The stale-checkpoint regression kept an earlier skipped date absent while
 recovering a later stored occurrence and its checkpoint position.
 These checks used a controlled clock and a local database file.
+
+## Optional read-only Jobs Dashboard
+
+This native feature is available in the source checkout. Enable
+`jobs-dashboard` and the selected `jobs-sqlite` or `jobs-postgres` feature.
+An Axum 0.8 host mounts the dashboard with `Router::new().nest("/jobs", router())`.
+The HTML page is `GET /jobs` (no trailing slash). The JSON routes are
+`GET /jobs/api/jobs`, `GET /jobs/api/counts` and `GET /jobs/api/jobs/{id}`.
+
+The application authenticates the principal and authorizes one application
+or tenant scope on every request before inserting a clone of a server-owned
+`Grant`. Each scope maps to a dedicated initialized SQLite file or PostgreSQL
+schema. A shared store with mixed-tenant jobs is unsupported. Choose the
+scope and grant from trusted application state. A Job ID grants no access.
+
+This middleware example mounts one scope. The host authentication middleware
+must run first and populate `Principal` from a verified identity and its
+current permissions. The `scope` and `grant` arguments come from trusted host
+configuration.
+
+```rust
+use axum::{Router, extract::{Request, State}, middleware::{Next, from_fn_with_state},
+    response::Response};
+use yetlet::jobs::dashboard::{router, Grant};
+
+#[derive(Clone)]
+struct Principal {
+    jobs_read_scopes: Vec<String>,
+}
+
+async fn grant_jobs_read(
+    State((scope, grant)): State<(String, Grant)>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    request.extensions_mut().remove::<Grant>();
+    let allowed = request.extensions().get::<Principal>().is_some_and(|principal| {
+        principal.jobs_read_scopes.contains(&scope)
+    });
+    if allowed {
+        request.extensions_mut().insert(grant.clone());
+    }
+    next.run(request).await
+}
+
+fn jobs_routes(scope: String, grant: Grant) -> Router {
+    Router::new().nest(
+        "/jobs",
+        router().layer(from_fn_with_state((scope, grant), grant_jobs_read)),
+    )
+}
+```
+
+Create a grant at startup with `Grant::sqlite(path)` or
+`Grant::postgres(dsn, schema, tls)`. The dashboard opens read-only connections
+to existing stores inside blocking work. For PostgreSQL, use a limited
+reader role, a TLS connector that verifies the server and connection and
+statement timeouts. The application controls request concurrency.
+
+Dashboard responses set `Cache-Control: private, no-store`. A request without
+a grant gets `403`. A valid ID absent from the authorized store gets `404`,
+including an ID that exists only in another scope. The dashboard projects
+only ID, kind and state. Keep sensitive data out of IDs and kinds. Raw
+payloads, results and stack traces are excluded.
+
+Pages accept `limit` from 1 through 100 (default 25) and an exclusive `after`
+Job ID cursor in bytewise ID order. Use the JSON response's `next_after`
+to advance when present. Aggregates count the four stored states. Pages and
+counts are live observations and can reflect different points in time.
+
+### Dashboard checkout qualification
+
+On Ubuntu 26.04.1 x86_64, the scoped tests passed on SQLite and on fresh,
+isolated databases running PostgreSQL 17.12, 18.7 and 19.0. They covered
+paging, counts, same-ID jobs in two scopes, cross-scope denial, payload
+withholding, cache headers and HTTP
+`400`, `403`, `404`, `405` and `503` responses. Chrome 159.0.8154.112
+with JavaScript disabled rendered the HTML at 1280 and 390 pixels. Tab and
+Enter activated Next page, and long IDs wrapped at 390 pixels. The HTML
+response carried the default CSP header. This browser run verified the
+declaration only.
 
 ## Checkout qualification
 

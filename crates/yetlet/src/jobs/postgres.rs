@@ -62,6 +62,21 @@ impl PostgresStore {
         T::Stream: Send,
         <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
     {
+        Self::connection(dsn, schema, tls, false).map(|(db, table)| Self { db, table })
+    }
+
+    pub(super) fn connection<T>(
+        dsn: &str,
+        schema: &str,
+        tls: T,
+        read_only: bool,
+    ) -> Result<(Client, String), Error>
+    where
+        T: MakeTlsConnect<Socket> + 'static + Send,
+        T::TlsConnect: Send,
+        T::Stream: Send,
+        <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+    {
         if !(1..=63).contains(&schema.len())
             || schema.as_bytes()[0].is_ascii_digit()
             || !schema
@@ -76,8 +91,11 @@ impl PostgresStore {
         let mut db = config.notice_callback(|_| {}).connect(tls)?;
         db.batch_execute("SET search_path TO pg_catalog, pg_temp")?;
         let table = format!(r#""{schema}".jobs"#);
-        initialize(&mut db, schema, &table)?;
-        Ok(Self { db, table })
+        if read_only {
+            db.batch_execute("SET default_transaction_read_only = on")?;
+        }
+        initialize(&mut db, schema, &table, read_only)?;
+        Ok((db, table))
     }
 }
 
@@ -92,14 +110,16 @@ fn transaction(db: &mut Client) -> Result<Transaction<'_>, Error> {
 
 const VERSION: &str = "yetlet.jobs.postgres.v1";
 
-fn initialize(db: &mut Client, schema: &str, table: &str) -> Result<(), Error> {
+fn initialize(db: &mut Client, schema: &str, table: &str, read_only: bool) -> Result<(), Error> {
     let mut tx = transaction(db)?;
     // Serialize first opens per database and schema. The next READ COMMITTED
     // statement sees the preceding opener's commit even if this one waited.
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(1498696258, hashtext($1))",
-        &[&schema],
-    )?;
+    if !read_only {
+        tx.query_one(
+            "SELECT pg_advisory_xact_lock(1498696258, hashtext($1))",
+            &[&schema],
+        )?;
+    }
     let existing = tx.query_opt(
         r#"SELECT obj_description(n.oid, 'pg_namespace') = $2 AND EXISTS (
             SELECT FROM pg_class c WHERE c.relnamespace = n.oid AND c.relname = 'jobs'
@@ -121,7 +141,7 @@ fn initialize(db: &mut Client, schema: &str, table: &str) -> Result<(), Error> {
         &[&schema, &VERSION],
     )?;
     match existing {
-        None => tx.batch_execute(&format!(r#"
+        None if !read_only => tx.batch_execute(&format!(r#"
             CREATE SCHEMA "{schema}";
             CREATE TABLE {table} (
                 id text COLLATE "C" PRIMARY KEY CHECK (octet_length(id) BETWEEN 1 AND 64),
@@ -140,7 +160,7 @@ fn initialize(db: &mut Client, schema: &str, table: &str) -> Result<(), Error> {
             COMMENT ON TABLE {table} IS '{VERSION}';
         "#))?,
         Some(row) if row.try_get::<_,Option<bool>>(0)? == Some(true) => {}
-        Some(_) => return Err(Error::IncompatibleSchema),
+        _ => return Err(Error::IncompatibleSchema),
     }
     tx.commit()?;
     Ok(())

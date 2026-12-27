@@ -15,6 +15,12 @@
 use serde::{Serialize, de::DeserializeOwned};
 use std::fmt;
 
+#[cfg(all(
+    feature = "jobs-dashboard",
+    any(feature = "jobs-sqlite", feature = "jobs-postgres"),
+    not(target_arch = "wasm32")
+))]
+pub mod dashboard;
 #[cfg(all(feature = "jobs-postgres", not(target_arch = "wasm32")))]
 pub mod postgres;
 #[cfg(all(feature = "jobs-runner", not(target_arch = "wasm32")))]

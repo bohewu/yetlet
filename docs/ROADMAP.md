@@ -192,17 +192,19 @@ More schedule forms and publication remain separate.
 
 ### YT-330 — Read-only Jobs Dashboard
 
-Plan an opt-in dashboard with the host application's authentication. Enforce
-application or tenant scope on the server for each list, aggregate and Job ID
-request. Use one minimal projection and bounded pagination contract for
-SQLite and PostgreSQL. Omit raw payloads, results and stack traces by default.
-Qualify pagination, aggregate consistency and cross-scope denial on both
-stores. The first slice is read-only. Any future operator action needs its
-own authorization, application policy and audit contract.
+The [opt-in checkout dashboard](../crates/yetlet/guides/jobs.md#optional-read-only-jobs-dashboard)
+uses host authentication and one server-authorized store per application or
+tenant scope. The SSR page and JSON reads expose bounded pages, counts and a
+minimal Job ID lookup. Local qualification covered cross-scope denial on
+SQLite and PostgreSQL 17.12, 18.7 and 19.0, plus keyboard pagination with
+JavaScript disabled in Chrome. Publication remains separate. Any future
+operator action needs its own authorization, application policy and audit
+contract.
 
 ### YT-331 — Persistent Job Retry
 
-Define a durable retry contract that applications enable per job kind. The
+The [design contract](YT-331-JOB-RETRY-DESIGN.md) proposes durable retry
+that applications enable per job kind. The
 handler or application classifies retryable failures and decides whether
 repeating business effects is safe. Persist attempt counts and the next
 eligible time under the same Job ID. Settlement and retry scheduling require a

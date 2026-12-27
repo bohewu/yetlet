@@ -65,19 +65,30 @@ impl SqliteStore {
     /// Initialize a fresh file or reopen a store with the same schema.
     /// The application provides a trusted path. No existing schemas are migrated.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
-        let path = path.as_ref();
+        Self::connection(path.as_ref(), false).map(|db| Self { db })
+    }
+
+    pub(super) fn connection(path: &Path, read_only: bool) -> Result<Connection, Error> {
         if path.as_os_str().is_empty()
             || path == Path::new(":memory:")
             || path.as_os_str().as_encoded_bytes().starts_with(b"file:")
         {
             return Err(Error::IncompatibleDatabase);
         }
-        let mut db = Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
-        )?;
+        let (flags, behavior) = if read_only {
+            (
+                OpenFlags::SQLITE_OPEN_READ_ONLY,
+                TransactionBehavior::Deferred,
+            )
+        } else {
+            (
+                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
+                TransactionBehavior::Immediate,
+            )
+        };
+        let mut db = Connection::open_with_flags(path, flags)?;
         db.busy_timeout(Duration::from_millis(500))?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = db.transaction_with_behavior(behavior)?;
         let app: i32 = tx.pragma_query_value(None, "application_id", |r| r.get(0))?;
         let version: i32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
         let (objects, known): (i64, i64) = tx.query_row(
@@ -86,7 +97,7 @@ impl SqliteStore {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         match (app, version, objects, known) {
-            (0, 0, 0, 0) => {
+            (0, 0, 0, 0) if !read_only => {
                 tx.execute(TABLE, [])?;
                 tx.execute(READY, [])?;
                 tx.pragma_update(None, "application_id", APP_ID)?;
@@ -96,7 +107,7 @@ impl SqliteStore {
             _ => return Err(Error::IncompatibleDatabase),
         }
         tx.commit()?;
-        Ok(Self { db })
+        Ok(db)
     }
 }
 

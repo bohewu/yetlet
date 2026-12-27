@@ -2,7 +2,7 @@
 
 Derived from [`todo-ledger.json`](todo-ledger.json). The project backlog source is [`docs/BACKLOG.md`](docs/BACKLOG.md).
 
-**Items:** 107 — 99 Done, 1 Blocked, 7 Todo.
+**Items:** 108 — 100 Done, 1 Blocked, 7 Todo.
 
 Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing IME, repaired Firefox/Orca speech and final Chrome/Firefox PASS. The owner-amended full 62-minute mixed-load run passed with 45,000 measured requests and zero errors, followed by fresh independent review PASS. The original synchronized-burst failure remains a limitation. GPU is unactivated. See [qualification](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence), [desktop acceptance](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence) and [handoff](docs/PRODUCTION-READINESS-PHASE2.md#m11-board-acceptance-and-original-blocked-journeys).
 
@@ -28,6 +28,7 @@ Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing
 
 | ID | Priority | Work item | Depends on | Evidence |
 |---|---|---|---|---|
+| `YT-330` | medium | Add an opt-in read-only Jobs Dashboard | YT-326, YT-327 | [Dashboard checkout qualification](crates/yetlet/guides/jobs.md#dashboard-checkout-qualification) passed SQLite and PostgreSQL 17.12, 18.7 and 19.0 scoped reads, cross-scope denial, payload withholding and JavaScript-disabled Chrome keyboard pagination at desktop and narrow widths. Publication remains separate. |
 | `YT-329` | medium | Evaluate recurring job schedules | YT-326 | [Daily checkout scheduler](crates/yetlet/guides/jobs.md#schedule-checkout-qualification) passed standalone and SQLite checks, including DST, bounded catch-up and checkpoint replay of the same stored Job ID. |
 | `YT-328` | medium | Add an optional background job runner | YT-326 | [Native checkout runner](crates/yetlet/guides/jobs.md#runner-checkout-qualification) passed standalone and SQLite checks, including bounded concurrent claims and original-ID completion during drain. |
 | `YT-327` | medium | Add optional PostgreSQL job storage | YT-326 | [Native checkout qualification](crates/yetlet/guides/jobs.md#postgresql-checkout-qualification) passed two live PostgreSQL tests and the Settings sample on both stores. Publication remains separate. |

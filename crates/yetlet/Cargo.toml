@@ -21,6 +21,7 @@ distributed-tracing = ["dep:tracing", "dep:tracing-subscriber", "dep:opentelemet
 health = []
 https-read = ["dep:tokio", "tokio/time", "dep:rustls", "dep:hyper", "hyper/client", "dep:hyper-rustls", "dep:hyper-util", "hyper-util/client-legacy", "hyper-util/http1", "dep:http-body-util"]
 jobs = ["dep:serde", "dep:serde_json"]
+jobs-dashboard = ["jobs", "web", "html"]
 jobs-postgres = ["jobs", "dep:postgres"]
 jobs-runner = ["jobs"]
 jobs-schedule = ["jobs", "dep:jiff"]
