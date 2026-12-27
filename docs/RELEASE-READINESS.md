@@ -1,11 +1,11 @@
 # Yetlet Prototype Release Readiness
 
-**Current distribution (2026-12-24):** **Published SDK:** `1.0.0-rc.10` (`yetlet` / `yetlet-browser`).
+**Current distribution (2026-12-27):** **Published SDK:** `1.0.0-rc.11` (`yetlet` / `yetlet-browser`).
 **Published CLI:** `0.4.4` (`yetlet-cli`). The accepted
-[SDK publication record](SDK-RC10-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-24)
+[SDK publication record](SDK-RC11-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-27)
 and [CLI publication record](CLI-044-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-22)
 record actual GitHub/crates.io delivery, exact archives, signatures and consumer limits.
-SDK rc.10 includes empty-default Core composition, optional View/HTML, the
+The published SDK includes empty-default Core composition, optional View/HTML, the
 Web namespace, and opt-in hybrid TLS 1.3 key agreement. Managed HTTPS
 enforces configurable connection and HTTP/1 request-header limits.
 The `acme` feature offers an opt-in HTTP-01 issuer that hands off verified,
@@ -17,14 +17,14 @@ SDK rc.9 adds opt-in [checked management provider responses](../crates/yetlet/gu
 SDK rc.10 adds [optional native identity and application capabilities](API-REFERENCE.md#application-apis-added-for-sdk-rc10).
 CLI 0.4.4 builds against SDK `1.0.0-rc.8` and resolves each app's SDK separately
 with exact pins and locks. Both published distributions passed
-their registry consumers. The Reader Edition selects SDK `1.0.0-rc.10`
+their registry consumers. The Reader Edition selects SDK `1.0.0-rc.11`
 and CLI `0.4.4`. The [live guide](https://bohewu.github.io/yetlet/) labels its
 deployed SDK/CLI edition and source commit.
 The support scope remains Experimental.
 
 ## SDK 1.0 release candidate acceptance
 
-**Status:** The published SDK `1.0.0-rc.10` passed its registry consumer.
+**Status:** The published SDK `1.0.0-rc.11` passed its registry consumer.
 The RC.1 source-freeze rehearsal started from
 verified Git commit `f3920d45b0c071976163aa8fa09c5719643262dd`. The two SDK
 packages inherit `0.9.0-alpha.9` at that commit. The release source adds the SDK
@@ -34,7 +34,7 @@ rehearsal record identifies the tested delta and rehearsal archive digests. The
 owner approved the 1.0 compatibility scope below and the local release commit.
 The [accepted publication record](SDK-RC1-HOSTED-RECORD.md) records the completed
 owner gate, registry delivery and public consumer results for RC.1. The
-[RC.10 publication record](SDK-RC10-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-24) retains the current archive and consumer results.
+[RC.11 publication record](SDK-RC11-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-27) retains the current archive and consumer results.
 
 The published alpha.9 pair is the migration baseline. The independent CLI
 0.4.4 release covers the current SDK consumer path.
@@ -462,8 +462,7 @@ Tag `v1.0.0-rc.11` resolves to
 of [PR #180](https://github.com/bohewu/yetlet/pull/180), including a test-only
 local-pinning correction for hosted Clippy. The package pair adds opt-in
 Management v1 operation and Managed Node checks, resilience, and background jobs
-with SQLite, PostgreSQL, a worker runner and daily schedules. The selected
-published Reader remains at rc.10.
+with SQLite, PostgreSQL, a worker runner and daily schedules. At qualification, the published Reader still selected rc.10.
 
 [Master Rust CI](https://github.com/bohewu/yetlet/actions/runs/52064241787)
 passed Rust 1.99 MSRV, native and Chrome suites, and
@@ -602,7 +601,7 @@ were unpublished then, YT-020 was Blocked and YT-096 trust gates incomplete.
 Exact local Git `42d8856b9acf5ddddab9a4b998b5bdd4c5e59210` retains that dated
 comparison, with remote reachability unverified. It selected no archives,
 registry consumer or new candidate. Current publication is the two-package
-SDK rc.10 / independent CLI 0.4.4 above. Optional app-owned Auth/Session/cache/
+SDK rc.11 / independent CLI 0.4.4 above. Optional app-owned Auth/Session/cache/
 renderer source proof and earlier signing cannot qualify another checkout,
 browser/platform or production deployment.
 [Compatibility](COMPATIBILITY.md) and [release SOP](RELEASING.md).
