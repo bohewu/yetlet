@@ -1,6 +1,6 @@
 # Experimental resilience helpers
 
-For a native application using Yetlet `1.0.0-rc.11`, enable the default-off
+For a native application using Yetlet `1.0.0-rc.12`, enable the default-off
 `resilience` feature. The helper is exposed on native targets.
 Run it within an application-owned Tokio runtime with time enabled. Retry is
 appropriate for transient failures when repeating the operation is safe. The

@@ -8,6 +8,11 @@ are published on crates.io with matching Experimental GitHub pre-releases.
 The first-app instructions and selected reader sources use the edition pinned
 in [the site manifest](../site/pages.toml). The live reader labels its deployed edition and
 source; local guide changes do not deploy it.
+
+The [SDK rc.12 candidate](API-REFERENCE.md#sdk-rc12-candidate-additions)
+adds an opt-in read-only Jobs Dashboard and persistent job retry.
+See the [jobs guide](../crates/yetlet/guides/jobs.md) for storage and authorization requirements.
+
 Earlier release layouts and registry outcomes remain historical. Current task
 status belongs to [Backlog](BACKLOG.md), milestone gates to [Roadmap](ROADMAP.md),
 and distribution versus qualification to [Release readiness](RELEASE-READINESS.md).

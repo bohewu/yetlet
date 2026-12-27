@@ -8,7 +8,7 @@ A consumer can implement the same wire contract in any language.
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.11", default-features = false, features = ["management"] }
+yetlet = { version = "=1.0.0-rc.12", default-features = false, features = ["management"] }
 serde_json = "1"
 ```
 
@@ -310,7 +310,7 @@ The provider and consumer can implement this wire in any language. Both
 apply their own current authorization. The provider owns payload schemas,
 local approvals, operation persistence, idempotency and actual effects.
 
-Enable the optional `management-operations` feature in Yetlet `1.0.0-rc.11`.
+Enable the optional `management-operations` feature in Yetlet `1.0.0-rc.12`.
 It extends `management-client` and exposes
 transport-free checks in `yetlet::management::v1::operations`. The feature
 adds no HTTP or runtime dependency and remains off by default. The published
@@ -480,7 +480,7 @@ publication epoch and operation ID when present as one publication key.
 
 ### Checked Managed Node readback
 
-Enable the default-off `management-node` feature in Yetlet `1.0.0-rc.11`.
+Enable the default-off `management-node` feature in Yetlet `1.0.0-rc.12`.
 It extends `management-client` and adds no transport or runtime.
 Call `yetlet::management::v1::managed_node::decode(status, bytes, &discovery)`
 with checked read discovery for the expected serving run. The result is
