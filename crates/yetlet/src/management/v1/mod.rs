@@ -20,6 +20,12 @@ mod tests;
 #[cfg(feature = "management-client")]
 pub mod client;
 
+#[cfg(feature = "management-node")]
+pub mod managed_node;
+
+#[cfg(feature = "management-operations")]
+pub mod operations;
+
 /// A local construction failure. Diagnostics exclude caller-provided data.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct Invalid(&'static str);
@@ -497,6 +503,18 @@ pub enum Coverage {
     Unavailable,
 }
 
+impl Coverage {
+    fn check_membership(self, observation: &Observation, has_items: bool) -> Result<(), Invalid> {
+        if matches!(observation.status, Status::Unsupported { .. })
+            || (self == Coverage::Complete && !observation.is_observed())
+            || (self == Coverage::Unavailable && (observation.is_observed() || has_items))
+        {
+            return Err(Invalid("inconsistent membership or coverage"));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Serialize)]
 struct CoverageFields {
     coverage: &'static str,
@@ -546,13 +564,7 @@ impl Collection {
         mut items: Vec<Item>,
     ) -> Result<Self, Invalid> {
         let served_at = utc(served_at)?;
-        if matches!(observation.status, Status::Unsupported { .. })
-            || (coverage == Coverage::Complete && !observation.is_observed())
-            || (coverage == Coverage::Unavailable
-                && (observation.is_observed() || !items.is_empty()))
-        {
-            return Err(Invalid("inconsistent membership or coverage"));
-        }
+        coverage.check_membership(&observation, !items.is_empty())?;
         if let Some(first) = items.first() {
             let route = std::mem::discriminant(&first.fields);
             if items.iter().any(|item| {

@@ -1,0 +1,334 @@
+# Experimental background jobs
+
+Enable the default-off `jobs` feature in Yetlet `1.0.0-rc.11` for
+runtime-independent values and the synchronous `JobStore` contract.
+Native applications can select `jobs-sqlite` or `jobs-postgres`. Both enable
+`jobs`. The application selects a store and owns worker startup, scheduling
+and shutdown.
+
+`yetlet::jobs::sqlite::SqliteStore::open(path)` opens a dedicated new database
+or an existing database with a supported store schema. Supply a filesystem
+path and keep the same file across worker restarts. Other database schemas,
+`:memory:` and `file:` URIs are rejected. The adapter is synchronous. Use a worker
+thread or an application-owned blocking context with an async runtime.
+SQLite's busy handler waits up to 500 ms on lock contention. Treat a storage
+error separately from an empty claim result. Claim transactions end before
+a handler runs.
+
+## PostgreSQL storage
+
+Pass the app-configured DSN, a separate jobs schema name and the chosen TLS
+connector to `yetlet::jobs::postgres::PostgresStore::open(dsn, schema, tls)`.
+Run this synchronous adapter on a worker thread or in a blocking context
+outside an async runtime. Application code reads settings and secrets,
+chooses TLS trust and credentials, and controls server durability, database
+privileges and connection and operation timeouts. Keep credentials out of
+source and logs. Use plaintext only for an isolated local test approved by
+the application.
+
+Use a dedicated jobs schema, separate from the schema that holds application
+data. Names are 1–63 lowercase ASCII letters, digits or underscores and
+start with a letter or underscore. The adapter rejects `public`,
+`information_schema` and names starting with `pg_`. On first open the role
+needs permission to create the configured schema. The adapter reopens its
+known versioned schema and refuses existing unmarked schemas, including
+empty ones. Tables are explicitly qualified in the chosen schema.
+
+Workers use separate connections to the same jobs schema. PostgreSQL skips
+rows locked by competing claims. A `None` claim can mean the eligible rows
+are temporarily locked. The same Job ID, eligibility, lease generation and
+terminal outcome conventions apply. SQLite remains independently available
+for an application-owned dedicated file.
+
+### Compose startup settings and secrets
+
+An application using [Settings](config.md#expected-result-configuration-and-errors)
+can opt into `secret-provider` separately from `jobs-postgres`. Define typed
+backend and schema fields and a protected `SecretString` DSN field. Use
+`Loader::load_with_secrets` (or `load_with_env_and_secrets` for explicitly
+supplied environment input) with a `SecretBinding` for the DSN field.
+For a deserialized settings type, enable `secrecy`'s `serde` feature in the
+application. Ordinary environment overrides take precedence over file
+values for backend and schema.
+The injected provider is the sole source of the bound DSN after those inputs,
+including when an environment literal is present. A provider failure fails
+startup without falling back to that literal.
+
+After resolving and validating settings, pass the DSN exposed at the setup
+boundary, the separately loaded schema and the application-selected TLS
+connector to `PostgresStore::open` in the blocking worker context. For SQLite,
+pass the selected database file to `SqliteStore::open`. The job adapters
+take explicit arguments and have no Settings or Secrets feature dependency.
+
+### Run the `jobs-settings` sample
+
+The sample uses one `JobStore` workflow for both backends. It ticks a daily
+schedule at midnight UTC for the supplied date. The schedule key is
+`daily-index`, and the typed `index` job carries `record: 42`. The runner
+claims and finishes the selected job, then the sample reads its original
+Job ID. Use a disposable database file or schema with no other jobs or
+workers. The runner claims the next eligible job in its store.
+
+Create a private settings directory with an empty `development.toml` and
+the following `base.toml`. Set `path` to a dedicated SQLite file you can
+create. The sample's default configuration leaves the protected DSN empty.
+
+```toml
+backend = "sqlite"
+path = "/absolute/path/to/jobs-demo.db"
+schema = "jobs_sample"
+dsn = ""
+```
+
+```sh
+YTJOB_ENVIRONMENT=Development cargo run --locked -p yetlet --no-default-features \
+  --features jobs-sqlite,jobs-postgres,secret-provider,jobs-runner,jobs-schedule \
+  --example jobs-settings -- /path/to/settings 2026-01-01
+```
+
+The required argument is the UTC date in `YYYY-MM-DD` format. A future
+date is rejected before opening the store. On the first run for this date,
+expect `sqlite daily-index.1767225600000 submitted handled Succeeded`.
+Start a new process with the same settings and date to replay the same
+initial progress. Expect `sqlite daily-index.1767225600000 existing replay Succeeded`.
+If the existing job is still pending, the sample may instead report
+`existing handled` after the runner finishes that same ID. A claimed,
+failed or missing job causes the demo to stop with a redacted error.
+
+For the isolated PostgreSQL demo, run the same command with
+`YTJOB_BACKEND=postgres`, `YTJOB_SCHEMA=jobs_demo` and
+`YETLET_JOBS_DSN_FILE` pointing to a private file containing a DSN for a
+single local `127.0.0.1` host, without `hostaddr`. The sample resolves the
+protected field through the injected provider. Use its plaintext loopback
+connection only with a disposable database. PostgreSQL reports the same
+occurrence and outcome fields with a `postgres` prefix.
+
+The demo selects one due slot and starts from the same initial progress on
+each invocation. Applications own durable checkpoint persistence and the
+cadence of recurring ticks.
+
+#### Recurring sample checkout qualification
+
+Fresh and replay invocations ran as separate processes on an isolated
+SQLite file and an isolated PostgreSQL 17.12 database. Both stores returned
+the same occurrence ID after replay. Direct readback before and after
+replay found one `Succeeded` row at generation 1 with no active lease.
+The future-date check exited 1 before creating the SQLite file. This
+qualification covers the updated recurring example.
+
+## Submission and status
+
+Assign a stable Job ID and submit a typed application payload. This example
+assumes an application-configured store and an ID allocated for the request.
+
+```rust
+use yetlet::jobs::{Job, JobStore};
+
+let job = Job::new("index-a", "reindex", 0, &String::from("item-a"))?;
+let inserted = store.submit(&job)?;
+let status = store.status(job.id())?;
+```
+
+`submit` returns `true` for insertion and `false` for a duplicate Job ID.
+A duplicate leaves the existing record unchanged. Keep the original Job ID
+and use `JobId::new` for later lookup. A worker uses `job.decode::<T>()`
+with the application's payload type for the job kind. `Job::from_json`
+also accepts bounded JSON bytes. IDs and kinds contain 1–64 ASCII bytes,
+start with an alphanumeric character and continue with alphanumerics or
+`._-`. Payloads are at most 65,536 bytes.
+
+Set `available_at_ms` to 0 for immediate work or to a future Unix UTC time in
+milliseconds for delayed work. Eligibility allows a worker to claim the job.
+Polling and available capacity determine when execution starts. Status reports
+`Pending` with availability time, `Claimed` with lease generation and expiry,
+or terminal `Succeeded` or `Failed`. Read status by the same Job ID while the
+worker runs or after it reopens the store. Report any application-specific
+progress in application-owned state.
+
+## Claims, recovery and shutdown
+
+`claim(now_ms, lease_ms)` atomically establishes a lease for eligible work.
+Supply trusted nonnegative Unix UTC milliseconds and a lease between 1 ms
+and 24 hours inclusive. SQLite selects the earliest eligible availability
+time, using Job ID to break ties. Each claim advances the generation. A job can
+remain `Claimed` after expiry until a worker reclaims it. Compare
+`expires_at_ms` with the current time to identify an expired lease.
+
+After the handler finishes, call `finish(&claim, now_ms, outcome)` using
+`Outcome::Succeeded` or `Outcome::Failed`. The generation and expiry fence
+the write. `true` confirms the terminal transition. `false` means the claim
+no longer owns the record, including when the current time reaches expiry.
+A claim is a storage token. The application still enforces worker and
+handler authorization.
+
+Another worker can recover unfinished work as soon as the lease expires.
+This gives at-least-once delivery. A worker can already have performed an
+external effect before losing its lease, so fencing alone cannot prevent
+duplicate effects. Use an application-owned idempotency strategy for such
+operations.
+
+On shutdown, stop claiming jobs and decide how long to drain active work.
+A worker can participate in an application-owned `HostGroup` lifecycle.
+The application remains responsible for handler deadlines, cooperative
+cancellation and any retry policy.
+
+Use [daily recurring schedules](#daily-recurring-schedules) when the
+application needs to submit work by local calendar time.
+A dashboard and automatic integration with the resilience helper remain separate.
+
+## Optional native runner
+
+Enable `jobs-runner` and separately choose a job-store feature if needed.
+The runner uses native threads over
+the synchronous `JobStore` contract. The application starts it and supplies a
+factory that opens one store per worker. It can run on an application-owned
+worker thread supervised through `HostGroup`.
+
+Use `yetlet::jobs::runner::Handlers::new()` and register each job kind with
+`register::<T, _>(kind, handler)`. The handler receives the original
+`&JobId` and a decoded payload of type `T`, and returns `Outcome::Succeeded`
+or `Outcome::Failed`. The returned `JobKind<T>` builds a matching submission
+with `key.job(id, available_at_ms, &payload)` when `T` is serializable.
+Kinds are case-sensitive and duplicate registration is rejected. Application
+code chooses the handlers and supplies its shared state.
+
+Create `Runner::new(workers, lease_ms, poll_ms)` with a positive worker count
+and lease and poll intervals from 1 ms through 24 hours. Each worker polls
+and claims through its own store. One worker runs at most one handler at a
+time, so the count limits each runner. It supplies no aggregate limit across
+other runners or processes. `Runner::run(handlers, open_store)` blocks while
+it supervises workers.
+
+Obtain a cloneable stop handle with `runner.stop_handle()` before moving the
+runner into `run`. Call `stop.stop()` to wake idle workers and close admission.
+A worker that already passed its stop check can still claim, dispatch and
+settle one job. `run` waits for admitted work to finish. Blocking handlers and
+store calls must return before the worker can exit. Handlers own deadlines,
+cooperative cancellation, authorization and external effects.
+
+The runner uses the original lease to settle outcomes. An unknown kind,
+invalid payload or expiry before handler admission leaves the claim
+unfinished. After a handler returns, the runner uses a fresh clock sample
+for settlement. A refused or failed settlement surfaces a runner error.
+A worker error requests stop for the other workers. The runner performs no
+lease renewal, automatic retry or recurring scheduling. Choose the lease
+with handler duration in mind and use consistent clocks on workers sharing
+a store. Recovery still permits duplicate delivery, so external effects
+use application-owned idempotency.
+
+### Runner checkout qualification
+
+With two worker slots on a local SQLite file, two jobs reached live claim
+state while a third stayed pending. The stop request let admitted handlers
+settle their jobs. Reopening the store found both original IDs in `Succeeded`
+state and the third still pending. Focused checks also covered waking an idle
+worker, invalid registration, wrong payload, unknown kind, lease expiry and
+refused or uncertain settlement. A worker panic requested stop for the other
+workers and surfaced `WorkerPanicked`. Five runner tests passed with the
+standalone feature and six with SQLite enabled. Formatting and strict Clippy
+passed. Native and Wasm feature checks passed with the runner exposed only
+on native targets. These results qualify the native runner at local checkout
+scope.
+
+## Daily recurring schedules
+
+Enable the optional `jobs-schedule` feature for
+`yetlet::jobs::schedule::Daily`. The scheduler submits to `JobStore`
+independently of the runner. The application owns when to tick, keeps
+durable progress for each schedule and chooses how jobs are executed.
+Cron expressions and a worker runtime are outside this scope.
+
+Use `Daily::new(key, zone, hour, minute, missed, overlap)` with a stable
+schedule key and explicit IANA timezone. The key follows the Job ID grammar
+with a 44-byte maximum. Hours range from 0 to 23 and minutes from 0 to 59.
+The local time resolves with bundled Jiff timezone
+data. If the local time does not exist in a daylight-saving gap, skip that
+date. If it occurs twice in a fold, use the earlier UTC instant once.
+
+Choose how to handle late and overlapping work.
+
+| Policy | Behavior |
+| --- | --- |
+| `Missed::Skip { grace_ms }` | Submit due slots up to and including the configured nonnegative grace age. Skip older slots. |
+| `Missed::CatchUp` | Process due local dates chronologically. Advance through at most 32 dates per tick. Remaining dates stay in the checkpoint for later ticks. |
+| `Overlap::Allow` | Submit an eligible occurrence even when previous work is active. |
+| `Overlap::SkipWhileActive` | Skip while the last accepted job is `Pending` or `Claimed`, including a claimed job eligible for recovery after expiry. |
+
+Initialize or restore progress with `daily.checkpoint(next_date, last_id)`.
+Start with the first local date in `YYYY-MM-DD` format from 1970 onward
+and `None` as the last ID.
+Persist both `next_date()` and `last_id()` for that schedule. Pass trusted
+nonnegative UTC milliseconds to
+`daily.tick(&mut store, &mut checkpoint, now_ms, kind, &payload)`.
+The `Tick` result counts `advanced`, `submitted`, `existing` and `skipped`.
+The 32-date bound applies even when a date is skipped. A storage failure
+leaves the failed date next and retains earlier decisions in the checkpoint.
+
+An occurrence uses `<schedule-key>.<scheduled-utc-ms>` as its Job ID and
+the scheduled UTC instant as `available_at_ms`. A replay of an older
+checkpoint checks for the occurrence before applying grace or overlap rules.
+The same ID is reused. A stored job, including an active lease or terminal
+result, remains unchanged. With `SkipWhileActive`, the tick checks for later
+stored occurrences in the same bounded 32-date window before admitting an
+absent slot. A later stored occurrence, even a terminal one, preserves earlier
+absent slots as skipped on replay. This check can see stored slots beyond a
+rewound clock without admitting future work. A skip with no such evidence
+may be reconsidered after a lost checkpoint. If `SkipWhileActive` needs a
+previous ID whose record is missing, the tick fails instead of assuming
+completion.
+
+Use one serial owner per schedule, stable configuration and timezone rules
+for each key, and retain the job records needed for replay. Durably save
+both checkpoint fields together after each tick and before starting another
+batch. Save any progress reached before an error. Restore the latest saved
+pair so replay covers at most one unsaved batch. Stable IDs still deduplicate
+retained jobs after an older restore, but overlap suppression is scoped to
+the latest checkpoint and one serial owner. Application handlers still own
+idempotency for their external effects.
+
+### Schedule checkout qualification
+
+Five tests passed with `jobs-schedule` alone and seven with SQLite enabled.
+The synthetic cases covered a spring gap and an autumn fold, the inclusive
+grace boundary, a bounded catch-up scan, missing or active previous work,
+and a lost submit response. When a fold moved the civil clock back across
+midnight, the scheduler checked eligibility by the UTC instant and submitted
+the earlier slot once. In the SQLite process-restart test, replay from
+the older checkpoint found the same stored Job ID and preserved its payload
+and expired, unsettled claim. The overlap policy skipped the next occurrence.
+Another claim settled the original job, and a later occurrence was admitted.
+The stale-checkpoint regression kept an earlier skipped date absent while
+recovering a later stored occurrence and its checkpoint position.
+These checks used a controlled clock and a local database file.
+
+## Checkout qualification
+
+Four portable contract tests and four native SQLite adapter tests passed.
+The restart test killed the first worker process after its claim committed.
+A replacement reopened the same file, observed the original lease and
+reclaimed the same Job ID at expiry with a new generation. The old claim
+could no longer finish the job. Delayed work became claimable at its due
+time and a final reopen found both original IDs in `Succeeded` state.
+Two connections competing for one job produced one winning claim. The
+tests used a controlled application clock and real processes and files.
+Formatting and strict Clippy passed. Wasm checks for both feature selections
+excluded the native adapter, and four existing feature graphs matched.
+
+## PostgreSQL checkout qualification
+
+Two integration cases passed on each of PostgreSQL 17.12, 18.7 and 19.0.
+Each release used a fresh isolated database. The qualification covers fresh
+database operation, with upgrades and data migration outside its scope.
+The application schema and jobs schema shared one database. Application rows
+were preserved and remained writable after the jobs operations. Competing
+workers established one claim. A later generation reclaimed the original
+Job ID at expiry and rejected both stale success and stale failure. Reopening
+the store recovered the same ID and its terminal state.
+
+The Settings exercise applied ordinary environment overrides to backend and
+schema and resolved the bound DSN through the secret provider despite an
+environment literal. The adapter received the resolved values through its
+normal constructor. The original direct-submission `jobs-settings` sample
+ran on SQLite and on each tested PostgreSQL release. Direct readback found
+the original Job ID in `Succeeded` state at generation 1 with no active lease.
+These results qualify the native checkout adapter in the isolated test scope.

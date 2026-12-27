@@ -20,10 +20,18 @@ audit = []
 distributed-tracing = ["dep:tracing", "dep:tracing-subscriber", "dep:opentelemetry", "dep:opentelemetry_sdk", "dep:tracing-opentelemetry"]
 health = []
 https-read = ["dep:tokio", "tokio/time", "dep:rustls", "dep:hyper", "hyper/client", "dep:hyper-rustls", "dep:hyper-util", "hyper-util/client-legacy", "hyper-util/http1", "dep:http-body-util"]
+jobs = ["dep:serde", "dep:serde_json"]
+jobs-postgres = ["jobs", "dep:postgres"]
+jobs-runner = ["jobs"]
+jobs-schedule = ["jobs", "dep:jiff"]
+jobs-sqlite = ["jobs", "dep:rusqlite"]
 logging = ["dep:tracing", "dep:tracing-subscriber", "dep:serde_json"]
 management = ["dep:serde"]
 management-client = ["management", "dep:serde_json"]
+management-node = ["management-client"]
+management-operations = ["management-client"]
 metrics = ["dep:prometheus"]
+resilience = ["dep:tokio", "tokio/time", "dep:getrandom"]
 reactive = []
 command-bridge = []
 udp = []
@@ -50,10 +58,13 @@ signing = ["dep:openssl", "dep:openssl-sys", "dep:foreign-types", "dep:serde"]
 rate-limit = ["dep:axum", "dep:tower", "dep:governor"]
 
 [dependencies]
+jiff = { version = "=0.2.38", optional = true, default-features = false, features = ["std", "tzdb-bundle-always"] }
 serde_json = { version = "=1.0.157", optional = true }
 serde = { version = "1.0.228", features = ["derive"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+postgres = { version = "=0.19.15", default-features = false, optional = true }
+rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled"], optional = true }
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"], optional = true }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace"], optional = true }
 tracing-opentelemetry = { version = "=0.34.0", default-features = false, optional = true }
@@ -98,11 +109,12 @@ governor = { version = "=0.10.4", default-features = false, features = ["std"], 
 libc = { version = "=0.2.186", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tempfile = "=3.27.0"
 axum = { version = "=0.8.9", features = ["ws"] }
 h2 = "0.4"
 rcgen = "=0.14.10"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
-tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread", "sync", "time", "signal", "process", "net"] }
+tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread", "sync", "time", "signal", "process", "net", "test-util"] }
 tokio-tungstenite = "=0.29.0"
 tower = { version = "=0.5.3", features = ["util"] }
 tower-http = { version = "0.6", features = ["set-header"] }
@@ -269,6 +281,11 @@ required-features = ["rate-limit"]
 [[test]]
 name = "rate_limit_public_naming"
 required-features = ["rate-limit"]
+
+[[example]]
+name = "jobs-settings"
+path = "examples/jobs_settings.rs"
+required-features = ["jobs-sqlite", "jobs-postgres", "secret-provider", "jobs-runner", "jobs-schedule"]
 
 [[example]]
 name = "server-axum-minimal"

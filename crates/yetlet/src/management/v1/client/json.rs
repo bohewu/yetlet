@@ -6,7 +6,7 @@ use serde::de::{DeserializeSeed, Deserializer, Error, MapAccess, SeqAccess, Visi
 use serde_json::{Map, Value};
 use std::fmt;
 
-pub(super) fn parse(body: &[u8]) -> Result<Value> {
+pub(in super::super) fn parse(body: &[u8]) -> Result<Value> {
     if body.len() > BODY_LIMIT {
         return Err(Invalid);
     }
@@ -85,7 +85,7 @@ impl<'de> Visitor<'de> for Bounded {
 
 // Known fields cannot move between envelopes, routes or tagged variants.
 // Unknown fields are additive on successes only.
-const KNOWN: &[&str] = &[
+pub(in super::super) const KNOWN: &[&str] = &[
     "identity",
     "application_id",
     "group_id",

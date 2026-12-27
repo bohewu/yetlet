@@ -1301,6 +1301,87 @@
         "examples/observability-sample/collector.yaml"
       ],
       "notes": "Priority P1; size M; milestone unassigned. Existing checkout sample evidence covers loopback propagation, correlated structured logs, three native tests and healthy/dependency-down CLI runs; prior independent review passed. The local app-owned Collector verification is recorded in [OTLP-VERIFICATION.md](examples/observability-sample/OTLP-VERIFICATION.md); the sample tests passed. Remote Collector deployment, browser/CSP, Windows, production and publication remain separate."
+    },
+    {
+      "id": "YT-324",
+      "summary": "Assess common Management v1 operation extraction",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [
+        "YT-312",
+        "YT-321"
+      ],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "docs/YT-324-MANAGEMENT-EXTRACTION-DESIGN.md"
+      ],
+      "notes": "Priority P2; size M; checkout-only operation envelope checks. Isolated SDK-free provider verification covered read compatibility, original receipt recovery after restart and rollback as a new revision. The checkout also qualifies optional Managed Node readback, separate epochs and live rollback with an isolated SDK-free provider. Publication remains separate."
+    },
+    {
+      "id": "YT-325",
+      "summary": "Add optional caller-classified retry",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "crates/yetlet/guides/resilience.md"
+      ],
+      "notes": "Priority P2; size M; source-only native retry with application-owned classification and runtime. Nine focused tests, formatting, strict Clippy and native/Wasm feature isolation passed. Publication remains separate."
+    },
+    {
+      "id": "YT-326",
+      "summary": "Evaluate opt-in background jobs and selectable storage",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "crates/yetlet/guides/jobs.md"
+      ],
+      "notes": "Priority P2; size M; first checkout slice only. Portable job-store contract and native SQLite passed eight local tests, including atomic claims and same-ID recovery across a killed worker. Application-owned lifecycle; PostgreSQL, packaged workers, richer progress, recurrence, dashboard and publication remain separate."
+    },
+    {
+      "id": "YT-327",
+      "summary": "Add optional PostgreSQL job storage",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [
+        "YT-326"
+      ],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "crates/yetlet/guides/jobs.md"
+      ],
+      "notes": "Priority P2; size M; native checkout only. Two live PostgreSQL tests covered schema coexistence, competing claims, expiry, stale completion rejection and same-ID readback. The Settings sample passed on SQLite and PostgreSQL with a protected PostgreSQL DSN binding. Publication remains separate."
+    },
+    {
+      "id": "YT-328",
+      "summary": "Add an optional background job runner",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [
+        "YT-326"
+      ],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "crates/yetlet/guides/jobs.md"
+      ],
+      "notes": "Priority P2; size M; native checkout only. Five standalone runner tests and six with SQLite passed. Two local SQLite slots drained admitted work under the original IDs while the third job stayed pending. Publication remains separate."
+    },
+    {
+      "id": "YT-329",
+      "summary": "Evaluate recurring job schedules",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": [
+        "YT-326"
+      ],
+      "source": "docs/BACKLOG.md",
+      "artifact_paths": [
+        "crates/yetlet/guides/jobs.md"
+      ],
+      "notes": "Priority P2; size M; daily checkout slice only. Stable UTC occurrence IDs, explicit IANA timezone and DST policy, bounded missed work, overlap under a serial owner and application-owned checkpoints. Five standalone tests and seven with SQLite, including process restart and replay. No runner dependency. Publication remains separate."
     }
   ]
 }

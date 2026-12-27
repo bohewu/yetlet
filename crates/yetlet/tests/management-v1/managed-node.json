@@ -1,0 +1,43 @@
+{
+  "discovery": {
+    "version": 1,
+    "identity": {"application_id": "shop", "group_id": "blue", "instance_id": "node", "run_id": "run-1"},
+    "served_at": "2024-02-29T12:00:00.000Z",
+    "capabilities": [
+      {"id": "inventory", "versions": [1], "scope": {"mode": "all"}},
+      {"id": "management.managed-node", "versions": [1, 2], "scope": {"mode": "all"}}
+    ]
+  },
+  "collection": {
+    "version": 1,
+    "identity": {"application_id": "shop", "group_id": "blue", "instance_id": "node", "run_id": "run-1"},
+    "served_at": "2024-02-29T12:00:01.000Z",
+    "scope": {"mode": "assigned", "resource_ids": ["node-a"]},
+    "coverage": "complete",
+    "observation": {"status": "observed", "source": "membership", "sampled_at": "2024-02-29T12:00:01.000Z", "age_ms": 0, "ttl_ms": 5000},
+    "items": [
+      {
+        "resource_id": "node-a",
+        "observation": {"status": "observed", "source": "owner", "sampled_at": "2024-02-29T12:00:01.000Z", "age_ms": 0, "ttl_ms": 5000},
+        "mode": "standalone",
+        "owner_id": "local",
+        "ownership_epoch": 3,
+        "desired": {
+          "observation": {"status": "observed", "source": "intent", "sampled_at": "2024-02-29T12:00:00.800Z", "age_ms": 200, "ttl_ms": 5000},
+          "revision": 2, "content_identity": "green", "ownership_epoch": 2, "operation_id": "op-2"
+        },
+        "committed": {
+          "observation": {"status": "observed", "source": "store", "sampled_at": "2024-02-29T12:00:00.900Z", "age_ms": 100, "ttl_ms": 5000},
+          "revision": 2, "content_identity": "green", "ownership_epoch": 2, "operation_id": "op-2"
+        },
+        "applied": {
+          "observation": {"status": "observed", "source": "runtime", "sampled_at": "2024-02-29T12:00:01.000Z", "age_ms": 0, "ttl_ms": 5000},
+          "revision": 1, "content_identity": "blue", "ownership_epoch": 2, "operation_id": "op-1"
+        },
+        "verified": {
+          "observation": {"status": "unsupported", "source": "probe", "reason": "not_instrumented"}
+        }
+      }
+    ]
+  }
+}

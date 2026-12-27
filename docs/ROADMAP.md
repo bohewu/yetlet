@@ -124,8 +124,71 @@ The Console source trial and migration branch exercised both GET paths.
 requires consumer requalification on the published SDK. Deployment writes
 remain application-owned.
 
+The [YT-324 checkout checkpoint](YT-324-MANAGEMENT-EXTRACTION-DESIGN.md#checkout-implementation-checkpoint)
+implements optional transport-free operation checks with an SDK-free provider
+rehearsal. The [Managed Node checkpoint](YT-324-MANAGEMENT-EXTRACTION-DESIGN.md#managed-node-checkout-checkpoint) adds
+read-only stage decoding and local SDK-free qualification. Publication remains separate.
+
 Maintain empty-default Core, optional dependencies and application-owned
 policy, with deployment and management presentation independent from the SDK.
+
+### YT-325 — Optional resilience
+
+The [resilience helper](../crates/yetlet/guides/resilience.md) is an opt-in
+checkout capability for caller-classified retries with bounded attempts,
+backoff, jitter and a total timeout. The application owns its runtime and
+decides whether repeating each operation is safe. Nine focused native tests,
+formatting, strict Clippy and native/Wasm feature isolation passed. Publication
+remains separate.
+
+### YT-326 — Background jobs
+
+The [first jobs checkout slice](../crates/yetlet/guides/jobs.md) provides
+opt-in portable job values and a synchronous store contract with a native
+SQLite adapter. Applications choose the store. Local qualification exercised
+typed immediate and delayed submission, atomic claims, status while claimed,
+lease fencing and durable lookup by the same Job ID after worker restart.
+
+The application owns worker lifecycle, including optional composition with
+`HostGroup`, and protects external effects from duplicate delivery.
+The PostgreSQL adapter is tracked in [YT-327](#yt-327--postgresql-job-storage).
+The optional runner is tracked in [YT-328](#yt-328--background-job-runner)
+and recurring schedules in [YT-329](#yt-329--recurring-job-schedules).
+Richer active progress, a dashboard and publication remain separate. Job
+storage and runtimes stay out of default Core and Browser.
+
+### YT-327 — PostgreSQL job storage
+
+The [native checkout adapter](../crates/yetlet/guides/jobs.md#postgresql-storage)
+extends the YT-326 job-store contract. The application supplies its configured
+PostgreSQL DSN, separate jobs schema and TLS connector. Fresh isolated
+databases on PostgreSQL 17.12, 18.7 and 19.0 qualified schema coexistence,
+competing claims, lease expiry, stale completion rejection and same-ID
+status after reopening the store.
+The [settings sample](../crates/yetlet/guides/jobs.md#run-the-jobs-settings-sample)
+ran on both independently selectable adapters. Its PostgreSQL run covered
+ordinary environment overrides and an explicit secret-provider DSN binding.
+Publication remains separate.
+
+### YT-328 — Background job runner
+
+The [native checkout runner](../crates/yetlet/guides/jobs.md#optional-native-runner)
+uses the YT-326 store contract. The application chooses the store and supplies
+one per worker. The local SQLite run verified typed handlers, bounded
+per-runner concurrency, conservative lease settlement and graceful drain.
+Both admitted jobs completed under their original IDs while a third stayed
+pending. Handler effects and idempotency remain application-owned.
+Publication remains separate.
+
+### YT-329 — Recurring job schedules
+
+The [daily checkout scheduler](../crates/yetlet/guides/jobs.md#daily-recurring-schedules)
+submits to the YT-326 store independently of the runner. The scoped slice
+covers explicit IANA timezones, daylight-saving gaps and folds, bounded
+catch-up or grace-based skip, and overlap policy for one scheduling owner.
+SQLite process-restart qualification confirmed stable UTC occurrence IDs and
+preserved existing work when replaying its application-owned checkpoint.
+More schedule forms and publication remain separate.
 
 ## M28 — Composable Application and Multi-Host Research
 

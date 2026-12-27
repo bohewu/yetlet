@@ -2,7 +2,7 @@
 
 Derived from [`todo-ledger.json`](todo-ledger.json). The project backlog source is [`docs/BACKLOG.md`](docs/BACKLOG.md).
 
-**Items:** 101 — 93 Done, 1 Blocked, 7 Todo.
+**Items:** 107 — 99 Done, 1 Blocked, 7 Todo.
 
 Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing IME, repaired Firefox/Orca speech and final Chrome/Firefox PASS. The owner-amended full 62-minute mixed-load run passed with 45,000 measured requests and zero errors, followed by fresh independent review PASS. The original synchronized-burst failure remains a limitation. GPU is unactivated. See [qualification](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence), [desktop acceptance](examples/lab-operations-board/README.md#historical-board-desktop-and-sqlite-concurrency-evidence) and [handoff](docs/PRODUCTION-READINESS-PHASE2.md#m11-board-acceptance-and-original-blocked-journeys).
 
@@ -28,6 +28,12 @@ Non-GPU YT-070–YT-074 are complete at selected scopes. YT-074 has real Chewing
 
 | ID | Priority | Work item | Depends on | Evidence |
 |---|---|---|---|---|
+| `YT-329` | medium | Evaluate recurring job schedules | YT-326 | [Daily checkout scheduler](crates/yetlet/guides/jobs.md#schedule-checkout-qualification) passed standalone and SQLite checks, including DST, bounded catch-up and checkpoint replay of the same stored Job ID. |
+| `YT-328` | medium | Add an optional background job runner | YT-326 | [Native checkout runner](crates/yetlet/guides/jobs.md#runner-checkout-qualification) passed standalone and SQLite checks, including bounded concurrent claims and original-ID completion during drain. |
+| `YT-327` | medium | Add optional PostgreSQL job storage | YT-326 | [Native checkout qualification](crates/yetlet/guides/jobs.md#postgresql-checkout-qualification) passed two live PostgreSQL tests and the Settings sample on both stores. Publication remains separate. |
+| `YT-326` | medium | Evaluate opt-in background jobs and selectable storage | — | [First checkout slice](crates/yetlet/guides/jobs.md#checkout-qualification) qualified the portable contract and native SQLite with same-ID crash recovery. Later backend and operator workflows remain separate. |
+| `YT-325` | medium | Add optional caller-classified retry | — | [Checkout helper](crates/yetlet/guides/resilience.md) passed nine focused native tests and native/Wasm feature isolation. Publication remains separate. |
+| `YT-324` | medium | Assess common Management v1 operation extraction | YT-312, YT-321 | [Checkout checkpoint](docs/YT-324-MANAGEMENT-EXTRACTION-DESIGN.md#checkout-implementation-checkpoint) adds optional operation checks and local SDK-free provider verification. [Managed Node readback](docs/YT-324-MANAGEMENT-EXTRACTION-DESIGN.md#managed-node-checkout-checkpoint) passed scoped local qualification. Publication remains separate. |
 | `YT-323` | high | Extend the observability sample with distributed tracing | YT-316, YT-322 | Local app-owned Collector evidence and passing sample tests are recorded in [verification](examples/observability-sample/OTLP-VERIFICATION.md). Remote Collector deployment remains separate. |
 | `YT-321` | medium | Evaluate an optional management v1 consumer contract | YT-315, YT-312 | Source-only scope; reviewed decoder/HTTPS reader tests passed. Registry cutover, production use and deployment writes remain separate. |
 | `YT-320` | medium | Evaluate reusable application-owned Admin UI patterns | YT-315 | 22 native tests and JavaScript-disabled Chrome checks passed for both callers; independent implementation review passed. Dialogs and public SDK widgets remain deferred. |

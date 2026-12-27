@@ -52,10 +52,18 @@
 //! | `distributed-tracing` | Experimental native traceparent selection and span correlation with application-owned tracing |
 //! | `health` | Experimental native readiness evaluation with application-owned admission and dependency checks |
 //! | `https-read` | Native `https_read` offers bounded HTTPS GETs to a fixed private address |
+//! | `jobs` | Portable typed job submission and replaceable storage contract |
+//! | `jobs-postgres` | Enables `jobs` and its native PostgreSQL adapter |
+//! | `jobs-runner` | Enables `jobs` and a native blocking runner with typed handlers |
+//! | `jobs-schedule` | Enables `jobs` and application-driven daily scheduling with bundled time zones |
+//! | `jobs-sqlite` | Enables `jobs` and its native SQLite adapter |
 //! | `logging` | Experimental native structured logging with application-owned tracing |
 //! | `management` | Experimental `management::v1` provider replies for authorized, read-only management data |
+//! | `management-node` | Enables `management-client` and checked readback in `management::v1::managed_node` |
+//! | `management-operations` | Enables `management-client` and checked operation envelopes in `management::v1::operations` |
 //! | `management-client` | Enables `management` and checked read decoders in `management::v1::client` |
 //! | `metrics` | Experimental native application-owned metrics with bounded Prometheus text collection |
+//! | `resilience` | Native bounded async retry on the application's Tokio runtime |
 //! | `command-bridge` | Native bounded command admission and immutable snapshots; independent of HTTP and action executors |
 //! | `udp` | Native nonblocking datagrams and managed UDP Hosts; no async runtime |
 //! | `native-winit` | Caller-thread Winit Host with multiple windows under one root event loop; no renderer |
@@ -112,6 +120,8 @@ pub mod health;
 pub mod html;
 #[cfg(all(feature = "https-read", not(target_arch = "wasm32")))]
 pub mod https_read;
+#[cfg(feature = "jobs")]
+pub mod jobs;
 #[cfg(all(feature = "logging", not(target_arch = "wasm32")))]
 pub mod logging;
 #[cfg(feature = "management")]
@@ -128,6 +138,8 @@ pub mod reactive;
 pub mod renderer_wgpu;
 #[cfg(all(feature = "request-id", not(target_arch = "wasm32")))]
 pub mod request_id;
+#[cfg(all(feature = "resilience", not(target_arch = "wasm32")))]
+pub mod resilience;
 #[cfg(all(feature = "secrets", not(target_arch = "wasm32")))]
 pub mod secrets;
 #[cfg(all(feature = "session", not(target_arch = "wasm32")))]
