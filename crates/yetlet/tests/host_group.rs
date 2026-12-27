@@ -649,7 +649,7 @@ fn cancelled_borrowing_drives_resume_the_same_owners_at_every_pending_phase() {
         let (_, waker) = wake_context();
         let mut cx = Context::from_waker(&waker);
         {
-            let mut drive = Box::pin(hosts.run_async());
+            let mut drive = std::pin::pin!(hosts.run_async());
             assert!(drive.as_mut().poll(&mut cx).is_pending(), "{phase}");
         } // Only the borrowing drive is cancelled.
         assert_eq!(r.count("drop"), 0, "{phase}");
@@ -661,7 +661,7 @@ fn cancelled_borrowing_drives_resume_the_same_owners_at_every_pending_phase() {
         a.release.open();
         r.release.open();
         {
-            let mut resumed = Box::pin(hosts.run_async());
+            let mut resumed = std::pin::pin!(hosts.run_async());
             assert!(
                 matches!(resumed.as_mut().poll(&mut cx), Poll::Ready(Ok(()))),
                 "{phase}"
@@ -692,7 +692,7 @@ fn retryable_fence_errors_receive_the_current_drive_waker() {
     let (notifications, current) = wake_context();
     let mut cx = Context::from_waker(&current);
     {
-        let mut drive = Box::pin(hosts.run_async());
+        let mut drive = std::pin::pin!(hosts.run_async());
         assert!(drive.as_mut().poll(&mut cx).is_pending());
         assert_eq!(a.count("signal") + a.count("observe"), 0);
         let before = notifications.0.load(Ordering::SeqCst);
@@ -913,7 +913,7 @@ fn driver_preparation_precedes_all_acquisition_and_survives_drive_cancellation()
     assert!(log.borrow().is_empty());
     let (_, first) = wake_context();
     {
-        let mut drive = Box::pin(hosts.run_async());
+        let mut drive = std::pin::pin!(hosts.run_async());
         assert!(
             drive
                 .as_mut()
@@ -934,7 +934,7 @@ fn driver_preparation_precedes_all_acquisition_and_survives_drive_cancellation()
     let (_, replacement) = wake_context();
     let mut cx = Context::from_waker(&replacement);
     {
-        let mut resumed = Box::pin(hosts.run_async());
+        let mut resumed = std::pin::pin!(hosts.run_async());
         assert!(resumed.as_mut().poll(&mut cx).is_pending());
     }
     for control in [&ra, &a, &rb, &b] {
@@ -955,7 +955,7 @@ fn driver_preparation_precedes_all_acquisition_and_survives_drive_cancellation()
     assert_eq!(a.count("drop") + b.count("drop"), 0);
     hosts.shutdown_handle().request_shutdown();
     {
-        let mut resumed = Box::pin(hosts.run_async());
+        let mut resumed = std::pin::pin!(hosts.run_async());
         assert!(matches!(
             resumed.as_mut().poll(&mut cx),
             Poll::Ready(Ok(()))
@@ -999,7 +999,7 @@ fn preparation_failure_preserves_original_error_before_any_group_acquisition() {
         let (_, waker) = wake_context();
         let mut cx = Context::from_waker(&waker);
         {
-            let mut drive = Box::pin(hosts.run_async());
+            let mut drive = std::pin::pin!(hosts.run_async());
             let Poll::Ready(Err(failure)) = drive.as_mut().poll(&mut cx) else {
                 panic!("inert preparation failure must complete ordinary rollback");
             };
@@ -1062,7 +1062,7 @@ fn synchronous_drive_uses_current_thread_wakes_and_preserves_local_error_identit
     let before = log.borrow().clone();
     let (_, waker) = wake_context();
     {
-        let mut terminal = Box::pin(hosts.run_async());
+        let mut terminal = std::pin::pin!(hosts.run_async());
         assert!(matches!(
             terminal.as_mut().poll(&mut Context::from_waker(&waker)),
             Poll::Ready(Err(_))
@@ -1186,7 +1186,7 @@ fn map_activity_preserves_resources_and_accepts_a_local_common_error() {
         .unwrap();
     let (_, waker) = wake_context();
     {
-        let mut drive = Box::pin(hosts.run_async());
+        let mut drive = std::pin::pin!(hosts.run_async());
         let Poll::Ready(Err(failure)) = drive.as_mut().poll(&mut Context::from_waker(&waker))
         else {
             panic!("mapped startup failure must retain its original error");
@@ -1497,7 +1497,7 @@ fn early_driver_ok_or_error_retains_owners_without_outside_cleanup_and_resumes_s
         );
         hosts.request_shutdown();
         {
-            let mut drive = Box::pin(hosts.run_async());
+            let mut drive = std::pin::pin!(hosts.run_async());
             assert!(drive.as_mut().poll(&mut cx).is_pending());
         }
         assert_eq!(*log.borrow(), frozen_callbacks);
@@ -1577,7 +1577,7 @@ fn pending_affine_release_cannot_progress_through_public_polling_after_driver_re
         );
         hosts.request_shutdown();
         {
-            let mut drive = Box::pin(hosts.run_async());
+            let mut drive = std::pin::pin!(hosts.run_async());
             assert!(drive.as_mut().poll(&mut cx).is_pending());
         }
         assert_eq!(*log.borrow(), frozen_callbacks);

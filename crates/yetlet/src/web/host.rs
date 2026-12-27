@@ -1071,7 +1071,7 @@ mod tests {
         // still in TLS destruction. Cancel only this borrowing drive after one
         // rollback poll; the group must keep the exact Join and dependencies.
         poll_fn(|cx| {
-            let mut drive = Box::pin(group.run_async());
+            let mut drive = std::pin::pin!(group.run_async());
             assert!(drive.as_mut().poll(cx).is_pending());
             Poll::Ready(())
         })
