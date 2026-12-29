@@ -140,8 +140,7 @@ jobs:
           fi
           [[ "$("$CI_TOOLS_ROOT/bin/cargo-audit" --version)" == "cargo-audit $AUDIT_VERSION" ]]
           cargo audit
-          # cargo-audit reads .cargo/audit.toml from the working directory.
-          # Keep the workspace OIDC exception out of both independent locks.
+          # Audit each independent lock from its own working directory.
           (cd tools/yetlet-cli && cargo audit)
           (cd tools/yetlet-cli/templates/styles && cargo audit)
       - name: Audit shipped Vite templates including development dependencies

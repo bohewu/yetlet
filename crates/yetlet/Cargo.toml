@@ -88,7 +88,7 @@ cookie = { version = "0.18", optional = true }
 base64 = { version = "=0.22.1", optional = true }
 oauth2 = { version = "=5.0.0", default-features = false, features = ["reqwest", "rustls-tls"], optional = true }
 jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["aws_lc_rs"], optional = true }
-openidconnect = { version = "=4.1.0", default-features = false, features = ["reqwest", "rustls-tls"], optional = true }
+openidconnect = { version = "=4.1.1", default-features = false, features = ["reqwest", "rustls-tls"], optional = true }
 getrandom = { version = "0.2", optional = true }
 subtle = { version = "2.6", optional = true }
 tokio = { version = "=1.53.3", features = ["net", "rt"], optional = true }

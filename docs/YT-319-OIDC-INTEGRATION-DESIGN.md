@@ -37,7 +37,7 @@ For this consumer, `Oidc::finish` delegates signature verification to the client
 Its [RSA verification path](https://github.com/ramosbugs/openidconnect-rs/blob/e20ddbb01ca68356f2979bc125f5613ab45b4e7e/src/core/crypto.rs)
 uses the issuer's public key. The Board neither signs nor decrypts with an RSA
 private key. Its client secret does not perform either operation. This supports
-the existing [workspace exception](../.cargo/audit.toml) only for that use.
+the existing [workspace exception](https://github.com/bohewu/yetlet/blob/77409fa6122952ae40230ded7a320793224c8dc3/.cargo/audit.toml) only for that use.
 The ignore covers an advisory ID across the lock. Follow the [audit policy](CI-SECURITY-REVIEW.md)
 for independent Admin audits, retaining unfiltered results. Reassess on any
 consumer, dependency, algorithm or key-use change. No new audit or fix is claimed.
