@@ -527,6 +527,41 @@ The unfiltered Core archive scan reported the same `rsa` advisory
 warnings. The source PR's CodeQL Rust workflow passed on the matching tree.
 The [accepted publication record](SDK-RC12-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-27) covers signing, independent verification and delivery.
 
+### SDK 1.0.0-rc.13 candidate qualification
+
+Tag `v1.0.0-rc.13` selects `ba70cb17f1378ec2aa6ae6a21192eae637e42d92`. Its tree matches the independently
+reviewed [preparation PR #190](https://github.com/bohewu/yetlet/pull/190), which
+passed [Rust CodeQL](https://github.com/bohewu/yetlet/actions/runs/52455520981).
+[Master Rust CI](https://github.com/bohewu/yetlet/actions/runs/52458284511) and
+[documentation CI](https://github.com/bohewu/yetlet/actions/runs/52458284513)
+passed. The published Reader Edition still selects rc.12.
+
+The [unsigned hosted build](https://github.com/bohewu/yetlet/actions/runs/52459272971/attempts/1)
+verified `yetlet` before `yetlet-browser`. The
+[protected readback](https://github.com/bohewu/yetlet/actions/runs/52459802712/attempts/1)
+verified the original ciphertext, inventory and complete private manifest.
+Archive source files match the selected commit, and the Browser archive lock
+binds the exact Core archive checksum.
+
+| Hosted package | Bytes | SHA-256 |
+|---|---:|---|
+| `yetlet-1.0.0-rc.13.crate` | 702795 | `60d6b202ec725ab9c4d42b3c9680ad77ef2c5d422a45d01822be8412b6642cfe` |
+| `yetlet-browser-1.0.0-rc.13.crate` | 54310 | `cef066b71acd517989b2bd1db9ee80b7aca2f43992d619b3bcef70133302a4a9` |
+
+On Linux x86-64 with Rust 1.99, clean projects built the hosted archives for
+native REST and Browser Wasm. The native consumer passed eight REST tests,
+and its dependency tree resolved `openidconnect 4.1.1` and `rsa 0.10.0`.
+Chrome 159 and a disposable Keycloak 26.8.4 realm verified anonymous docs
+denial, OIDC sign-in, the Swagger Authorize dialog and CSP. Normal browser
+execution showed zero CSP violations, and an inline script probe was blocked.
+A separate live S256 exchange used the same public client, callback and
+scopes. The API accepted authorized reads and writes, denied missing scopes,
+and rejected an invalid request and a request without a bearer token.
+
+Unfiltered scans of both archive locks reported zero vulnerabilities. The
+Core archive reported the existing `chrono` maintenance warning
+(`RUSTSEC-2026-0543`). The Browser archive reported zero warnings.
+
 ## CLI 0.4.4 hosted qualification
 
 Tag `yetlet-cli-v0.4.4` resolves to `9a6e181330189e4f8a74ec8df646bd1871603cb4`.
