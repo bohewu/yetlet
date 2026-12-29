@@ -34,6 +34,11 @@ needs permission to create the configured schema. The adapter reopens its
 known versioned schema and refuses existing unmarked schemas, including
 empty ones. Tables are explicitly qualified in the chosen schema.
 
+The jobs table uses a `TEXT PRIMARY KEY` for the stable, caller-supplied
+`JobId`. That ID supports deduplication and lookup across retries and can
+identify scheduled runs. For application tables, see
+[production PostgreSQL primary keys](server-axum.md#choose-production-postgresql-primary-keys).
+
 Workers use separate connections to the same jobs schema. PostgreSQL skips
 rows locked by competing claims. A `None` claim can mean the eligible rows
 are temporarily locked. The same Job ID, eligibility, lease generation and
