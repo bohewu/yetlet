@@ -93,8 +93,8 @@ command = "cargo run -p yetlet-rest-api"
 companion_packages = []
 routes = [
   { path = "/healthz", source = "examples/rest-api/src/lib.rs", markers = ['.get("/healthz", health)'] },
-  { path = "/api/books", source = "examples/rest-api/src/lib.rs", markers = ['.group("/api"', '.route("/books", get(list_books).post(create_book))'] },
-  { path = "/api/books/{id}", source = "examples/rest-api/src/lib.rs", markers = ['"/books/{id}"', 'get(get_book).put(update_book).delete(delete_book)'] },
+  { path = "/api/books", source = "examples/rest-api/src/lib.rs", markers = ['.route("/api/books", get(list_books).post(create_book))', '.routes(routes!(list_books, create_book))'] },
+  { path = "/api/books/{id}", source = "examples/rest-api/src/lib.rs", markers = ['"/api/books/{id}"', 'get(get_book).put(update_book).delete(delete_book)'] },
 ]
 browser_runtime = false
 browser_packages = []
