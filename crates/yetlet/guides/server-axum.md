@@ -106,7 +106,7 @@ stops the foreground listener; a Router setup alone does not bind a listener.
 
 ## Document selected API handlers
 
-This checkout adds the native Web `openapi` feature. With Axum 0.8 and
+The native Web `openapi` feature is available starting with SDK `1.0.0-rc.13`. With Axum 0.8 and
 utoipa 6 in your application, annotate selected handlers with
 `#[utoipa::path(...)]`. Import `yetlet::web::openapi::{OpenApiRouter, routes}`
 and register a handler with `OpenApiRouter::new().routes(routes!(handler))`. Use
@@ -224,7 +224,7 @@ probe builders are called, the last one selects the startup check.
 
 ### Bound HTTPS connections
 
-SDK `1.0.0-rc.12` includes a default ceiling of 1,024 accepted connections per
+SDK `1.0.0-rc.13` includes a default ceiling of 1,024 accepted connections per
 managed HTTPS listener and a 10-second HTTP/1 request-header deadline. The
 ceiling covers TLS handshakes, established connections and upgraded
 connections. The listener waits for an available slot before accepting another
@@ -576,13 +576,13 @@ Register an HTTP/1.1 upgrade with `App::get` and Axum's native
 [`WebSocketUpgrade`](https://docs.rs/axum/0.8/axum/extract/ws/struct.WebSocketUpgrade.html).
 For managed HTTPS, follow the [HTTP/1.1 upgrade requirement](#enable-http2-over-https).
 Enable `ws` on `axum` and `web` on `yetlet`. This standalone echo server targets
-SDK `1.0.0-rc.12` in a Rust 2024 project.
+SDK `1.0.0-rc.13` in a Rust 2024 project.
 
 ```toml
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["macros", "net", "rt"] }
-yetlet = { version = "=1.0.0-rc.12", default-features = false, features = ["web"] }
+yetlet = { version = "=1.0.0-rc.13", default-features = false, features = ["web"] }
 ```
 
 ```rust

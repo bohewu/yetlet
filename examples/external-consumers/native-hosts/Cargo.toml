@@ -15,7 +15,7 @@ native = ["yetlet/native-winit", "yetlet/udp"]
 web = ["yetlet/web"]
 
 [dependencies]
-yetlet = { version = "1.0.0-rc.12", path = "../../../crates/yetlet", default-features = false }
+yetlet = { version = "1.0.0-rc.13", path = "../../../crates/yetlet", default-features = false }
 
 [[bin]]
 name = "yetlet-native-hosts-consumer"

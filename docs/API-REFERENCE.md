@@ -305,6 +305,13 @@ Select a native SQLite or PostgreSQL adapter alongside either optional feature.
 | [`jobs-dashboard`](../crates/yetlet/guides/jobs.md#optional-read-only-jobs-dashboard) | `yetlet::jobs::dashboard::{router, Grant}` | Authenticate each request and authorize one dedicated store. The read-only page and JSON routes expose counts, filtered pages and Job ID lookup. Use a retry grant for v2 status. |
 | [`jobs-retry`](../crates/yetlet/guides/jobs.md#optional-persistent-job-retry) | `yetlet::jobs::retry::{Policy, RetryStore, Decision}` | Start with a fresh v2 file or schema. Select the attempt limit and fixed delay by kind, classify failures and ensure idempotency. Attempts and retry times persist under the original Job ID. |
 
+### Application APIs added for SDK rc.13
+
+| Feature | API | Application responsibility |
+|---|---|---|
+| [`openapi`](../crates/yetlet/guides/server-axum.md#mount-swagger-ui-with-oauth) | `yetlet::web::openapi::{OpenApiRouter, routes, json_router}` | Annotate and register selected native Axum operations. Choose whether and where to serve the OpenAPI 3.1 document. |
+| [`swagger-ui`](../crates/yetlet/guides/server-axum.md#mount-swagger-ui-with-oauth) | `yetlet::web::openapi::SwaggerUi` | Mount the UI, JSON and OAuth callback. Register the public client and exact callback, select scopes, and enforce access to the docs and API. |
+
 ## Application options and tools
 
 | Existing consumer | Current integration API | Contract boundary |

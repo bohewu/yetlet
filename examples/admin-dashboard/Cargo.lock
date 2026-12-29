@@ -2819,7 +2819,7 @@ checksum = "550a2b930b62486a393c52d5c3b84bff264b28aa437ed64694d31e93b1757af7"
 
 [[package]]
 name = "yetlet"
-version = "1.0.0-rc.12"
+version = "1.0.0-rc.13"
 dependencies = [
  "axum",
  "cookie",
@@ -2857,7 +2857,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-board-triage"
-version = "1.0.0-rc.12"
+version = "1.0.0-rc.13"
 dependencies = [
  "serde",
  "serde_json",
@@ -2870,7 +2870,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-browser"
-version = "1.0.0-rc.12"
+version = "1.0.0-rc.13"
 dependencies = [
  "serde",
  "serde_json",
@@ -2882,7 +2882,7 @@ dependencies = [
 
 [[package]]
 name = "yetlet-lab-operations-board"
-version = "1.0.0-rc.12"
+version = "1.0.0-rc.13"
 dependencies = [
  "axum",
  "futures-util",
