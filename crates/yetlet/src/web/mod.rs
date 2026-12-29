@@ -12,6 +12,8 @@ mod context;
 mod document;
 mod host;
 pub mod middleware;
+#[cfg(feature = "openapi")]
+pub mod openapi;
 pub mod response;
 mod serving;
 #[cfg(feature = "web-tls")]

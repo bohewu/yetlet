@@ -104,6 +104,25 @@ at `/api/status`. The checkout command uses `http://127.0.0.1:7878/`.
 `Page` produces escaped complete documents with the default strict CSP. Ctrl+C
 stops the foreground listener; a Router setup alone does not bind a listener.
 
+## Document selected API handlers
+
+This checkout adds the native Web `openapi` feature. With Axum 0.8 and
+utoipa 6 in your application, annotate selected handlers with
+`#[utoipa::path(...)]`. Import `yetlet::web::openapi::{OpenApiRouter, routes}`
+and register a handler with `OpenApiRouter::new().routes(routes!(handler))`. Use
+`split_for_parts()` to get the Axum router and the OpenAPI 3.1 document.
+Plain Axum routes can coexist and stay outside the document. Serialize the
+document with `to_pretty_json()` to export it, or explicitly mount
+`json_router(document)` to serve `openapi.json` under a prefix.
+
+Enable `swagger-ui` to merge `SwaggerUi::new().router()` into the same
+prefix. Both features require an explicit mount to serve documentation.
+Apply application access policy to the entire documentation scope, including
+assets, bootstrap configuration and any OAuth callback. `try_it_out(true)`
+opts into interactive requests. The application still authorizes every API
+request and Swagger UI keeps access tokens in memory. The [REST sample](../../../examples/rest-api/README.md#export-openapi-31)
+shows JSON export and a separate protected mode using a local IdP.
+
 ## Per-host HTTPS
 
 Select `web-tls` to serve HTTPS through a managed `WebHost` on either Web

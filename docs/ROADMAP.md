@@ -243,6 +243,22 @@ covered SQLite and PostgreSQL on both formats, JavaScript-disabled keyboard
 interaction at 390 pixels in the refreshed loopback Demo and normal desktop
 page loads in Chrome. Publication remains separate.
 
+### YT-334 — OpenAPI 3.1 and Swagger UI
+
+The checkout adds `openapi` and `swagger-ui` as explicit native Web opt-ins. One registration
+adds a selected Axum handler and its OpenAPI 3.1 operation. Export JSON with
+`openapi` alone. Applications mount the JSON and UI explicitly and control
+access to each documentation scope. Serve vendored UI assets from the same
+origin, require explicit enablement for Try it out and keep tokens in memory.
+Preserve default Core and Browser dependency isolation.
+
+The [checkout qualification](../examples/rest-api/README.md#openapi-checkout-qualification)
+covers REST validation, the 8 KiB body limit, mutation origin policy and
+feature isolation. Chrome with local Keycloak verified protected JSON and UI,
+authorization code with S256 PKCE, bearer scope checks and memory-only token
+storage. Normal UI and callback execution recorded zero CSP violations, and
+a separate inline script probe was blocked. Publication remains separate.
+
 ## M28 — Composable Application and Multi-Host Research
 
 **The original M28 research preceded the released feature-first SDK.** The

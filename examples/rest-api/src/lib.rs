@@ -1,6 +1,9 @@
 //! API-only Yetlet sample using ordinary handlers, extractors and middleware.
 //!
-//! No browser target, DOM renderer, WASM build or generated asset is involved.
+//! The default app needs no browser assets. Documentation is opt-in.
+
+#[cfg(feature = "swagger-ui")]
+pub mod keycloak;
 
 use std::{
     collections::BTreeMap,
@@ -29,6 +32,7 @@ const MAX_JSON_BODY: usize = 8 * 1024;
 const API_VERSION: HeaderValue = HeaderValue::from_static("1");
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Book {
     pub id: u64,
     pub title: String,
@@ -38,10 +42,16 @@ pub struct Book {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 struct CreateBook {
+    /// 1 to 120 characters after trimming surrounding whitespace.
+    #[cfg_attr(feature = "openapi", schema(min_length = 1))]
     title: String,
+    /// 1 to 80 characters after trimming surrounding whitespace.
+    #[cfg_attr(feature = "openapi", schema(min_length = 1))]
     author: String,
+    #[cfg_attr(feature = "openapi", schema(minimum = 1450, maximum = 2100))]
     year: u16,
 }
 
@@ -55,13 +65,19 @@ struct UpdateBook {
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::IntoParams))]
+#[cfg_attr(feature = "openapi", into_params(parameter_in = Query))]
 #[serde(deny_unknown_fields)]
 struct ListQuery {
+    /// Case-insensitive search in title and author.
+    #[cfg_attr(feature = "openapi", param(max_length = 80))]
     q: Option<String>,
+    #[cfg_attr(feature = "openapi", param(minimum = 1, maximum = 100, default = 50))]
     limit: Option<usize>,
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 struct BookList {
     items: Vec<Book>,
     count: usize,
@@ -73,11 +89,13 @@ struct Health {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 struct ErrorEnvelope {
     error: ErrorBody,
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 struct ErrorBody {
     code: &'static str,
     message: &'static str,
@@ -389,6 +407,18 @@ async fn health() -> Response {
     json_response(StatusCode::OK, Health { status: "ok" })
 }
 
+/// List books
+///
+/// Each query parameter may occur once. Unknown parameters are rejected.
+#[cfg_attr(feature = "openapi", utoipa::path(
+    get, path = "/api/books", params(ListQuery),
+    responses(
+        (status = 200, description = "Matching books", body = BookList),
+        (status = 400, description = "Malformed or unknown query parameter", body = ErrorEnvelope),
+        (status = 422, description = "Search text or limit out of range", body = ErrorEnvelope),
+        (status = 500, description = "Store unavailable", body = ErrorEnvelope)
+    )
+))]
 async fn list_books(
     State(state): State<ApiState>,
     query: Result<Query<ListQuery>, QueryRejection>,
@@ -441,6 +471,25 @@ async fn list_books(
     json_response(StatusCode::OK, BookList { items, count })
 }
 
+/// Create a book
+///
+/// Send at most 8 KiB of JSON. Browser mutations must come from the same origin.
+#[cfg_attr(feature = "openapi", utoipa::path(
+    post, path = "/api/books",
+    request_body(content = CreateBook, example = json!({
+        "title": "Analytical Engine Notes", "author": "Ada Lovelace", "year": 1843
+    })),
+    responses(
+        (status = 201, description = "Created book", body = Book, headers(("Location" = String))),
+        (status = 400, description = "Malformed JSON or unexpected fields", body = ErrorEnvelope),
+        (status = 403, description = "Forbidden origin", body = ErrorEnvelope),
+        (status = 409, description = "No available book IDs", body = ErrorEnvelope),
+        (status = 413, description = "JSON body exceeds 8 KiB", body = ErrorEnvelope),
+        (status = 415, description = "Expected application/json", body = ErrorEnvelope),
+        (status = 422, description = "Invalid title, author or year", body = ErrorEnvelope),
+        (status = 500, description = "Store unavailable", body = ErrorEnvelope)
+    )
+))]
 async fn create_book(
     State(state): State<ApiState>,
     payload: Result<Json<CreateBook>, JsonRejection>,
@@ -565,20 +614,45 @@ async fn delete_book(
     empty_response(StatusCode::NO_CONTENT)
 }
 
-pub fn app() -> Router {
-    let app = App::new()
-        .get("/healthz", health)
-        .group("/api", |api| {
-            api.route("/books", get(list_books).post(create_book))
-                .route(
-                    "/books/{id}",
-                    get(get_book).put(update_book).delete(delete_book),
-                )
-                .route_layer(DefaultBodyLimit::max(MAX_JSON_BODY))
-                .route_layer(from_fn(api_policy))
-        })
-        .with_state(ApiState::default());
+#[cfg(feature = "openapi")]
+fn documented_books() -> (Router<ApiState>, utoipa::openapi::OpenApi) {
+    use yetlet::web::openapi::{OpenApiRouter, routes};
+    let (router, mut document) = OpenApiRouter::new()
+        .routes(routes!(list_books, create_book))
+        .split_for_parts();
+    // Replace the router crate's generated package metadata with the API's own.
+    document.info = utoipa::openapi::Info::new("Yetlet Books API", "1");
+    (router, document)
+}
+
+/// Export the two selected operations without publishing an HTTP endpoint.
+#[cfg(feature = "openapi")]
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    documented_books().1
+}
+
+fn book_routes(collection: Router<ApiState>) -> Router {
+    collection
+        .route(
+            "/api/books/{id}",
+            get(get_book).put(update_book).delete(delete_book),
+        )
+        .route_layer(DefaultBodyLimit::max(MAX_JSON_BODY))
+        .with_state(ApiState::default())
+}
+
+fn finish(books: Router, additional: Router) -> Router {
+    let api = books.route_layer(from_fn(api_policy));
+    let app = App::from_router(api.merge(additional)).get("/healthz", health);
     RequestIds::new().global(app)
+}
+
+pub fn app() -> Router {
+    #[cfg(feature = "openapi")]
+    let collection = documented_books().0;
+    #[cfg(not(feature = "openapi"))]
+    let collection = Router::new().route("/api/books", get(list_books).post(create_book));
+    finish(book_routes(collection), Router::new())
 }
 
 #[cfg(test)]
@@ -647,6 +721,111 @@ mod tests {
         .await;
         assert_eq!(response.status, StatusCode::CREATED);
         response.json()
+    }
+
+    #[cfg(feature = "openapi")]
+    #[tokio::test]
+    async fn selected_operations_match_http_validation() {
+        let (collection, document) = documented_books();
+        let router = finish(book_routes(collection), Router::new());
+        let spec = serde_json::to_value(document).unwrap();
+        assert_eq!(spec["openapi"], "3.1.0");
+        assert_eq!(
+            spec["info"],
+            json!({"title": "Yetlet Books API", "version": "1"})
+        );
+        assert_eq!(spec["paths"].as_object().unwrap().len(), 1);
+        let path = &spec["paths"]["/api/books"];
+        let params = &path["get"]["parameters"];
+        assert_eq!(params[0]["name"], "q");
+        assert_eq!(params[0]["schema"]["maxLength"], 80);
+        assert_eq!(params[1]["name"], "limit");
+        assert_eq!(params[1]["schema"]["minimum"], 1);
+        assert_eq!(params[1]["schema"]["maximum"], 100);
+        let schemas = &spec["components"]["schemas"];
+        let input = &schemas["CreateBook"];
+        assert_eq!(input["additionalProperties"], false);
+        assert_eq!(input["properties"]["year"]["minimum"], 1450);
+        assert_eq!(input["properties"]["year"]["maximum"], 2100);
+        let body = &path["post"]["requestBody"]["content"]["application/json"];
+        assert_eq!(body["schema"]["$ref"], "#/components/schemas/CreateBook");
+        let created = send(
+            router.clone(),
+            json_request(Method::POST, "/api/books", body["example"].clone()),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        assert_eq!(created.json()["year"], body["example"]["year"]);
+        let list = send(
+            router.clone(),
+            request(Method::GET, "/api/books?limit=1", ""),
+        )
+        .await;
+        assert_eq!(list.status, StatusCode::OK);
+        assert_eq!(list.json()["items"][0], created.json());
+        for (method, request, status, code) in [
+            (
+                "get",
+                request(Method::GET, "/api/books?limit=101", ""),
+                422,
+                "invalid_limit",
+            ),
+            (
+                "get",
+                request(Method::GET, "/api/books?other=1", ""),
+                400,
+                "invalid_query",
+            ),
+            (
+                "post",
+                json_request(
+                    Method::POST,
+                    "/api/books",
+                    json!({
+                        "title":"Notes", "author":"Ada", "year":1449
+                    }),
+                ),
+                422,
+                "invalid_year",
+            ),
+            (
+                "post",
+                json_request(
+                    Method::POST,
+                    "/api/books",
+                    json!({
+                        "title":"Notes", "author":"Ada", "year":1843, "extra":false
+                    }),
+                ),
+                400,
+                "invalid_json",
+            ),
+        ] {
+            let rejected = send(router.clone(), request).await;
+            assert_eq!(rejected.status.as_u16(), status);
+            assert_eq!(rejected.json()["error"]["code"], code);
+            assert!(rejected.json()["error"]["message"].is_string());
+            let response = &path[method]["responses"][status.to_string()];
+            assert_eq!(
+                response["content"]["application/json"]["schema"]["$ref"],
+                "#/components/schemas/ErrorEnvelope"
+            );
+        }
+        assert_eq!(
+            schemas["ErrorEnvelope"]["properties"]["error"]["$ref"],
+            "#/components/schemas/ErrorBody"
+        );
+        for field in ["code", "message"] {
+            assert_eq!(schemas["ErrorBody"]["properties"][field]["type"], "string");
+        }
+        for uri in ["/openapi.json", "/docs/index.html"] {
+            assert_eq!(
+                send(router.clone(), request(Method::GET, uri, ""))
+                    .await
+                    .status,
+                StatusCode::NOT_FOUND
+            );
+        }
     }
 
     #[tokio::test]

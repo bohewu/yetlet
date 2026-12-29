@@ -1436,6 +1436,21 @@
       ],
       "notes": "Priority P2; size M; SQLite and PostgreSQL 17.12, 18.7 and 19.0 v1/v2 checks passed. Isolated Playwright Core 1.64.1 with real Chrome 159 verified JavaScript-disabled keyboard status filters, exact ID lookup and paging at 390x844 in English and Traditional Chinese for both stores. Publication remains separate.",
       "completed_at": "2026-12-27"
+    },
+    {
+      "id": "YT-334",
+      "summary": "Add opt-in OpenAPI 3.1 and Swagger UI for selected REST routes",
+      "status": "done",
+      "priority": "medium",
+      "related_task_ids": ["YT-319"],
+      "source": "docs/ROADMAP.md",
+      "artifact_paths": [
+        "docs/ROADMAP.md#yt-334--openapi-31-and-swagger-ui",
+        "examples/rest-api/README.md#openapi-checkout-qualification",
+        "artifacts/verification/yt334-keycloak/qualification.txt"
+      ],
+      "notes": "Priority P2; size M; local checkout qualification only. Explicit native Web OpenAPI and Swagger UI opt-ins, selected route registration, scoped mounts, typed REST validation and Core/Browser isolation passed. Real Chrome with local Keycloak verified anonymous denial, authorized documentation, public-client PKCE, bearer permissions and zero normal CSP violations; a separate inline script probe was blocked. Redacted evidence is retained in the local qualification artifact. Publication remains separate.",
+      "completed_at": "2026-12-29"
     }
   ]
 }
