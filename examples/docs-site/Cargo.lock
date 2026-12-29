@@ -243,15 +243,15 @@ dependencies = [
 
 [[package]]
 name = "yetlet"
-version = "1.0.0-rc.12"
+version = "1.0.0-rc.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24fcc86bc4f606ce503651c38ba611fdae436dc8996dfb484cbc4a1505f9145e"
+checksum = "60d6b202ec725ab9c4d42b3c9680ad77ef2c5d422a45d01822be8412b6642cfe"
 
 [[package]]
 name = "yetlet-browser"
-version = "1.0.0-rc.12"
+version = "1.0.0-rc.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12995abec437ad830aabfef4184baec0925dc67d983636fe42429d43263ef203"
+checksum = "cef066b71acd517989b2bd1db9ee80b7aca2f43992d619b3bcef70133302a4a9"
 dependencies = [
  "wasm-bindgen",
  "web-sys",
