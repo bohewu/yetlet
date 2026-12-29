@@ -122,24 +122,16 @@ CI copies each pair to a separate temporary directory under the standard npm
 filenames and audits the lock including development dependencies, without
 installing packages or running scripts. Either failure fails the job.
 
-Within this CI job, only the workspace uses the [RustSec exception](../.cargo/audit.toml) for
-`RUSTSEC-2023-0071`. The Lab Operations Board and the source-checkout optional
-SDK `auth-oidc` relying party use `openidconnect 4.1.0` and `rsa 0.9.10` solely
-for RSA public-key ID Token signature verification. The [YT-319 design](YT-319-AUTH-OIDC-DESIGN.md)
-records the independently reassessed applicability of the existing workspace
-exception to this verification-only SDK path. The affected version remains;
-this does not extend an advisory ignore to downstream consumers.
-Reassess before changing that dependency or consumer, adding an RSA path or
-using private keys for signing or decryption. The ignore applies by advisory
-ID across the lock. Run independent audits from their own directories with
-no user-level ignores, since `cargo-audit 0.22.2` reads configuration from
-the working directory even when given another lock with `--file`.
+The optional SDK `auth-oidc` feature and Lab Operations Board `oidc` feature
+pin `openidconnect 4.1.1`. The standalone Admin Dashboard enables Board OIDC
+through its local dependency. Both the workspace and Dashboard locks now
+resolve `rsa 0.10.0`. The workspace exception for `RUSTSEC-2023-0071` has
+been retired.
 
-The standalone Admin Dashboard uses the same Board OIDC consumer through its
-local dependency. Its independent lock may use the same advisory exception for
-an explicitly scoped audit after checking the reverse dependency path and
-verification-only usage. Retain the unfiltered audit result; do not apply the
-workspace exception automatically to other independent applications.
+Run independent audits from their own directories without advisory ignores,
+including `cargo audit` in `examples/admin-dashboard` when checking that
+application separately. `cargo-audit 0.22.2` reads configuration from the
+working directory even when given another lock with `--file`.
 
 Under [ADR 0010](adr/0010-dynamic-sdk-version-resolution.md), the CLI resolves
 the selected SDK and generates a new root `Cargo.lock` for each native,
