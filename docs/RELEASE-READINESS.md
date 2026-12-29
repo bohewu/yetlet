@@ -1,8 +1,8 @@
 # Yetlet Prototype Release Readiness
 
-**Current distribution (2026-12-27):** **Published SDK:** `1.0.0-rc.12` (`yetlet` / `yetlet-browser`).
+**Current distribution (2026-12-29):** **Published SDK:** `1.0.0-rc.13` (`yetlet` / `yetlet-browser`).
 **Published CLI:** `0.4.4` (`yetlet-cli`). The accepted
-[SDK publication record](SDK-RC12-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-27)
+[SDK publication record](SDK-RC13-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-29)
 and [CLI publication record](CLI-044-HOSTED-RECORD.md#owner-approved-publication-and-installed-consumer--2026-12-22)
 record actual GitHub/crates.io delivery, exact archives, signatures and consumer limits.
 The published SDK includes empty-default Core composition, optional View/HTML, the
@@ -17,14 +17,14 @@ SDK rc.9 adds opt-in [checked management provider responses](../crates/yetlet/gu
 SDK rc.10 adds [optional native identity and application capabilities](API-REFERENCE.md#application-apis-added-for-sdk-rc10).
 CLI 0.4.4 builds against SDK `1.0.0-rc.8` and resolves each app's SDK separately
 with exact pins and locks. Both published distributions passed
-their registry consumers. The Reader Edition selects SDK `1.0.0-rc.12`
+their registry consumers. The Reader Edition selects SDK `1.0.0-rc.13`
 and CLI `0.4.4`. The [live guide](https://bohewu.github.io/yetlet/) labels its
 deployed SDK/CLI edition and source commit.
 The support scope remains Experimental.
 
 ## SDK 1.0 release candidate acceptance
 
-**Status:** The published SDK `1.0.0-rc.12` passed its registry consumer.
+**Status:** The published SDK `1.0.0-rc.13` passed its registry consumer.
 The RC.1 source-freeze rehearsal started from
 verified Git commit `f3920d45b0c071976163aa8fa09c5719643262dd`. The two SDK
 packages inherit `0.9.0-alpha.9` at that commit. The release source adds the SDK
@@ -34,7 +34,7 @@ rehearsal record identifies the tested delta and rehearsal archive digests. The
 owner approved the 1.0 compatibility scope below and the local release commit.
 The [accepted publication record](SDK-RC1-HOSTED-RECORD.md) records the completed
 owner gate, registry delivery and public consumer results for RC.1. The
-[RC.12 publication record](SDK-RC12-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-27) retains the current archive and consumer results.
+[RC.13 publication record](SDK-RC13-HOSTED-RECORD.md#owner-approved-publication-and-registry-consumer--2026-12-29) retains the current archive and consumer results.
 
 The published alpha.9 pair is the migration baseline. The independent CLI
 0.4.4 release covers the current SDK consumer path.
@@ -534,7 +534,7 @@ reviewed [preparation PR #190](https://github.com/bohewu/yetlet/pull/190), which
 passed [Rust CodeQL](https://github.com/bohewu/yetlet/actions/runs/52455520981).
 [Master Rust CI](https://github.com/bohewu/yetlet/actions/runs/52458284511) and
 [documentation CI](https://github.com/bohewu/yetlet/actions/runs/52458284513)
-passed. The published Reader Edition still selects rc.12.
+passed while the Reader Edition selected rc.12.
 
 The [unsigned hosted build](https://github.com/bohewu/yetlet/actions/runs/52459272971/attempts/1)
 verified `yetlet` before `yetlet-browser`. The
@@ -669,7 +669,7 @@ were unpublished then, YT-020 was Blocked and YT-096 trust gates incomplete.
 Exact local Git `42d8856b9acf5ddddab9a4b998b5bdd4c5e59210` retains that dated
 comparison, with remote reachability unverified. It selected no archives,
 registry consumer or new candidate. Current publication is the two-package
-SDK rc.12 / independent CLI 0.4.4 above. Optional app-owned Auth/Session/cache/
+SDK rc.13 / independent CLI 0.4.4 above. Optional app-owned Auth/Session/cache/
 renderer source proof and earlier signing cannot qualify another checkout,
 browser/platform or production deployment.
 [Compatibility](COMPATIBILITY.md) and [release SOP](RELEASING.md).
