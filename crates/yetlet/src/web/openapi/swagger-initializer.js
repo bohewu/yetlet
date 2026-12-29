@@ -17,6 +17,7 @@ async function start() {
   if (config.clientId) {
     ui.initOAuth({
       clientId: config.clientId,
+      scopes: config.scopes,
       usePkceWithAuthorizationCodeGrant: true,
     });
   }

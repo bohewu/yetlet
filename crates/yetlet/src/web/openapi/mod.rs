@@ -17,7 +17,7 @@
 //! let app = api.nest("/docs", json_router(document));
 //! ```
 //!
-//! The optional `swagger-ui` feature adds an independently mounted UI.
+//! The optional `swagger-ui` feature adds a UI that can mount its own document.
 //! Apply your application's access policy to all documentation routes.
 
 use axum::{Json, Router, http::header, routing::get};
@@ -27,7 +27,7 @@ pub use utoipa_axum::{router::OpenApiRouter, routes};
 #[cfg(feature = "swagger-ui")]
 mod swagger;
 #[cfg(feature = "swagger-ui")]
-pub use swagger::SwaggerUi;
+pub use swagger::{SwaggerError, SwaggerMount, SwaggerUi};
 
 /// Serve the supplied document at `GET /openapi.json` within the chosen scope.
 pub fn json_router(document: utoipa::openapi::OpenApi) -> Router {

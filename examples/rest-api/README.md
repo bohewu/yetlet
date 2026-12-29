@@ -44,7 +44,35 @@ remain ordinary Axum routes outside the export. Export mode prints JSON and
 exits without opening a listener. Normal startup returns 404 for the docs and
 spec paths, even when built with the documentation features.
 
+## Use a custom Swagger prefix in your application
+
+With `swagger-ui` enabled, use the [unified mount](../../crates/yetlet/guides/server-axum.md#mount-swagger-ui-with-oauth)
+to serve the UI, OpenAPI JSON and OAuth callback at a common prefix. This
+application setup illustrates a loopback origin on port 3013.
+
+```rust
+use yetlet::web::openapi::SwaggerUi;
+
+let docs = SwaggerUi::new()
+    .oauth2_pkce("books-swagger")
+    .default_scopes(["books.read"])
+    .try_it_out(true)
+    .mount("/developer/docs", document)?;
+let callback = docs.callback_url("http://127.0.0.1:3013")?;
+let docs_router = docs.into_router();
+```
+
+Register `http://127.0.0.1:3013/developer/docs/oauth2-redirect.html` as the
+exact callback for the public client. Use `http://127.0.0.1:3013` for the
+browser origin if a local test provider requires a Web Origin for CORS. Apply
+your application access middleware to `docs_router`, then merge it into your
+app. The OpenAPI document advertises the OAuth endpoints and available scopes.
+In this example the dialog preselects `books.read` and Try it out is available.
+The provider grants scopes and the API checks permission on each request.
+
 ## Run Swagger UI with local Keycloak
+
+The checked-in `--keycloak` mode below uses port 3012 and the `/docs` prefix.
 
 Follow [Prepare the issuer](../../crates/yetlet/examples/keycloak/README.md#prepare-the-issuer)
 to start the disposable `yetlet` realm on `https://localhost:8443` with a
