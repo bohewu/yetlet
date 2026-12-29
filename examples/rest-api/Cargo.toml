@@ -8,11 +8,17 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+openapi = ["yetlet/openapi", "dep:utoipa"]
+swagger-ui = ["openapi", "yetlet/swagger-ui", "yetlet/auth-oidc", "yetlet/auth-oauth2", "dep:url"]
+
 [dependencies]
 axum.workspace = true
 tokio.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+utoipa = { version = "=6.0.0", optional = true }
+url = { version = "2", optional = true }
 yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.12", default-features = false, features = ["request-id", "web"] }
 
 [dev-dependencies]

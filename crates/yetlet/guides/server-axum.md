@@ -104,6 +104,64 @@ at `/api/status`. The checkout command uses `http://127.0.0.1:7878/`.
 `Page` produces escaped complete documents with the default strict CSP. Ctrl+C
 stops the foreground listener; a Router setup alone does not bind a listener.
 
+## Document selected API handlers
+
+This checkout adds the native Web `openapi` feature. With Axum 0.8 and
+utoipa 6 in your application, annotate selected handlers with
+`#[utoipa::path(...)]`. Import `yetlet::web::openapi::{OpenApiRouter, routes}`
+and register a handler with `OpenApiRouter::new().routes(routes!(handler))`. Use
+`split_for_parts()` to get the Axum router and the OpenAPI 3.1 document.
+Plain Axum routes can coexist and stay outside the document. Serialize the
+document with `to_pretty_json()` to export it, or explicitly mount
+`json_router(document)` to serve `openapi.json` under a prefix.
+
+### Mount Swagger UI with OAuth
+
+Enable `swagger-ui` and mount the OpenAPI document explicitly. The application
+supplies its public OAuth client ID and the browser-visible origin. In this
+example, `document` is the OpenAPI document returned by `split_for_parts()`.
+
+```rust
+use yetlet::web::openapi::SwaggerUi;
+
+let docs = SwaggerUi::new()
+    .oauth2_pkce("books-swagger")
+    .default_scopes(["books.read"])
+    .try_it_out(true)
+    .mount("/developer/docs", document)?;
+let callback = docs.callback_url("https://api.example.test")?;
+let docs_router = docs.into_router();
+```
+
+The mount serves the UI at `/developer/docs/index.html`, its OpenAPI document
+at `/developer/docs/openapi.json`, and the OAuth callback at
+`/developer/docs/oauth2-redirect.html`. Register the exact `callback` value,
+`https://api.example.test/developer/docs/oauth2-redirect.html`, with the IdP.
+Supply the public scheme, host and port as seen by the browser, including any
+non-default port. Use the origin from application configuration even behind a
+reverse proxy. `callback_url` uses the supplied origin and mount prefix, and
+the browser resolves the callback from the URL of the mounted UI. Set the
+proxy's public path to match the configured prefix. With OAuth omitted,
+`callback_url` returns `None` and the callback route is absent.
+
+Apply the application's access middleware to `docs_router` before merging it
+into the API router. The router already includes the prefix, and a middleware
+layer applied here covers the UI, JSON, assets, bootstrap configuration and
+OAuth callback together. The application owns the mount, listener and access
+policy. Use `SwaggerUi::router()` and `json_router(document)` if you need to
+assemble the routes manually.
+
+Configure the OAuth Authorization Code flow URLs and available scopes in the
+OpenAPI document. Use an IdP public client registered for Authorization Code
+with S256 PKCE and supply only its public ID to `oauth2_pkce`. Default scopes
+preselect advertised scopes in the authorization dialog. `try_it_out(true)`
+allows interactive API requests. The IdP controls granted scopes, and the
+application authorizes every API request. Swagger UI keeps access tokens in
+memory. For an approved cross-origin token endpoint, configure the IdP's CORS
+policy for the UI origin and allow the endpoint in the index response's CSP
+`connect-src`. Keep the callback's strict CSP. The [REST sample](https://github.com/bohewu/yetlet/blob/master/examples/rest-api/README.md#run-swagger-ui-with-local-keycloak)
+shows application sign-in and API authorization with a local Keycloak issuer.
+
 ## Per-host HTTPS
 
 Select `web-tls` to serve HTTPS through a managed `WebHost` on either Web

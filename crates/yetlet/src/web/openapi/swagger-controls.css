@@ -1,0 +1,14 @@
+/* Use native controls and text in place of the distribution's data-URL icons. */
+body { margin: 0; }
+.swagger-ui select {
+  background-image: none !important;
+  appearance: auto;
+}
+.swagger-ui .checkbox input[type=checkbox] { display: inline-block; }
+.swagger-ui .checkbox input[type=checkbox] + label > .item { display: none; }
+.swagger-ui .copy-to-clipboard button,
+.swagger-ui .download-contents button,
+.swagger-ui .model-toggle::after { background-image: none !important; }
+.swagger-ui .copy-to-clipboard button::before { content: "⧉"; color: white; }
+.swagger-ui .model-toggle::after { content: "▶"; text-align: center; }
+.swagger-ui :focus-visible { outline: 2px solid #1769be; outline-offset: 2px; }
