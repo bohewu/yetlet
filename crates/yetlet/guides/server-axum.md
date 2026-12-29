@@ -556,6 +556,20 @@ Axum listener with
 For limits based on an authenticated caller, see
 [admission by verified identity](https://github.com/bohewu/yetlet/blob/master/docs/HTTP-PIPELINE.md#admission-by-verified-identity).
 
+### Choose production PostgreSQL primary keys
+
+For application business tables, default to
+`BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` when one PostgreSQL
+database assigns IDs. This works for multiple application replicas sharing
+that database. See [PostgreSQL identity columns](https://www.postgresql.org/docs/current/ddl-identity-columns.html).
+
+Use PostgreSQL's native `uuid` type with UUIDv7 when the application or
+offline clients need to generate IDs before inserting rows, or when databases
+that accept writes independently exchange or merge records. Generate IDs in
+the application when needed before insert. For database-generated UUIDv7 IDs,
+PostgreSQL 18 and later provide `uuidv7()`. See the [UUID type](https://www.postgresql.org/docs/current/datatype-uuid.html)
+and [UUID functions](https://www.postgresql.org/docs/18/functions-uuid.html).
+
 ### Add a WebSocket endpoint
 
 Register an HTTP/1.1 upgrade with `App::get` and Axum's native
