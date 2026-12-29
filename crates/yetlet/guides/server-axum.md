@@ -159,7 +159,7 @@ allows interactive API requests. The IdP controls granted scopes, and the
 application authorizes every API request. Swagger UI keeps access tokens in
 memory. For an approved cross-origin token endpoint, configure the IdP's CORS
 policy for the UI origin and allow the endpoint in the index response's CSP
-`connect-src`. Keep the callback's strict CSP. The [REST sample](../../../examples/rest-api/README.md#run-swagger-ui-with-local-keycloak)
+`connect-src`. Keep the callback's strict CSP. The [REST sample](https://github.com/bohewu/yetlet/blob/master/examples/rest-api/README.md#run-swagger-ui-with-local-keycloak)
 shows application sign-in and API authorization with a local Keycloak issuer.
 
 ## Per-host HTTPS
