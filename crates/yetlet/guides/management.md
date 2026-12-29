@@ -8,7 +8,7 @@ A consumer can implement the same wire contract in any language.
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.12", default-features = false, features = ["management"] }
+yetlet = { version = "=1.0.0-rc.13", default-features = false, features = ["management"] }
 serde_json = "1"
 ```
 

@@ -19,7 +19,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 utoipa = { version = "=6.0.0", optional = true }
 url = { version = "2", optional = true }
-yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.12", default-features = false, features = ["request-id", "web"] }
+yetlet = { path = "../../crates/yetlet", version = "1.0.0-rc.13", default-features = false, features = ["request-id", "web"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

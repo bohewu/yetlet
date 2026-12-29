@@ -1,6 +1,6 @@
 # yetlet::config
 
-Experimental module included in `yetlet` SDK `1.0.0-rc.12`. Requires Rust 1.99+.
+Experimental module included in `yetlet` SDK `1.0.0-rc.13`. Requires Rust 1.99+.
 The startup loader requires the native `config` feature. Native startup
 APIs are absent from browser Wasm. The `config-revision` feature exposes
 the portable revision value API described below.

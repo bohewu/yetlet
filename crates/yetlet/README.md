@@ -1,7 +1,7 @@
 # Yetlet
 
 A small, composable Rust application framework. This guide covers version
-`1.0.0-rc.12`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
+`1.0.0-rc.13`. See [GitHub releases](https://github.com/bohewu/yetlet/releases)
 for published artifacts.
 
 Core provides application lifetimes. Select View, HTML, Web, native windows, UDP,
@@ -13,14 +13,14 @@ For HTML rendering, use Rust 1.99+. When the registry carries this version, use 
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.12", default-features = false, features = ["html"] }
+yetlet = { version = "=1.0.0-rc.13", default-features = false, features = ["html"] }
 ```
 
 For the current checkout, enable the same HTML capability explicitly:
 
 ```toml
 [dependencies]
-yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.12", default-features = false, features = ["html"] }
+yetlet = { path = "/absolute/yetlet/crates/yetlet", version = "=1.0.0-rc.13", default-features = false, features = ["html"] }
 ```
 
 ```rust
@@ -43,7 +43,7 @@ For Core lifetimes alone, select the package without optional features:
 
 ```toml
 [dependencies]
-yetlet = { version = "=1.0.0-rc.12", default-features = false }
+yetlet = { version = "=1.0.0-rc.13", default-features = false }
 ```
 
 `HostGroup` coordinates startup, observed readiness, admission, original
@@ -134,6 +134,11 @@ each dashboard request for one dedicated store. Applications choose
 retryable failures by job kind and own handler idempotency. Both SDK
 packages retain their existing defaults.
 
+Version `1.0.0-rc.13` adds opt-in OpenAPI 3.1 and Swagger UI for native Axum
+applications. Applications select documented routes, configure where to serve
+the UI and JSON, and enforce access to the documentation and API. The optional
+OIDC feature uses `openidconnect` 4.1.1 with `rsa` 0.10.0.
+
 | Capability | Feature | Guide |
 |---|---|---|
 | Core lifetimes | Built in, no feature opt-in | [Lifecycle design](https://github.com/bohewu/yetlet/blob/master/docs/M28-HOST-RESOURCE-LIFECYCLE-DESIGN.md) |
@@ -157,6 +162,7 @@ packages retain their existing defaults.
 | Native bounded async retry on application-owned Tokio | `resilience` | [Resilience](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/resilience.md) |
 | Local reactive graph | `reactive` | [Reactive](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/reactive.md) |
 | Native HTTP/Router/Tower integration | `web`; add `html` for SSR | [Server](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md) |
+| Selected OpenAPI 3.1 operations and optional Swagger UI with OAuth 2.0 PKCE | `openapi` / `swagger-ui` | [OpenAPI and Swagger](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#mount-swagger-ui-with-oauth) |
 | Experimental managed HTTPS, SNI and optional startup HTTPS probe | `web-tls` | [HTTPS](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#per-host-https) |
 | Experimental hybrid TLS 1.3 key agreement per managed HTTPS Host | `web-tls-post-quantum` | [Hybrid TLS setup](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#enable-hybrid-post-quantum-key-agreement) |
 | Experimental HTTP/2 and HTTP/1.1 over managed HTTPS | `web-http2` | [HTTP/2 setup](https://github.com/bohewu/yetlet/blob/master/crates/yetlet/guides/server-axum.md#enable-http2-over-https) |
