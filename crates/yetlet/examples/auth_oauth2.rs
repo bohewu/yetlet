@@ -73,9 +73,11 @@ async fn read_report(State(policy): State<ReportPolicy>, token: VerifiedAccessTo
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let directory = std::env::args().nth(1).unwrap_or_else(|| ".".into());
     let settings: Settings = Loader::new(directory, "YT_OAUTH_APP").load()?;
+    let client_secret = std::env::var("YT_OAUTH_CLIENT_SECRET")
+        .map_err(|_| "set YT_OAUTH_CLIENT_SECRET for this confidential client")?;
     let client_secrets = SettingsSecrets::new(BTreeMap::from([(
         settings.client.client_secret_ref.clone(),
-        SecretString::from(std::env::var("YT_OAUTH_CLIENT_SECRET")?),
+        SecretString::from(client_secret),
     )]));
     let revoke = settings.revocation_endpoint.is_some();
     let client = ClientCredentials::new_with_revocation(
@@ -90,9 +92,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         client_secret_ref, ..
     } = &settings.resource.validation
     {
+        let introspection_secret = std::env::var("YT_OAUTH_INTROSPECTION_SECRET")
+            .map_err(|_| "set YT_OAUTH_INTROSPECTION_SECRET for this confidential client")?;
         api_secrets.insert(
             client_secret_ref.clone(),
-            SecretString::from(std::env::var("YT_OAUTH_INTROSPECTION_SECRET")?),
+            SecretString::from(introspection_secret),
         );
     }
     let api = ResourceServer::new_with_claim_mapping_config(
