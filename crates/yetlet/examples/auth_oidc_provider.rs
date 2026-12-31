@@ -322,9 +322,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     let issuer = config.issuer.clone();
+    let client_secret = std::env::var("YT_OIDC_CLIENT_SECRET")
+        .map_err(|_| "set YT_OIDC_CLIENT_SECRET for this confidential client")?;
     let secrets = SettingsSecrets::new(BTreeMap::from([(
         config.client_secret_ref.clone(),
-        SecretString::from(std::env::var("YT_OIDC_CLIENT_SECRET")?),
+        SecretString::from(client_secret),
     )]));
     let provider = OidcProvider::discover_with_trust(
         config,

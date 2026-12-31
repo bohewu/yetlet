@@ -9,6 +9,7 @@
         timeStyle: "medium",
     });
     const preference = "yetlet-jobs-refresh:" + location.pathname.replace(/\/$/, "");
+    const refreshTargetIds = ["dashboard-counts", "dashboard-jobs", "dashboard-page-count"];
     let timer;
     let pending = false;
 
@@ -28,6 +29,9 @@
                 clearInterval(timer);
                 timer = undefined;
                 interval.value = "0";
+                for (const id of refreshTargetIds) {
+                    document.getElementById(id)?.replaceChildren();
+                }
                 message.textContent = message.dataset.accessChanged;
                 return;
             }
@@ -40,8 +44,7 @@
             // Reuse the server-rendered rows and links and keep the search form
             // in place, including any draft and keyboard focus.
             const next = new DOMParser().parseFromString(html, "text/html");
-            const ids = ["dashboard-counts", "dashboard-jobs", "dashboard-page-count"];
-            const updates = ids.map(id => [document.getElementById(id), next.getElementById(id)]);
+            const updates = refreshTargetIds.map(id => [document.getElementById(id), next.getElementById(id)]);
             if (updates.some(([current, fresh]) => !current || !fresh)) {
                 throw new Error("Dashboard HTML incomplete");
             }

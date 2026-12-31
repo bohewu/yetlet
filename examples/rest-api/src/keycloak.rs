@@ -116,15 +116,13 @@ pub async fn app(address: SocketAddr) -> Result<Router, Box<dyn Error>> {
     }
     let subject = env::var("YT_REST_SUBJECT")?;
     let provider_ca_pem = Some(fs::read_to_string(env::var("YT_OIDC_PROVIDER_CA")?)?);
+    let client_secret = env::var("YT_OIDC_CLIENT_SECRET")
+        .map_err(|_| "set YT_OIDC_CLIENT_SECRET for this confidential client")?;
+    let introspection_secret = env::var("YT_OAUTH_INTROSPECTION_SECRET")
+        .map_err(|_| "set YT_OAUTH_INTROSPECTION_SECRET for this confidential client")?;
     let secrets = SettingsSecrets::new(BTreeMap::from([
-        (
-            "web".into(),
-            SecretString::from(env::var("YT_OIDC_CLIENT_SECRET")?),
-        ),
-        (
-            "api".into(),
-            SecretString::from(env::var("YT_OAUTH_INTROSPECTION_SECRET")?),
-        ),
+        ("web".into(), SecretString::from(client_secret)),
+        ("api".into(), SecretString::from(introspection_secret)),
     ]));
     let oidc = Oidc::discover(
         OidcConfig {

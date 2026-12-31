@@ -175,7 +175,8 @@ async fn action(
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let directory = std::env::args().nth(1).unwrap_or_else(|| ".".into());
     let settings: Settings = Loader::new(directory, "YT_OIDC_APP").load()?;
-    let client_secret = std::env::var("YT_OIDC_CLIENT_SECRET")?;
+    let client_secret = std::env::var("YT_OIDC_CLIENT_SECRET")
+        .map_err(|_| "set YT_OIDC_CLIENT_SECRET for this confidential client")?;
     let secrets = SettingsSecrets::new(BTreeMap::from([(
         settings.oidc.client_secret_ref.clone(),
         SecretString::from(client_secret),
